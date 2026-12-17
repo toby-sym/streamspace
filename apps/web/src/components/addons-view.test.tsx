@@ -15,12 +15,15 @@ import { AddonsView } from "./addons-view"
 
 const mocks = vi.hoisted(() => ({
   api: vi.fn(),
+  loadManifest: vi.fn(),
 }))
 
 vi.mock("../lib/api", async (original) => ({
   ...(await original<object>()),
   api: mocks.api,
 }))
+
+vi.mock("../lib/core", () => ({ loadManifest: mocks.loadManifest }))
 
 const profile: Profile = {
   id: "profile",
@@ -70,6 +73,7 @@ describe("AddonsView mutation failures", () => {
     host.remove()
     vi.restoreAllMocks()
     mocks.api.mockReset()
+    mocks.loadManifest.mockReset()
   })
 
   async function render() {
@@ -122,6 +126,29 @@ describe("AddonsView mutation failures", () => {
 
     expect(mocks.api).toHaveBeenCalledTimes(2)
     expect(host.querySelector('[role="alert"]')).toBeNull()
+  })
+
+  it("gives CORS guidance for a failed manifest request without echoing its URL", async () => {
+    mocks.loadManifest.mockRejectedValueOnce(
+      new TypeError("Failed to fetch https://addon.example/manifest.json"),
+    )
+
+    await render()
+    const form = host.querySelector("form")
+    const input = host.querySelector<HTMLInputElement>('[name="manifestUrl"]')
+    if (!form || !input) throw new Error("Could not find manifest form")
+    input.value = "https://addon.example/manifest.json"
+
+    await act(async () => {
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }))
+    })
+    await settle()
+
+    const alert = host.querySelector<HTMLElement>('[role="alert"]')
+    expect(alert?.textContent).toContain("HTTPS")
+    expect(alert?.textContent).toContain("CORS")
+    expect(alert?.textContent).not.toContain("addon.example")
+    expect(mocks.api).not.toHaveBeenCalled()
   })
 
   it("prevents duplicate updates while an update is pending", async () => {

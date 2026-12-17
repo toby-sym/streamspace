@@ -2,6 +2,7 @@ import { useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { ArrowDown, ArrowUp, Plus, RefreshCw, Trash2 } from "lucide-react"
 import { api, type InstalledAddon, type Profile } from "../lib/api"
+import { addonManifestFailureMessage } from "../lib/addon-diagnostics"
 import { loadManifest } from "../lib/core"
 import { Button } from "./ui/button"
 import { Input } from "./ui/input"
@@ -85,7 +86,11 @@ export function AddonsView({
             <Plus size={16} /> {install.isPending ? "Verifying…" : "Install"}
           </Button>
         </form>
-        {install.error && <p className="mt-3 text-sm text-red-400">{install.error.message}</p>}
+        {install.error && (
+          <p role="alert" className="mt-3 text-sm text-red-400">
+            {addonManifestFailureMessage(install.error)}
+          </p>
+        )}
         </div>
       </Section>
 
