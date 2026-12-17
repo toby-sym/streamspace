@@ -99,9 +99,7 @@ describe("AddonsView mutation failures", () => {
   }
 
   function uninstall(): HTMLButtonElement {
-    const element = host.querySelector<HTMLButtonElement>(
-      '[title="Uninstall Sample Add-on"]',
-    )
+    const element = host.querySelector<HTMLButtonElement>('[title="Uninstall Sample Add-on"]')
     if (!element) throw new Error("Could not find uninstall button")
     return element
   }
@@ -149,6 +147,15 @@ describe("AddonsView mutation failures", () => {
     expect(alert?.textContent).toContain("CORS")
     expect(alert?.textContent).not.toContain("addon.example")
     expect(mocks.api).not.toHaveBeenCalled()
+  })
+
+  it("explains generic add-on and direct browser source requirements", async () => {
+    await render()
+
+    expect(host.textContent).toContain("Stremio-compatible manifest URL")
+    expect(host.textContent).toContain("HTTPS, CORS, and supported codecs affect browser playback")
+    expect(host.textContent).toContain("byte-range support affects seeking")
+    expect(host.textContent).not.toContain("Pengu")
   })
 
   it("prevents duplicate updates while an update is pending", async () => {
