@@ -85,6 +85,22 @@ describe("browser player shortcuts", () => {
 
   const flash = () => host.querySelector('[aria-live="polite"]')?.textContent
 
+  it("gives browser player controls visible keyboard focus and button semantics", () => {
+    const play = host.querySelector<HTMLButtonElement>(
+      'button[aria-label="Play"], button[aria-label="Pause"]',
+    )!
+    const back = host.querySelector<HTMLButtonElement>('button[aria-label="Back to details"]')!
+    const controls = host.querySelectorAll(".web-player-controls")
+
+    expect(controls).toHaveLength(2)
+    for (const button of [play, back]) {
+      expect(button.type).toBe("button")
+      expect(button.className).toContain("focus-visible:ring-2")
+      button.focus()
+      expect(document.activeElement).toBe(button)
+    }
+  })
+
   it("controls volume, speed, and playback from the keyboard", () => {
     const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined)
     video.volume = 0.5

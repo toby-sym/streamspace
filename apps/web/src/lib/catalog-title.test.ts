@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { formatCatalogTitle, mediaTypeLabel } from "./catalog-title"
+import { catalogItemDetailsLabel, formatCatalogTitle, mediaTypeLabel } from "./catalog-title"
 
 describe("catalog titles", () => {
   it("labels movie and series rails explicitly", () => {
@@ -15,5 +15,9 @@ describe("catalog titles", () => {
 
   it("capitalizes unknown catalog types for display", () => {
     expect(mediaTypeLabel("channel")).toBe("Channel")
+  })
+
+  it("names catalog posters with their title and action", () => {
+    expect(catalogItemDetailsLabel("The Quiet Orbit")).toBe("Open The Quiet Orbit details")
   })
 })

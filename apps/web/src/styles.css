@@ -433,6 +433,13 @@ body {
   outline-offset: 4px;
 }
 
+/* Touch devices do not have a reliable hover state to reveal playback controls. */
+@media (hover: none) {
+  .web-player-controls {
+    opacity: 1;
+  }
+}
+
 .native-controls-surface {
   background: rgb(0 0 0 / 1%);
 }

@@ -1288,7 +1288,7 @@ function WebPlayer({
       />
       <QueueNotice className="absolute left-6 top-16" />
       <PlayerFlash message={flashMessage} />
-      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/95 via-black/60 to-transparent px-4 pb-4 pt-16 opacity-0 transition group-hover:opacity-100 focus-within:opacity-100">
+      <div className="web-player-controls absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/95 via-black/60 to-transparent px-2 pb-2 pt-12 opacity-0 transition group-hover:opacity-100 focus-within:opacity-100 sm:px-4 sm:pb-4 sm:pt-16">
         <input
           className="web-player-seek mb-3 block w-full cursor-pointer"
           style={
@@ -1314,7 +1314,7 @@ function WebPlayer({
             if (partySession?.role === "host") partySession.publishCommand("seek", position)
           }}
         />
-        <div className="flex items-center gap-3">
+        <div className="flex min-w-0 items-center gap-1 sm:gap-3">
           <Control label={playing ? "Pause" : "Play"} onClick={togglePlayback}>
             {playing ? <Pause size={21} /> : <Play size={21} />}
           </Control>
@@ -1346,7 +1346,7 @@ function WebPlayer({
               }
             }}
           />
-          <span className="text-xs tabular-nums text-zinc-300">
+          <span className="hidden whitespace-nowrap text-[10px] tabular-nums text-zinc-300 min-[360px]:inline sm:text-xs">
             {duration > 0
               ? `${formatTime(currentTime)} / ${formatTime(duration)}`
               : "--:--:-- / --:--:--"}
@@ -1385,7 +1385,7 @@ function WebPlayer({
         </div>
       </div>
       {/* Shows with the bottom controls; not positioned, so the bar places itself against the shell. */}
-      <div className="opacity-0 transition group-hover:opacity-100 focus-within:opacity-100">
+      <div className="web-player-controls opacity-0 transition group-hover:opacity-100 focus-within:opacity-100">
         <DesktopPlayerChromeTop
           expandedControls={false}
           visible
@@ -1395,7 +1395,7 @@ function WebPlayer({
             <>
               {queue && (
                 <button
-                  className="grid size-10 place-items-center rounded-full text-zinc-200 transition-colors hover:bg-white/15"
+                  className="grid size-10 place-items-center rounded-full text-zinc-200 transition-colors hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
                   type="button"
                   aria-label="Queue"
                   title="Queue"
@@ -1502,7 +1502,8 @@ function Control({
 }) {
   return (
     <button
-      className={`rounded-lg p-1.5 hover:bg-white/15 hover:text-white ${active ? "text-amber-300" : "text-zinc-200"}`}
+      className={`rounded-lg p-1 text-zinc-200 hover:bg-white/15 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 sm:p-1.5 ${active ? "text-amber-300" : "text-zinc-200"}`}
+      type="button"
       onClick={onClick}
       aria-label={label}
       title={label}
@@ -1518,7 +1519,7 @@ function PartyPlayerButton({ onClick, active }: { onClick: () => void; active: b
       type="button"
       aria-label="Watch together"
       title="Watch together"
-      className={`grid size-10 place-items-center rounded-full transition-colors hover:bg-white/15 ${active ? "text-amber-300" : "text-zinc-200"}`}
+      className={`grid size-10 place-items-center rounded-full transition-colors hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${active ? "text-amber-300" : "text-zinc-200"}`}
       onClick={onClick}
     >
       <UsersRound size={21} />

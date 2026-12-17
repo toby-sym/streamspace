@@ -4,6 +4,7 @@ import { AlertCircle, Film, LoaderCircle, Search } from "lucide-react"
 import type { InstalledAddon } from "../lib/api"
 import type { CatalogItem } from "../lib/core"
 import { posterCoverClass, posterGridClass, posterTitleClass } from "../lib/poster-layout"
+import { catalogItemDetailsLabel } from "../lib/catalog-title"
 import { searchAddons, searchableCatalogs, type SearchResult } from "../lib/search"
 import { BrowsePosterMenu } from "./browse-poster-menu"
 import { PosterWatchStatus } from "./poster-watch-status"
@@ -89,6 +90,8 @@ export function SearchView({
                   <div className="group relative" key={key}>
                     <button
                       className="w-full rounded-xl text-left outline-none"
+                      type="button"
+                      aria-label={catalogItemDetailsLabel(item.name)}
                       onClick={() => onSelect(item)}
                     >
                       <div className={posterCoverClass}>
@@ -110,7 +113,11 @@ export function SearchView({
                       </div>
                     </button>
                     <div className="mt-2 flex items-start gap-1">
-                      <button className="min-w-0 flex-1 text-left" onClick={() => onSelect(item)}>
+                      <button
+                        className="min-w-0 flex-1 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                        type="button"
+                        onClick={() => onSelect(item)}
+                      >
                         <p className={posterTitleClass}>{item.name}</p>
                       </button>
                       <BrowsePosterMenu
