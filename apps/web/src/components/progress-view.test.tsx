@@ -6,7 +6,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { InstalledAddon, WatchProgress } from "../lib/api"
 import type { MetaItem } from "../lib/core"
-import { ContinueWatching, ContinueWatchingView } from "./progress-view"
+import { ContinueWatching, ContinueWatchingView, ViewingHistoryView } from "./progress-view"
+
+;(
+  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true
 
 const mocks = vi.hoisted(() => ({
   api: vi.fn<(path: string) => Promise<{ items: WatchProgress[]; nextOffset?: number | null }>>(),
@@ -203,5 +207,95 @@ describe("Continue Watching lists", () => {
       series,
       "resume",
     )
+  })
+
+  it("shows a profile-scoped history empty state with a browse action", async () => {
+    const onBrowse = vi.fn()
+    await render(
+      <ViewingHistoryView
+        profileId="profile-two"
+        profileName="Movie Night"
+        onBrowse={onBrowse}
+        onSelect={() => undefined}
+      />,
+    )
+
+    expect(mocks.api).toHaveBeenCalledWith(
+      "/v1/profiles/profile-two/progress?view=history&limit=50&offset=0",
+    )
+    expect(element.textContent).toContain("in Movie Night's profile")
+    expect(element.textContent).toContain("No viewing history yet")
+    await act(async () => element.querySelector<HTMLButtonElement>("button")?.click())
+    expect(onBrowse).toHaveBeenCalledOnce()
+  })
+
+  it("recovers from a history load failure without exposing the server error", async () => {
+    let attempts = 0
+    mocks.api.mockImplementation(async (path) => {
+      if (path.includes("view=history") && attempts++ === 0) throw new Error("private route detail")
+      return { items: [] }
+    })
+    await render(<ViewingHistoryView profileId="profile" onSelect={() => undefined} />)
+
+    expect(element.querySelector('[role="alert"]')?.textContent).toContain(
+      "Couldn't load viewing history for this profile.",
+    )
+    expect(element.textContent).not.toContain("private route detail")
+    const retry = [...element.querySelectorAll("button")].find(
+      (button) => button.textContent === "Try again",
+    )
+    await act(async () => {
+      retry?.click()
+      await new Promise((resolve) => setTimeout(resolve, 40))
+    })
+    expect(element.querySelector('[role="alert"]')).toBeNull()
+    expect(element.textContent).toContain("No viewing history yet")
+  })
+
+  it("opens a history entry with its saved profile progress", async () => {
+    const entry = { ...progress("history-show", false), positionMs: 24_000 }
+    mocks.api.mockImplementation(async (path) =>
+      path.includes("view=history") ? { items: [entry] } : { items: [] },
+    )
+    const onSelect = vi.fn()
+    await render(<ViewingHistoryView profileId="profile-two" onSelect={onSelect} />)
+
+    await act(async () =>
+      element.querySelector<HTMLButtonElement>('[aria-label="View history-show"]')?.click(),
+    )
+    expect(onSelect).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "history-show", type: "series" }),
+      "finale",
+      entry,
+      "resume",
+    )
+    expect(mocks.api).toHaveBeenCalledWith(
+      "/v1/profiles/profile-two/progress?view=history&limit=50&offset=0",
+    )
+  })
+
+  it("distinguishes a Continue Watching error from an empty profile and retries", async () => {
+    let attempts = 0
+    mocks.api.mockImplementation(async (path) => {
+      if (path.includes("view=continue") && attempts++ === 0) throw new Error("offline")
+      return { items: [] }
+    })
+    await render(
+      <ContinueWatchingView profileId="profile" addons={addons} onSelect={() => undefined} />,
+    )
+
+    expect(element.querySelector('[role="alert"]')?.textContent).toContain(
+      "Couldn't load this profile's Continue Watching list.",
+    )
+    expect(element.textContent).not.toContain("Nothing to continue watching yet")
+    const retry = [...element.querySelectorAll("button")].find(
+      (button) => button.textContent === "Try again",
+    )
+    await act(async () => {
+      retry?.click()
+      await new Promise((resolve) => setTimeout(resolve, 40))
+    })
+    expect(element.querySelector('[role="alert"]')).toBeNull()
+    expect(element.textContent).toContain("Nothing to continue watching yet")
   })
 })

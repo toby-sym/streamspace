@@ -37,7 +37,12 @@ import { SettingsView, type SettingsPage } from "./components/settings-view"
 import { LibraryView } from "./components/library-view"
 import { CalendarView } from "./components/calendar-view"
 import { PosterWatchStatus, PosterWatchStatusProvider } from "./components/poster-watch-status"
-import { ContinueWatching, ContinueWatchingView, useProgressList } from "./components/progress-view"
+import {
+  ContinueWatching,
+  ContinueWatchingView,
+  ViewingHistoryView,
+  useProgressList,
+} from "./components/progress-view"
 import { applyPreferences, readPreferences } from "./lib/preferences"
 import { isDesktop } from "./lib/desktop"
 import {
@@ -106,6 +111,7 @@ const appSections: AppSection[] = [
   "discover",
   "library",
   "continue",
+  "history",
   "calendar",
   "addons",
   "settings",
@@ -1435,6 +1441,7 @@ function ProfileApp({
       {!searchInput && section === "library" && (
         <LibraryView
           profileId={profile.id}
+          profileName={profile.name}
           addons={addons.data?.addons ?? []}
           onSelect={(item, progress) =>
             selectMedia({ item, videoId: progress?.videoId, progress })
@@ -1449,7 +1456,19 @@ function ProfileApp({
       {!searchInput && section === "continue" && (
         <ContinueWatchingView
           profileId={profile.id}
+          profileName={profile.name}
           addons={addons.data?.addons ?? []}
+          onBrowse={() => onNavigate("discover")}
+          onSelect={(item, videoId, progress, mode) =>
+            selectMedia({ item, videoId, progress, detailsOnly: mode === "details" })
+          }
+        />
+      )}
+      {!searchInput && section === "history" && (
+        <ViewingHistoryView
+          profileId={profile.id}
+          profileName={profile.name}
+          onBrowse={() => onNavigate("discover")}
           onSelect={(item, videoId, progress, mode) =>
             selectMedia({ item, videoId, progress, detailsOnly: mode === "details" })
           }
