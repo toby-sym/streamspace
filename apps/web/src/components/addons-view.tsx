@@ -69,31 +69,44 @@ export function AddonsView({
     >
       <Section title="Install from manifest" description={ADDON_INSTALL_GUIDANCE}>
         <div className="p-5">
-        <form
-          className="flex flex-col gap-3 sm:flex-row"
-          onSubmit={(event) => {
-            event.preventDefault()
-            const form = event.currentTarget
-            install.mutate(String(new FormData(form).get("manifestUrl")), {
-              onSuccess: () => form.reset(),
-            })
-          }}
-        >
-          <Input
-            name="manifestUrl"
-            className="flex-1"
-            placeholder="https://addon.example/configured/manifest.json"
-            required
-          />
-          <Button disabled={install.isPending}>
-            <Plus size={16} /> {install.isPending ? "Verifying…" : "Install"}
-          </Button>
-        </form>
-        {install.error && (
-          <p role="alert" className="mt-3 text-sm text-red-400">
-            {addonManifestFailureMessage(install.error)}
-          </p>
-        )}
+          <form
+            className="flex flex-col gap-3 sm:flex-row"
+            onSubmit={(event) => {
+              event.preventDefault()
+              const form = event.currentTarget
+              install.mutate(String(new FormData(form).get("manifestUrl")), {
+                onSuccess: () => form.reset(),
+              })
+            }}
+          >
+            <div className="min-w-0 flex-1">
+              <label
+                className="mb-1 block text-xs font-medium text-zinc-300"
+                htmlFor="addon-manifest-url"
+              >
+                Manifest URL
+              </label>
+              <Input
+                id="addon-manifest-url"
+                name="manifestUrl"
+                placeholder="https://your-addon.example/manifest.json"
+                required
+              />
+            </div>
+            <Button className="w-full sm:mt-6 sm:w-auto" disabled={install.isPending}>
+              <Plus size={16} /> {install.isPending ? "Verifying…" : "Install"}
+            </Button>
+          </form>
+          {install.isSuccess && (
+            <output className="mt-3 block text-sm text-emerald-300">
+              Add-on installed and listed under Installed.
+            </output>
+          )}
+          {install.error && (
+            <p role="alert" className="mt-3 text-sm text-red-400">
+              {addonManifestFailureMessage(install.error)}
+            </p>
+          )}
         </div>
       </Section>
 
