@@ -136,6 +136,40 @@ describe("Continue Watching lists", () => {
     expect(element.querySelector('[aria-label="Play the next episode of finished"]')).not.toBeNull()
   })
 
+  it("keeps the resume action obvious and uses the existing progress selection", async () => {
+    const item = { ...progress("orbit", false), positionMs: 30_000, durationMs: 120_000 }
+    mocks.loadMeta.mockResolvedValue({
+      id: "orbit",
+      type: "series",
+      name: "orbit",
+      videos: [finale],
+    })
+    const onSelect = vi.fn()
+
+    await render(
+      <ContinueWatching
+        items={[item]}
+        addons={addons}
+        profileId="profile"
+        onSelect={onSelect}
+        onSeeMore={() => {}}
+      />,
+    )
+
+    const resume = element.querySelector<HTMLButtonElement>('[aria-label="Resume orbit"]')
+    expect(resume).not.toBeNull()
+    expect(resume?.querySelector("[data-resume-indicator]")).not.toBeNull()
+    expect(resume?.closest("article")?.className).toContain("w-[min(88vw,24rem)]")
+
+    await act(async () => resume?.click())
+    expect(onSelect).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "orbit", type: "series" }),
+      "finale",
+      item,
+      "resume",
+    )
+  })
+
   it("fills the full page from later candidates and opens the next episode", async () => {
     const movies = Array.from({ length: 50 }, (_, index) => ({
       ...progress(`movie-${index}`),

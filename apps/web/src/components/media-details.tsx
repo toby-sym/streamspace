@@ -1360,7 +1360,7 @@ function StreamRail({
           </Button>
         )}
         <div className="min-w-0 flex-1">
-          <p className="text-xs font-medium text-zinc-400">Sources</p>
+          <p className="text-xs font-medium text-zinc-400">Choose a source</p>
           <h2 className="mt-0.5 line-clamp-1 font-display text-lg font-semibold">{videoTitle}</h2>
         </div>
         {addons.length === 0 && refresh}
@@ -1374,30 +1374,40 @@ function StreamRail({
         </p>
       )}
       {addons.length > 0 && (
-      <div className="flex shrink-0 items-center gap-2 overflow-x-auto px-4 py-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        {refresh}
-        <Button
-          size="sm"
-          variant={selectedAddonId == null ? "default" : "secondary"}
-          className="shrink-0 rounded-full"
-          aria-pressed={selectedAddonId == null}
-          onClick={() => onSelectAddon(undefined)}
-        >
-          All
-        </Button>
-        {addons.map((addon) => (
-          <Button
-            key={addon.id}
-            size="sm"
-            variant={selectedAddonId === addon.id ? "default" : "secondary"}
-            className="shrink-0 rounded-full"
-            aria-pressed={selectedAddonId === addon.id}
-            onClick={() => onSelectAddon(addon.id)}
+        <div className="flex shrink-0 items-center gap-2 px-3 py-3">
+          {refresh}
+          <div
+            role="group"
+            aria-label="Filter sources by add-on"
+            data-source-filter
+            className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto [scrollbar-width:thin]"
           >
-            {addon.manifest.name}
-          </Button>
-        ))}
-      </div>
+            <Button
+              size="sm"
+              variant={selectedAddonId == null ? "default" : "secondary"}
+              className="shrink-0 rounded-full"
+              aria-label="Show sources from all add-ons"
+              aria-pressed={selectedAddonId == null}
+              onClick={() => onSelectAddon(undefined)}
+            >
+              All
+            </Button>
+            {addons.map((addon) => (
+              <Button
+                key={addon.id}
+                size="sm"
+                variant={selectedAddonId === addon.id ? "default" : "secondary"}
+                className="max-w-[min(12rem,60vw)] shrink-0 truncate rounded-full"
+                aria-label={`Show sources from ${addon.manifest.name}`}
+                title={addon.manifest.name}
+                aria-pressed={selectedAddonId === addon.id}
+                onClick={() => onSelectAddon(addon.id)}
+              >
+                {addon.manifest.name}
+              </Button>
+            ))}
+          </div>
+        </div>
       )}
       {error && (
         <p

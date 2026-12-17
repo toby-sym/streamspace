@@ -1512,7 +1512,7 @@ function MediaHome({
     <main className={pageClassName}>
       <VirtualVerticalList
         items={feedItems}
-        gap={32}
+        gap={24}
         itemKey={(item) => item.key}
         renderItem={(feedItem) => {
           if (feedItem.kind === "continue") {
@@ -1535,10 +1535,25 @@ function MediaHome({
           }
           if (feedItem.kind === "error") {
             return (
-              <Card className="border-red-900/70 bg-red-950/30 p-4 text-sm text-red-200">
-                {feedItem.errors.length} catalog request
-                {feedItem.errors.length === 1 ? "" : "s"} failed. The first error was:{" "}
-                {feedItem.errors[0]}
+              <Card
+                role="status"
+                className="flex flex-wrap items-center justify-between gap-3 border-red-900/70 bg-red-950/30 p-3 text-sm text-red-200"
+              >
+                <span>
+                  {feedItem.errors.length} catalog request
+                  {feedItem.errors.length === 1 ? "" : "s"} couldn&apos;t load.
+                </span>
+                <div className="flex flex-wrap items-center gap-3">
+                  <details className="text-xs text-red-100/80">
+                    <summary className="cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-300">
+                      Show first error
+                    </summary>
+                    <p className="mt-2 max-w-xl break-words">{feedItem.errors[0]}</p>
+                  </details>
+                  <Button size="sm" variant="secondary" onClick={onManageAddons}>
+                    Manage add-ons
+                  </Button>
+                </div>
               </Card>
             )
           }
