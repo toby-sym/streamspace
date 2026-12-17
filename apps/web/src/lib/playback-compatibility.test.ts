@@ -7,6 +7,7 @@ describe("browserPlaybackError", () => {
     expect(browserPlaybackError(2)).toContain("CORS")
     expect(browserPlaybackError(2)).toContain("byte-range")
     expect(browserPlaybackError(3)).toContain("could not decode")
+    expect(browserPlaybackError(3)).toContain("Streamspace desktop app")
     expect(browserPlaybackError(4)).toContain("not supported")
   })
 
@@ -17,6 +18,6 @@ describe("browserPlaybackError", () => {
   })
 
   it("offers the native player when the browser gives no useful error", () => {
-    expect(browserPlaybackError()).toContain("desktop app")
+    expect(browserPlaybackError()).toContain("Streamspace desktop app")
   })
 })

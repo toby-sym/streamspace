@@ -25,13 +25,12 @@ describe("server selection", () => {
     expect(normalizeServerUrl(" https://media.example.com/conduit/ ")).toBe(
       "https://media.example.com/conduit",
     )
-    expect(serverDisplayName("https://media.example.com/conduit")).toBe(
-      "media.example.com/conduit",
-    )
+    expect(serverDisplayName("https://media.example.com/conduit")).toBe("media.example.com/conduit")
   })
 
   it("rejects unsafe or incomplete server addresses", () => {
-    expect(() => normalizeServerUrl("media.example.com")).toThrow("complete URL")
+    expect(() => normalizeServerUrl("")).toThrow("Enter your server address")
+    expect(() => normalizeServerUrl("media.example.com")).toThrow("https://streamspace.example.com")
     expect(() => normalizeServerUrl("file:///tmp/conduit")).toThrow("http:// or https://")
     expect(() => normalizeServerUrl("https://user:pass@example.com")).toThrow(
       "username or password",
@@ -53,7 +52,7 @@ describe("server selection", () => {
     expect(isDefaultServer(readServerUrl(storage))).toBe(true)
   })
 
-  it("verifies the Conduit health response", async () => {
+  it("verifies the compatible server health response", async () => {
     const fetcher = vi.fn(async () => new Response(JSON.stringify({ status: "ok" })))
     await expect(testConduitServer("https://media.example.com/", fetcher)).resolves.toBe(
       "https://media.example.com",
@@ -61,6 +60,13 @@ describe("server selection", () => {
     expect(fetcher).toHaveBeenCalledWith(
       "https://media.example.com/health",
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    )
+  })
+
+  it("explains when a server does not support the required health response", async () => {
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ status: "unknown" })))
+    await expect(testConduitServer("https://media.example.com", fetcher)).rejects.toThrow(
+      "This server is not compatible with Streamspace",
     )
   })
 })
