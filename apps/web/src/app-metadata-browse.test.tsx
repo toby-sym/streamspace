@@ -7,6 +7,8 @@ import { expect, it, vi } from "vitest"
 import { App } from "./app"
 import { readStreamspaceNavigation, writeStreamspaceNavigation } from "./lib/browser-navigation"
 
+const coreMocks = vi.hoisted(() => ({ loadStreams: vi.fn() }))
+
 ;(
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true
@@ -44,35 +46,49 @@ vi.mock("./lib/api", async () => ({
             manifest: {
               id: "catalog",
               name: "Catalog",
-              resources: ["catalog", "meta"],
-              types: ["series"],
+              resources: ["catalog", "meta", { name: "stream", types: ["movie"] }],
+              types: ["series", "movie"],
               catalogs: [
                 { id: "search", type: "series", extra: [{ name: "search", isRequired: true }] },
+                {
+                  id: "movie-search",
+                  type: "movie",
+                  extra: [{ name: "search", isRequired: true }],
+                },
               ],
             },
           },
         ],
       }
+    if (path.includes("/progress/")) return { item: null }
     return { items: [] }
   }),
 }))
 
 vi.mock("./lib/core", async () => ({
   ...(await vi.importActual<typeof import("./lib/core")>("./lib/core")),
-  loadCatalog: vi.fn(async (_url, _type, _id, extras) => [
-    {
-      id: extras?.[0]?.value === "Example Actor" ? "related-show" : "show",
-      type: "series",
-      name: extras?.[0]?.value === "Example Actor" ? "Actor's other show" : "Original show",
-    },
-  ]),
-  loadMeta: vi.fn(async () => ({
-    id: "show",
-    type: "series",
-    name: "Original show",
-    cast: ["Example Actor"],
+  loadCatalog: vi.fn(async (_url, type, _id, extras) => {
+    if (type === "movie") {
+      return extras?.[0]?.value === "retry fixture"
+        ? [{ id: "retry-film", type: "movie", name: "Retry Fixture Movie" }]
+        : []
+    }
+    return [
+      {
+        id: extras?.[0]?.value === "Example Actor" ? "related-show" : "show",
+        type: "series",
+        name: extras?.[0]?.value === "Example Actor" ? "Actor's other show" : "Original show",
+      },
+    ]
+  }),
+  loadMeta: vi.fn(async (_url, type, id) => ({
+    id,
+    type,
+    name: id === "retry-film" ? "Retry Fixture Movie" : "Original show",
+    ...(id === "show" ? { cast: ["Example Actor"] } : {}),
     videos: [],
   })),
+  loadStreams: coreMocks.loadStreams,
 }))
 
 it("shows actor results immediately after opening a title from search and clicking its cast", async () => {
@@ -174,7 +190,12 @@ it("unwinds title and search with browser Back and keeps keyboard focus in title
 
     await act(async () => {
       backButton.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Tab", shiftKey: true, bubbles: true, cancelable: true }),
+        new KeyboardEvent("keydown", {
+          key: "Tab",
+          shiftKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
       )
     })
     expect(dialog.contains(document.activeElement)).toBe(true)
@@ -239,6 +260,97 @@ it("restores the current search and title after a page reload", async () => {
     await act(async () => root.unmount())
     client.clear()
     container.remove()
+    window.history.replaceState({}, "", "/")
+    localStorage.clear()
+  }
+})
+
+it("retries an unavailable add-on source and hands the recovered local stream to video", async () => {
+  localStorage.clear()
+  window.history.replaceState({}, "", "/")
+  const playerPlay = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined)
+  vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => undefined)
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => undefined)
+  vi.spyOn(HTMLMediaElement.prototype, "textTracks", "get").mockReturnValue(
+    Object.assign([], {
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }) as unknown as TextTrackList,
+  )
+  coreMocks.loadStreams
+    .mockReset()
+    .mockRejectedValueOnce(new Error("Fixture source temporarily unavailable"))
+    .mockResolvedValueOnce([
+      {
+        name: "Local fixture source",
+        description: "Synthetic local source",
+        url: "http://127.0.0.1:3000/fixture/sample.mp4",
+      },
+    ])
+  const container = document.createElement("div")
+  document.body.append(container)
+  const root = createRoot(container)
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const settle = () =>
+    act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30))
+    })
+  try {
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <App />
+        </QueryClientProvider>,
+      ),
+    )
+    await settle()
+    const input = container.querySelector<HTMLInputElement>('input[type="search"]')!
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        input,
+        "retry fixture",
+      )
+      input.dispatchEvent(new Event("input", { bubbles: true }))
+      await new Promise((resolve) => setTimeout(resolve, 400))
+    })
+    await settle()
+    const result = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === "Retry Fixture Movie",
+    )
+    expect(result).toBeDefined()
+    await act(async () => result!.click())
+    await settle()
+
+    const tryAgain = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+      (button) => button.textContent?.trim() === "Try again",
+    )
+    expect(tryAgain).toBeDefined()
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("could be reached")
+    expect(coreMocks.loadStreams).toHaveBeenCalledTimes(1)
+
+    await act(async () => tryAgain!.click())
+    await settle()
+    expect(coreMocks.loadStreams).toHaveBeenCalledTimes(2)
+    expect(container.textContent).toContain("Local fixture source")
+    expect(container.textContent).toContain("Synthetic local source")
+    const playSource = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Play Local fixture source"]',
+    )
+    expect(playSource).not.toBeNull()
+    await act(async () => playSource?.click())
+    await settle()
+    expect(container.querySelector<HTMLVideoElement>("video")?.getAttribute("src")).toBe(
+      "http://127.0.0.1:3000/fixture/sample.mp4",
+    )
+    const playButton = container.querySelector<HTMLButtonElement>('button[aria-label="Play"]')
+    expect(playButton).not.toBeNull()
+    await act(async () => playButton?.click())
+    expect(playerPlay).toHaveBeenCalled()
+  } finally {
+    await act(async () => root.unmount())
+    client.clear()
+    container.remove()
+    vi.restoreAllMocks()
     window.history.replaceState({}, "", "/")
     localStorage.clear()
   }
