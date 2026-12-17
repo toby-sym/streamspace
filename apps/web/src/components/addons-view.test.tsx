@@ -15,12 +15,15 @@ import { AddonsView } from "./addons-view"
 
 const mocks = vi.hoisted(() => ({
   api: vi.fn(),
+  loadManifest: vi.fn(),
 }))
 
 vi.mock("../lib/api", async (original) => ({
   ...(await original<object>()),
   api: mocks.api,
 }))
+
+vi.mock("../lib/core", () => ({ loadManifest: mocks.loadManifest }))
 
 const profile: Profile = {
   id: "profile",
@@ -70,6 +73,7 @@ describe("AddonsView mutation failures", () => {
     host.remove()
     vi.restoreAllMocks()
     mocks.api.mockReset()
+    mocks.loadManifest.mockReset()
   })
 
   async function render() {
@@ -95,9 +99,7 @@ describe("AddonsView mutation failures", () => {
   }
 
   function uninstall(): HTMLButtonElement {
-    const element = host.querySelector<HTMLButtonElement>(
-      '[title="Uninstall Sample Add-on"]',
-    )
+    const element = host.querySelector<HTMLButtonElement>('[title="Uninstall Sample Add-on"]')
     if (!element) throw new Error("Could not find uninstall button")
     return element
   }
@@ -122,6 +124,38 @@ describe("AddonsView mutation failures", () => {
 
     expect(mocks.api).toHaveBeenCalledTimes(2)
     expect(host.querySelector('[role="alert"]')).toBeNull()
+  })
+
+  it("gives CORS guidance for a failed manifest request without echoing its URL", async () => {
+    mocks.loadManifest.mockRejectedValueOnce(
+      new TypeError("Failed to fetch https://addon.example/manifest.json"),
+    )
+
+    await render()
+    const form = host.querySelector("form")
+    const input = host.querySelector<HTMLInputElement>('[name="manifestUrl"]')
+    if (!form || !input) throw new Error("Could not find manifest form")
+    input.value = "https://addon.example/manifest.json"
+
+    await act(async () => {
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }))
+    })
+    await settle()
+
+    const alert = host.querySelector<HTMLElement>('[role="alert"]')
+    expect(alert?.textContent).toContain("HTTPS")
+    expect(alert?.textContent).toContain("CORS")
+    expect(alert?.textContent).not.toContain("addon.example")
+    expect(mocks.api).not.toHaveBeenCalled()
+  })
+
+  it("explains generic add-on and direct browser source requirements", async () => {
+    await render()
+
+    expect(host.textContent).toContain("Stremio-compatible manifest URL")
+    expect(host.textContent).toContain("HTTPS, CORS, and supported codecs affect browser playback")
+    expect(host.textContent).toContain("byte-range support affects seeking")
+    expect(host.textContent).not.toContain("Pengu")
   })
 
   it("prevents duplicate updates while an update is pending", async () => {

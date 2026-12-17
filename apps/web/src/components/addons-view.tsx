@@ -2,12 +2,16 @@ import { useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { ArrowDown, ArrowUp, Plus, RefreshCw, Trash2 } from "lucide-react"
 import { api, type InstalledAddon, type Profile } from "../lib/api"
+import { addonManifestFailureMessage } from "../lib/addon-diagnostics"
 import { loadManifest } from "../lib/core"
 import { Button } from "./ui/button"
 import { Input } from "./ui/input"
 import { PageHeader, pageClassName } from "./ui/page"
 import { SwitchIndicator } from "./ui/switch"
 import { Section } from "./ui/section"
+
+const ADDON_INSTALL_GUIDANCE =
+  "Paste a Stremio-compatible manifest URL. HTTPS, CORS, and supported codecs affect browser playback; byte-range support affects seeking."
 
 export function AddonsView({
   profile,
@@ -63,7 +67,7 @@ export function AddonsView({
       title="Add-ons"
       description="Install, prioritize, and control the add-ons used for discovery and playback."
     >
-      <Section title="Install from manifest" description="Paste an add-on manifest URL.">
+      <Section title="Install from manifest" description={ADDON_INSTALL_GUIDANCE}>
         <div className="p-5">
         <form
           className="flex flex-col gap-3 sm:flex-row"
@@ -85,7 +89,11 @@ export function AddonsView({
             <Plus size={16} /> {install.isPending ? "Verifying…" : "Install"}
           </Button>
         </form>
-        {install.error && <p className="mt-3 text-sm text-red-400">{install.error.message}</p>}
+        {install.error && (
+          <p role="alert" className="mt-3 text-sm text-red-400">
+            {addonManifestFailureMessage(install.error)}
+          </p>
+        )}
         </div>
       </Section>
 
