@@ -38,6 +38,11 @@ COPY docker/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=web-build /app/apps/web/dist /usr/share/nginx/html
 EXPOSE 8080
 
+# Coolify terminates public TLS before traffic reaches this container. Preserve
+# the original forwarded scheme when proxying requests to the API.
+FROM web AS web-coolify
+COPY docker/nginx.coolify.conf /etc/nginx/conf.d/default.conf
+
 # Keep the API as the final stage for hosts that cannot select a build target.
 FROM node:26-alpine AS server
 ARG RELEASE_VERSION=development

@@ -53,6 +53,7 @@ nav:
       - Profile exports: portable-profile-format.md
   - Self-host:
       - Deployment: deployment.md
+      - Streamspace Coolify runbook: streamspace-deployment.md
   - Contribute:
       - Start here: contributing.md
       - Development: development.md
