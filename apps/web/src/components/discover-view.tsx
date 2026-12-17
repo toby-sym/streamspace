@@ -12,7 +12,7 @@ import { VirtualPosterGrid } from "./virtual-poster-grid"
 import { PageHeader, pageClassName } from "./ui/page"
 import { Select } from "./ui/select"
 import { EmptyState } from "./ui/empty-state"
-import { mediaTypeLabel } from "../lib/catalog-title"
+import { catalogItemDetailsLabel, mediaTypeLabel } from "../lib/catalog-title"
 
 export interface DiscoverSelection {
   addonId?: string
@@ -184,10 +184,18 @@ export function DiscoverView({
           </Card>
         )}
         {!selected && (
-          <EmptyState icon={Compass} title="No catalogs yet" description="Install an add-on with catalogs to start discovering." />
+          <EmptyState
+            icon={Compass}
+            title="No catalogs yet"
+            description="Install an add-on with catalogs to start discovering."
+          />
         )}
         {results.data && items.length === 0 && !results.isFetching && (
-          <EmptyState icon={Film} title="No titles" description="This catalog returned no titles." />
+          <EmptyState
+            icon={Film}
+            title="No titles"
+            description="This catalog returned no titles."
+          />
         )}
         {items.length > 0 && (
           <>
@@ -196,7 +204,12 @@ export function DiscoverView({
               itemKey={(item) => `${item.type}:${item.id}`}
               renderItem={(item) => (
                 <>
-                  <button className="w-full text-left" onClick={() => onSelect(item)}>
+                  <button
+                    className="w-full rounded-xl text-left outline-none"
+                    type="button"
+                    aria-label={catalogItemDetailsLabel(item.name)}
+                    onClick={() => onSelect(item)}
+                  >
                     <div className={posterCoverClass}>
                       {item.poster ? (
                         <img
@@ -216,7 +229,11 @@ export function DiscoverView({
                     </div>
                   </button>
                   <div className="mt-2 flex items-start gap-1">
-                    <button className="min-w-0 flex-1 text-left" onClick={() => onSelect(item)}>
+                    <button
+                      className="min-w-0 flex-1 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                      type="button"
+                      onClick={() => onSelect(item)}
+                    >
                       <p className={posterTitleClass}>{item.name}</p>
                     </button>
                     <BrowsePosterMenu
@@ -249,7 +266,6 @@ export function DiscoverView({
     </main>
   )
 }
-
 
 function formatLabel(value: string) {
   return value.replaceAll("-", " ").replace(/\b\w/g, (character) => character.toUpperCase())

@@ -33,7 +33,7 @@ export function DesktopPlayerChromeTop({
     >
       <div className="flex min-w-0 items-center gap-3">
         <button
-          className={`pointer-events-auto grid shrink-0 place-items-center rounded-full bg-black/60 text-zinc-200 hover:bg-white/15 ${
+          className={`pointer-events-auto grid shrink-0 place-items-center rounded-full bg-black/60 text-zinc-200 hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${
             expandedControls ? "size-13 [&_svg]:size-7" : "size-10"
           }`}
           type="button"
@@ -54,7 +54,7 @@ export function DesktopPlayerChromeTop({
       <div className="pointer-events-auto flex items-center gap-2">
         {actions}
         <button
-          className={`pointer-events-auto grid shrink-0 place-items-center rounded-full bg-black/60 text-zinc-200 hover:bg-white/15 ${
+          className={`pointer-events-auto grid shrink-0 place-items-center rounded-full bg-black/60 text-zinc-200 hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${
             expandedControls ? "size-13 [&_svg]:size-7" : "size-10"
           }`}
           type="button"
@@ -135,7 +135,7 @@ export function DesktopPlayerControl({
     <button
       className={`relative grid place-items-center rounded-lg bg-zinc-950 text-zinc-200 shadow-sm transition hover:bg-zinc-800 hover:text-white ${
         expanded ? "size-12 [&_svg]:size-7" : "size-10"
-      } ${active ? "bg-amber-950 text-amber-300" : ""}`}
+      } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${active ? "bg-amber-950 text-amber-300" : ""}`}
       type="button"
       onClick={onClick}
       aria-label={label}
