@@ -5,7 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { Player } from "./player"
 
 vi.mock("../lib/progress", () => ({
-  usePlaybackProgress: () => ({ progress: { isSuccess: true, data: null }, save: vi.fn() }),
+  usePlaybackProgress: () => ({
+    progress: { isSuccess: true, data: null },
+    save: vi.fn().mockResolvedValue(undefined),
+  }),
 }))
 vi.mock("../lib/desktop", async (original) => ({
   ...(await original<typeof import("../lib/desktop")>()),
@@ -161,6 +164,15 @@ describe("browser player shortcuts", () => {
   })
 
   it("offers same-source retry and a separate route back to the source list", async () => {
+    Object.defineProperty(video, "currentTime", {
+      configurable: true,
+      writable: true,
+      value: 45,
+    })
+    Object.defineProperty(video, "duration", {
+      configurable: true,
+      value: 120,
+    })
     Object.defineProperty(video, "error", {
       configurable: true,
       value: { code: 2 },
@@ -184,6 +196,11 @@ describe("browser player shortcuts", () => {
     await act(async () => retry?.click())
     expect(mediaLoadCount).toBeGreaterThan(loadCount)
     expect(host.textContent).not.toContain("Could not play this stream")
+    await act(async () => {
+      video.dispatchEvent(new Event("loadedmetadata"))
+      video.dispatchEvent(new Event("durationchange"))
+    })
+    expect(video.currentTime).toBe(45)
 
     await act(async () => video.dispatchEvent(new Event("error")))
     const sourceButton = Array.from(host.querySelectorAll<HTMLButtonElement>("button")).find(
