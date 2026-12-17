@@ -8,7 +8,8 @@
     "check": "pnpm --filter @conduit/updates build && tsc -b --pretty false",
     "dev": "vp dev",
     "test": "vitest run src",
-    "test:smoke": "vitest run src/app-metadata-browse.test.tsx src/components/addons-view.test.tsx src/components/discover-view.test.tsx src/components/profile-switcher.test.tsx src/lib/progress.test.ts src/lib/search.test.ts"
+    "test:smoke": "vitest run src/app-metadata-browse.test.tsx src/components/addons-view.test.tsx src/components/discover-view.test.tsx src/components/profile-switcher.test.tsx src/lib/progress.test.ts src/lib/search.test.ts",
+    "test:player-recovery": "vitest run src/components/player.test.tsx -t 'offers same-source retry and a separate route back to the source list'"
   },
   "dependencies": {
     "@conduit/updates": "workspace:*",

@@ -275,6 +275,7 @@ function WebPlayer({
   // text tracks and hls.js stay on the `<video>` element.
   const mediaRef = useRef<PlaybackMedia | null>(null)
   const engineRef = useRef<WebMediaEngine | null>(null)
+  const retryPosition = useRef<number | undefined>(undefined)
   const [media, setMedia] = useState<PlaybackMedia>()
   const [route, setRoute] = useState<PlaybackRoute>("native")
   // Starts the other route once if the first one fails before playback begins.
@@ -284,6 +285,7 @@ function WebPlayer({
   const [playing, setPlaying] = useState(false)
   const [waiting, setWaiting] = useState(true)
   const [playbackError, setPlaybackError] = useState<string>()
+  const [playbackRetry, setPlaybackRetry] = useState(0)
   const [currentTime, setCurrentTime] = useState(0)
   const [duration, setDuration] = useState(0)
   const [bufferedEnd, setBufferedEnd] = useState(0)
@@ -416,6 +418,19 @@ function WebPlayer({
     onClose()
   }
 
+  const retryPlayback = () => {
+    const position = mediaRef.current?.currentTime ?? currentTime
+    retryPosition.current = Number.isFinite(position) && position > 0 ? position : undefined
+    resumed.current = false
+    setCurrentTime(position > 0 ? position : 0)
+    setDuration(0)
+    setBufferedEnd(0)
+    setPlaying(false)
+    setWaiting(true)
+    setPlaybackError(undefined)
+    setPlaybackRetry((attempt) => attempt + 1)
+  }
+
   useEffect(() => {
     if (!partySession) return
     const video = media
@@ -476,7 +491,18 @@ function WebPlayer({
     const video = mediaRef.current
     if (resumed.current || !video || !duration || !progress.isSuccess) return
     resumed.current = true
-    if (partySession?.role === "guest" || !progress.data || progress.data.watched) return
+    if (partySession?.role === "guest") return
+    const retryAt = retryPosition.current
+    retryPosition.current = undefined
+    if (retryAt != null) {
+      const position = Math.min(retryAt, Math.max(0, duration - 1))
+      if (position > 0) {
+        video.currentTime = position
+        setCurrentTime(position)
+      }
+      return
+    }
+    if (!progress.data || progress.data.watched) return
     const saved = progress.data.positionMs / 1000
     if (saved > 0 && saved < duration - 5) {
       video.currentTime = saved
@@ -694,6 +720,10 @@ function WebPlayer({
     // Embedded Matroska subtitles found after probing, which engine playback waits on briefly.
     let embeddedSubtitles: Promise<unknown> = Promise.resolve()
     setWaiting(true)
+    setPlaying(false)
+    setCurrentTime(retryPosition.current ?? 0)
+    setDuration(0)
+    setBufferedEnd(0)
     setPlaybackError(undefined)
     setAudioChoices([])
     manualSubtitleSelection.current = false
@@ -895,6 +925,7 @@ function WebPlayer({
     preferences.readAheadSeconds,
     preferences.volume,
     preferences.webEngine,
+    playbackRetry,
     markAutoRecoveryStarted,
     preferredAudioChoice,
     reportAutoRecoveryFailure,
@@ -1234,9 +1265,31 @@ function WebPlayer({
       )}
       {playbackError ? (
         <div className="absolute inset-0 grid place-items-center p-5">
-          <div className="w-full max-w-lg rounded-xl border border-red-950 bg-zinc-950/95 p-6">
-            <p className="font-medium text-red-400">Could not play this stream</p>
+          <div
+            className="w-full max-w-lg rounded-xl border border-red-950 bg-zinc-950/95 p-5 sm:p-6"
+            role="alert"
+            aria-labelledby="playback-error-title"
+          >
+            <p id="playback-error-title" className="font-medium text-red-400">
+              Could not play this stream
+            </p>
             <p className="mt-2 text-sm leading-6 text-zinc-400">{playbackError}</p>
+            <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                className="min-h-10 w-full rounded-lg border border-white/15 px-4 text-sm font-medium text-zinc-200 transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 sm:w-auto"
+                onClick={close}
+              >
+                Choose another source
+              </button>
+              <button
+                type="button"
+                className="min-h-10 w-full rounded-lg bg-amber-300 px-4 text-sm font-semibold text-zinc-950 transition hover:bg-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-200 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950 sm:w-auto"
+                onClick={retryPlayback}
+              >
+                Retry this source
+              </button>
+            </div>
           </div>
         </div>
       ) : (
@@ -1450,8 +1503,9 @@ function WebPlayer({
               onAutoSync={() =>
                 autoSyncSubtitle(
                   fetchVideoRange(url),
-                  subtitles.find((subtitle) => subtitle.key === selectedSubtitle && !subtitle.embedded)
-                    ?.url,
+                  subtitles.find(
+                    (subtitle) => subtitle.key === selectedSubtitle && !subtitle.embedded,
+                  )?.url,
                 )
               }
               onOff={() => chooseSubtitleManually("off")}

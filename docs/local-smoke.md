@@ -24,6 +24,12 @@ without pnpm's workspace bootstrap:
 npm --prefix apps/web run test:smoke
 ```
 
+Run the focused player failure-recovery regression separately:
+
+```sh
+npm --prefix apps/web run test:player-recovery
+```
+
 `test:smoke` runs only the focused add-on, catalog, profile, progress, search,
 and app-navigation tests. They cover manifest installation through a mocked
 manifest and API, empty and unavailable catalog recovery, source lookup failure
