@@ -1310,6 +1310,7 @@ function ProfileApp({
           selection={discoverSelection}
           onChange={onDiscoverSelection}
           onSelect={(item) => setSelection({ item })}
+          onManageAddons={() => onNavigate("addons")}
         />
       )}
       {!searchInput && section === "library" && (

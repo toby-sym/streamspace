@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from "react"
 import { useInfiniteQuery } from "@tanstack/react-query"
 import { Compass, Film, LoaderCircle } from "lucide-react"
 import type { InstalledAddon } from "../lib/api"
+import { catalogFailureMessage } from "../lib/addon-diagnostics"
 import { loadCatalog, type CatalogItem } from "../lib/core"
 import { genreFilterOptions } from "../lib/discover"
 import { posterCoverClass, posterTitleClass } from "../lib/poster-layout"
@@ -12,6 +13,7 @@ import { VirtualPosterGrid } from "./virtual-poster-grid"
 import { PageHeader, pageClassName } from "./ui/page"
 import { Select } from "./ui/select"
 import { EmptyState } from "./ui/empty-state"
+import { Button } from "./ui/button"
 import { catalogItemDetailsLabel, mediaTypeLabel } from "../lib/catalog-title"
 
 export interface DiscoverSelection {
@@ -27,12 +29,14 @@ export function DiscoverView({
   selection,
   onChange,
   onSelect,
+  onManageAddons,
 }: {
   profileId: string
   addons: InstalledAddon[]
   selection: DiscoverSelection
   onChange: (selection: DiscoverSelection) => void
   onSelect: (item: CatalogItem) => void
+  onManageAddons?: () => void
 }) {
   const catalogs = useMemo(
     () =>
@@ -179,22 +183,47 @@ export function DiscoverView({
           </div>
         )}
         {results.isError && (
-          <Card className="border-red-900/70 bg-red-950/30 p-5 text-sm text-red-200">
-            {results.error.message}
+          <Card
+            role="alert"
+            className="border-amber-400/25 bg-amber-400/5 p-5 text-sm text-amber-100"
+          >
+            <h2 className="font-semibold">Catalog unavailable</h2>
+            <p className="mt-1 leading-5">{catalogFailureMessage(results.error)}</p>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <Button
+                type="button"
+                disabled={results.isFetching}
+                onClick={() => void results.refetch()}
+              >
+                {results.isFetching ? "Retrying…" : "Try again"}
+              </Button>
+              {onManageAddons && (
+                <Button type="button" variant="secondary" onClick={onManageAddons}>
+                  Manage add-ons
+                </Button>
+              )}
+            </div>
           </Card>
         )}
-        {!selected && (
+        {!selected && !results.isError && (
           <EmptyState
             icon={Compass}
             title="No catalogs yet"
-            description="Install an add-on with catalogs to start discovering."
+            description="Discover uses catalogs from enabled add-ons. Enable an installed catalog add-on or install one to start browsing."
+            actions={
+              onManageAddons && (
+                <Button type="button" onClick={onManageAddons}>
+                  Manage add-ons
+                </Button>
+              )
+            }
           />
         )}
-        {results.data && items.length === 0 && !results.isFetching && (
+        {results.data && items.length === 0 && !results.isFetching && !results.isError && (
           <EmptyState
             icon={Film}
-            title="No titles"
-            description="This catalog returned no titles."
+            title="No titles in this catalog"
+            description="The add-on responded, but returned no titles for this selection. Try another catalog or adjust the media type or genre."
           />
         )}
         {items.length > 0 && (

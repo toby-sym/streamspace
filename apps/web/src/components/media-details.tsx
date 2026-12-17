@@ -28,7 +28,7 @@ import {
   type WatchProgress,
 } from "../lib/api"
 import { addonsForResource } from "../lib/addons"
-import { sourceProviderFailureMessage } from "../lib/addon-diagnostics"
+import { sourceEmptyState, sourceProviderFailureMessage } from "../lib/addon-diagnostics"
 import {
   loadMeta,
   loadStreams,
@@ -103,6 +103,12 @@ interface ResolvedStream extends Stream {
   addonName: string
 }
 
+interface SourceLookupSummary {
+  key: string
+  failed: number
+  attempted: number
+}
+
 type AutoResumeStage = "inactive" | "resolving" | "starting" | "picker"
 
 export type MetadataBrowseTarget =
@@ -159,7 +165,7 @@ export function MediaDetails({
   const [selectedSeason, setSelectedSeason] = useState<number>()
   const [playing, setPlaying] = useState<ResolvedStream>()
   const [streamResolutionError, setStreamResolutionError] = useState<string>()
-  const [sourceLookupWarning, setSourceLookupWarning] = useState<string>()
+  const [sourceLookupSummary, setSourceLookupSummary] = useState<SourceLookupSummary>()
   const streamLookupSequence = useRef(0)
   const [streamAddonId, setStreamAddonId] = useState<string | undefined>(
     () => readPreferences().lastStreamAddonId,
@@ -270,6 +276,12 @@ export function MediaDetails({
   const requestedStreamAddons = effectiveStreamAddonId
     ? streamAddons.filter((addon) => addon.id === effectiveStreamAddonId)
     : streamAddons
+  const streamLookupKey = JSON.stringify([
+    item.type,
+    activeVideoId,
+    addonIds,
+    effectiveStreamAddonId ?? "all",
+  ])
   const autoResumeAttemptKey = [
     item.type,
     activeVideoId ?? item.id,
@@ -296,16 +308,24 @@ export function MediaDetails({
     enabled: item.type !== "series" || episodeMode,
     queryFn: () => {
       const requestSequence = ++streamLookupSequence.current
-      setSourceLookupWarning(undefined)
-      return resolveStreams(requestedStreamAddons, item.type, activeVideoId!, (failedAddons) => {
-        if (requestSequence !== streamLookupSequence.current) return
-        setSourceLookupWarning(
-          failedAddons ? sourceProviderFailureMessage(failedAddons) : undefined,
-        )
-      })
+      setSourceLookupSummary(undefined)
+      return resolveStreams(
+        requestedStreamAddons,
+        item.type,
+        activeVideoId!,
+        (failed, attempted) => {
+          if (requestSequence !== streamLookupSequence.current) return
+          setSourceLookupSummary({ key: streamLookupKey, failed, attempted })
+        },
+      )
     },
     staleTime: 5 * 60 * 1000,
   })
+  const currentSourceLookup =
+    sourceLookupSummary?.key === streamLookupKey ? sourceLookupSummary : undefined
+  const sourceLookupWarning = currentSourceLookup
+    ? sourceProviderFailureMessage(currentSourceLookup.failed, currentSourceLookup.attempted)
+    : undefined
   useQuery({
     queryKey: ["streams", item.type, nextEpisode?.id, addonIds, "automatic"],
     enabled: Boolean(playing && nextEpisode),
@@ -644,7 +664,7 @@ export function MediaDetails({
   const selectStreamAddon = (addonId?: string) => {
     streamLookupSequence.current += 1
     setStreamAddonId(addonId)
-    setSourceLookupWarning(undefined)
+    setSourceLookupSummary(undefined)
     writePreferences({ ...readPreferences(), lastStreamAddonId: addonId })
   }
 
@@ -970,17 +990,21 @@ export function MediaDetails({
               videoTitle={selectedVideo?.title ?? meta.name}
               resumeFrom={resumeFrom}
               addons={streamAddons}
+              eligibleAddonCount={streamAddons.length}
+              failedAddonCount={currentSourceLookup?.failed ?? 0}
+              attemptedAddonCount={currentSourceLookup?.attempted ?? 0}
+              lookupFailed={streams.isError}
               selectedAddonId={streamAddonId}
               onSelectAddon={selectStreamAddon}
               onRefresh={() => {
                 setStreamResolutionError(undefined)
-                setSourceLookupWarning(undefined)
+                setSourceLookupSummary(undefined)
                 void streams.refetch()
               }}
               onPlay={(stream) => {
                 cancelPendingAutoResume()
                 setStreamResolutionError(undefined)
-                setSourceLookupWarning(undefined)
+                setSourceLookupSummary(undefined)
                 setPlaying(stream)
               }}
               onOpenExternally={(url) => {
@@ -1307,6 +1331,10 @@ function StreamRail({
   videoTitle,
   resumeFrom,
   addons,
+  eligibleAddonCount,
+  failedAddonCount,
+  attemptedAddonCount,
+  lookupFailed,
   selectedAddonId,
   onSelectAddon,
   onRefresh,
@@ -1322,6 +1350,10 @@ function StreamRail({
   videoTitle: string
   resumeFrom?: string
   addons: InstalledAddon[]
+  eligibleAddonCount: number
+  failedAddonCount: number
+  attemptedAddonCount: number
+  lookupFailed: boolean
   selectedAddonId?: string
   onSelectAddon: (addonId?: string) => void
   onRefresh: () => void
@@ -1333,6 +1365,15 @@ function StreamRail({
 }) {
   const back = onBackToSeries ?? onBack
   const empty = !loading && streams.length === 0
+  const emptyState = sourceEmptyState({
+    eligibleAddons: eligibleAddonCount,
+    attemptedAddons: attemptedAddonCount,
+    failedAddons: failedAddonCount,
+    selectedAddon: selectedAddonId != null && eligibleAddonCount > 1,
+    lookupFailed,
+  })
+  const showAllSources = selectedAddonId != null && addons.length > 1
+  const canRetrySources = lookupFailed || failedAddonCount > 0
   const refresh = (
     <Button
       size="icon"
@@ -1417,6 +1458,14 @@ function StreamRail({
           {error}
         </p>
       )}
+      {lookupFailed && !error && (
+        <p
+          role="alert"
+          className="m-2 rounded-xl border-amber-400/25 bg-amber-400/8 p-3 text-xs leading-5 text-amber-100"
+        >
+          Streamspace could not complete this source lookup. Retry or review your installed add-ons.
+        </p>
+      )}
       {loading && (
         <p className="flex items-center gap-2 bg-black/65 px-3 py-6 text-sm text-zinc-300">
           <LoaderCircle className="animate-spin" size={16} />
@@ -1427,9 +1476,27 @@ function StreamRail({
         <EmptyState
           className="flex-1 py-10"
           icon={CirclePlay}
-          title="No streams found"
-          description="None of your add-ons returned a source for this title."
-          actions={onManageAddons && <Button onClick={onManageAddons}>Manage add-ons</Button>}
+          title={emptyState.title}
+          description={emptyState.description}
+          actions={
+            <>
+              {showAllSources && (
+                <Button type="button" variant="secondary" onClick={() => onSelectAddon(undefined)}>
+                  Show all add-ons
+                </Button>
+              )}
+              {canRetrySources && (
+                <Button type="button" onClick={onRefresh} disabled={loading}>
+                  Try again
+                </Button>
+              )}
+              {onManageAddons && (
+                <Button type="button" variant="secondary" onClick={onManageAddons}>
+                  Manage add-ons
+                </Button>
+              )}
+            </>
+          }
         />
       )}
       <div className="space-y-2 px-2 pb-2">
@@ -1802,7 +1869,7 @@ async function resolveStreams(
   addons: InstalledAddon[],
   type: string,
   videoId: string,
-  onFailures?: (failedAddons: number) => void,
+  onFailures?: (failedAddons: number, attemptedAddons: number) => void,
 ): Promise<ResolvedStream[]> {
   return resolveStreamsProgressively(addons, type, videoId, () => undefined, onFailures)
 }
@@ -1812,7 +1879,7 @@ async function resolveStreamsProgressively(
   type: string,
   videoId: string,
   onUpdate: (streams: ResolvedStream[], pendingAddons: number) => void,
-  onFailures?: (failedAddons: number) => void,
+  onFailures?: (failedAddons: number, attemptedAddons: number) => void,
 ): Promise<ResolvedStream[]> {
   const candidates = addonsForResource(addons, "stream", type, videoId)
   let failedAddons = 0
@@ -1840,7 +1907,7 @@ async function resolveStreamsProgressively(
     onUpdate(resolved, pending.length)
   }
 
-  onFailures?.(failedAddons)
+  onFailures?.(failedAddons, candidates.length)
   return resolved
 }
 

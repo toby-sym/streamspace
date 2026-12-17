@@ -149,6 +149,37 @@ describe("AddonsView mutation failures", () => {
     expect(mocks.api).not.toHaveBeenCalled()
   })
 
+  it("normalizes and installs a Stremio URL, then confirms success", async () => {
+    mocks.loadManifest.mockResolvedValueOnce(addons[0]!.manifest)
+    mocks.api.mockResolvedValueOnce(undefined)
+
+    await render()
+    const form = host.querySelector("form")
+    const input = host.querySelector<HTMLInputElement>('[name="manifestUrl"]')
+    expect(host.querySelector('label[for="addon-manifest-url"]')?.textContent).toBe("Manifest URL")
+    if (!form || !input) throw new Error("Could not find manifest form")
+    input.value = "stremio://fixture.invalid/manifest.json"
+
+    await act(async () => {
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }))
+    })
+    await settle()
+
+    expect(mocks.loadManifest).toHaveBeenCalledWith("https://fixture.invalid/manifest.json")
+    expect(mocks.api).toHaveBeenCalledWith(
+      "/v1/profiles/profile/addons",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          manifestUrl: "https://fixture.invalid/manifest.json",
+          manifest: addons[0]!.manifest,
+        }),
+      }),
+    )
+    expect(host.querySelector("output")?.textContent).toContain("Add-on installed")
+    expect(input.value).toBe("")
+  })
+
   it("explains generic add-on and direct browser source requirements", async () => {
     await render()
 
