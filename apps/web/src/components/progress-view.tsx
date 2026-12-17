@@ -1,6 +1,22 @@
 import { useEffect, useMemo, useState } from "react"
-import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Check, EyeOff, Film, History, Info, Play, Trash2 } from "lucide-react"
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query"
+import {
+  AlertCircle,
+  Check,
+  EyeOff,
+  Film,
+  History,
+  Info,
+  LoaderCircle,
+  Play,
+  Trash2,
+} from "lucide-react"
 import { api, type InstalledAddon, type WatchProgress } from "../lib/api"
 import { addonsForResource } from "../lib/addons"
 import {
@@ -21,6 +37,8 @@ import { queueItemFor } from "../lib/queue"
 import { useQueueControls } from "../lib/use-queue"
 import { PosterResumeButton } from "./poster-resume-button"
 import { VirtualPosterGrid } from "./virtual-poster-grid"
+import { Button } from "./ui/button"
+import { Card } from "./ui/card"
 import { PageHeader, pageClassName } from "./ui/page"
 import { Select } from "./ui/select"
 import { EmptyState } from "./ui/empty-state"
@@ -30,6 +48,7 @@ type Sort = "recent" | "title-asc" | "title-desc"
 const PAGE_SIZE = 48
 type ContinueWatchingOpenMode = "resume" | "details"
 type ProgressListPage = { items: WatchProgress[]; nextOffset?: number | null }
+const HISTORY_PAGE_SIZE = 50
 
 export function useProgressList(
   profileId: string,
@@ -267,11 +286,15 @@ function ContinueWatchingCard({
 
 export function ContinueWatchingView({
   profileId,
+  profileName,
   addons,
+  onBrowse,
   onSelect,
 }: {
   profileId: string
+  profileName?: string
   addons: InstalledAddon[]
+  onBrowse?: () => void
   onSelect: (
     item: CatalogItem,
     videoId?: string,
@@ -302,10 +325,23 @@ export function ContinueWatchingView({
   const visiblePage = Math.min(page, Math.max(0, Math.ceil(grouped.length / PAGE_SIZE) - 1))
   const pageItems = grouped.slice(visiblePage * PAGE_SIZE, (visiblePage + 1) * PAGE_SIZE)
   useEffect(() => setPage(0), [filter, sort])
+  const loading = progress.isLoading || watchedProgress.isLoading
+  const failed = progress.isError || watchedProgress.isError
+  const retry = () => {
+    if (progress.isError) void progress.refetch()
+    if (watchedProgress.isError) void watchedProgress.refetch()
+  }
 
   return (
     <main className={pageClassName}>
-      <PageHeader title="Continue Watching" description="Movies and series currently in progress." />
+      <PageHeader
+        title="Continue Watching"
+        description={
+          profileName
+            ? `Movies and series currently in progress for ${profileName}.`
+            : "Movies and series currently in progress in this profile."
+        }
+      />
       <div className="flex flex-wrap gap-3">
         <Select
           label="Media type"
@@ -328,7 +364,43 @@ export function ContinueWatchingView({
           onChange={(value) => setSort(value as Sort)}
         />
       </div>
-      {pageItems.length > 0 ? (
+      {loading && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex items-center justify-center gap-3 py-24 text-zinc-400"
+        >
+          <LoaderCircle className="animate-spin text-amber-400" /> Loading Continue Watching…
+        </div>
+      )}
+      {failed && (
+        <Card
+          role="alert"
+          className="mt-8 flex flex-wrap items-center justify-between gap-4 border-red-900/70 bg-red-950/30 p-5 text-red-200"
+        >
+          <span className="flex min-w-0 items-center gap-2">
+            <AlertCircle className="shrink-0" size={18} />
+            Couldn&apos;t load this profile&apos;s Continue Watching list.
+          </span>
+          <Button
+            variant="secondary"
+            onClick={retry}
+            disabled={progress.isFetching || watchedProgress.isFetching}
+          >
+            {progress.isFetching || watchedProgress.isFetching ? "Trying again…" : "Try again"}
+          </Button>
+        </Card>
+      )}
+      {!loading && !failed && pageItems.length === 0 && (
+        <EmptyState
+          className="mt-6"
+          icon={History}
+          title="Nothing to continue watching yet"
+          description="Titles you start watching in this profile show up here."
+          actions={onBrowse && <Button onClick={onBrowse}>Browse titles</Button>}
+        />
+      )}
+      {!failed && pageItems.length > 0 && (
         <div className="mt-9">
           <VirtualPosterGrid
             items={pageItems}
@@ -358,13 +430,6 @@ export function ContinueWatchingView({
             )}
           />
         </div>
-      ) : (
-        <EmptyState
-          className="mt-6"
-          icon={History}
-          title={progress.isLoading ? "Loading Continue Watching…" : "Nothing to continue watching yet"}
-          description={progress.isLoading ? undefined : "Titles you start watching show up here."}
-        />
       )}
       <PaginationControls
         page={visiblePage}
@@ -372,6 +437,132 @@ export function ContinueWatchingView({
         total={grouped.length}
         onChange={setPage}
       />
+    </main>
+  )
+}
+
+export function ViewingHistoryView({
+  profileId,
+  profileName,
+  onSelect,
+  onBrowse,
+}: {
+  profileId: string
+  profileName?: string
+  onSelect: (
+    item: CatalogItem,
+    videoId?: string,
+    progress?: WatchProgress,
+    mode?: ContinueWatchingOpenMode,
+  ) => void
+  onBrowse?: () => void
+}) {
+  const [filter, setFilter] = useState<Filter>("all")
+  const history = useInfiniteQuery({
+    queryKey: ["progress", profileId, "history"],
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) =>
+      api<ProgressListPage>(
+        `/v1/profiles/${profileId}/progress?view=history&limit=${HISTORY_PAGE_SIZE}&offset=${pageParam}`,
+      ),
+    getNextPageParam: (lastPage, pages) =>
+      lastPage.items.length === HISTORY_PAGE_SIZE ? pages.length * HISTORY_PAGE_SIZE : undefined,
+  })
+  const items = history.data?.pages.flatMap((page) => page.items) ?? []
+  const filteredItems = items.filter((item) => filter === "all" || item.mediaType === filter)
+
+  return (
+    <main className={pageClassName}>
+      <PageHeader
+        title="Viewing history"
+        description={
+          profileName
+            ? `Recent movies and episodes watched in ${profileName}'s profile.`
+            : "Recent movies and episodes watched in this profile."
+        }
+      />
+      <div className="flex flex-wrap gap-3">
+        <Select
+          label="Media type"
+          value={filter}
+          options={[
+            ["all", "All types"],
+            ["movie", "Movies"],
+            ["series", "Series"],
+          ]}
+          onChange={(value) => setFilter(value as Filter)}
+        />
+      </div>
+      {history.isLoading && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex items-center justify-center gap-3 py-24 text-zinc-400"
+        >
+          <LoaderCircle className="animate-spin text-amber-400" /> Loading viewing history…
+        </div>
+      )}
+      {history.isError && (
+        <Card
+          role="alert"
+          className="mt-8 flex flex-wrap items-center justify-between gap-4 border-red-900/70 bg-red-950/30 p-5 text-red-200"
+        >
+          <span className="flex min-w-0 items-center gap-2">
+            <AlertCircle className="shrink-0" size={18} />
+            Couldn&apos;t load viewing history for this profile.
+          </span>
+          <Button
+            variant="secondary"
+            onClick={() => void history.refetch()}
+            disabled={history.isFetching}
+          >
+            {history.isFetching ? "Trying again…" : "Try again"}
+          </Button>
+        </Card>
+      )}
+      {history.isSuccess && filteredItems.length === 0 && (
+        <EmptyState
+          className="mt-6"
+          icon={History}
+          title={items.length ? "No history matches this filter" : "No viewing history yet"}
+          description={
+            items.length
+              ? undefined
+              : "Movies and episodes watched in this profile will appear here."
+          }
+          actions={
+            items.length ? (
+              <Button variant="secondary" onClick={() => setFilter("all")}>
+                Show all types
+              </Button>
+            ) : (
+              onBrowse && <Button onClick={onBrowse}>Browse titles</Button>
+            )
+          }
+        />
+      )}
+      {filteredItems.length > 0 && (
+        <div className="mt-9">
+          <VirtualPosterGrid
+            items={filteredItems}
+            itemKey={(item) => `${item.mediaType}:${item.mediaId}:${item.videoId}`}
+            renderItem={(item) => (
+              <ProgressCard item={item} profileId={profileId} history onSelect={onSelect} />
+            )}
+          />
+        </div>
+      )}
+      {history.hasNextPage && (
+        <div className="mt-8 flex justify-center">
+          <Button
+            variant="secondary"
+            onClick={() => void history.fetchNextPage()}
+            disabled={history.isFetchingNextPage}
+          >
+            {history.isFetchingNextPage ? "Loading older history…" : "Load older history"}
+          </Button>
+        </div>
+      )}
     </main>
   )
 }
@@ -570,7 +761,6 @@ function ProgressMenu({
   }
   return <PosterActionMenu title={item.name} actions={actions} />
 }
-
 
 function toCatalogItem(item: WatchProgress): CatalogItem {
   return { id: item.mediaId, type: item.mediaType, name: item.name, poster: item.poster }

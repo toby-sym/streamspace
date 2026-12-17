@@ -35,12 +35,14 @@ const PAGE_SIZE = 48
 
 export function LibraryView({
   profileId,
+  profileName,
   addons,
   onSelect,
   onMigrate,
   onBrowse,
 }: {
   profileId: string
+  profileName?: string
   addons: InstalledAddon[]
   onSelect: (item: CatalogItem, progress?: WatchProgress) => void
   onMigrate?: () => void
@@ -143,10 +145,21 @@ export function LibraryView({
       resolveLibraryItems(pageItems, addons, statusMetadataByMedia),
   })
   const items = resolved.data ?? []
+  const hasError = library.isError || resolved.isError || progress.isError || statusMetadata.isError
+  const retrying = library.isFetching || resolved.isFetching || progress.isFetching || statusMetadata.isFetching
+  const retryFailedQueries = () => {
+    if (library.isError) void library.refetch()
+    if (resolved.isError) void resolved.refetch()
+    if (progress.isError) void progress.refetch()
+    if (statusMetadata.isError) void statusMetadata.refetch()
+  }
 
   return (
     <main className={pageClassName}>
-      <PageHeader title="Library" description="Movies and series saved to this profile." />
+      <PageHeader
+        title="Library"
+        description={profileName ? `Saved movies and series for ${profileName}.` : "Movies and series saved to this profile."}
+      />
 
       <div className="flex flex-wrap gap-3">
         <Select
@@ -174,17 +187,22 @@ export function LibraryView({
       </div>
 
       {(library.isLoading || resolved.isLoading || progress.isLoading || statusMetadata.isLoading) && (
-        <div className="flex items-center justify-center gap-3 py-24 text-zinc-400">
+        <div role="status" aria-live="polite" className="flex items-center justify-center gap-3 py-24 text-zinc-400">
           <LoaderCircle className="animate-spin text-amber-400" /> Loading your library…
         </div>
       )}
-      {(library.isError || resolved.isError || progress.isError || statusMetadata.isError) && (
-        <Card className="mt-8 border-red-900/70 bg-red-950/30 p-5 text-red-200">
-          <AlertCircle className="mr-2 inline" size={18} />
-          {library.error?.message ?? resolved.error?.message ?? statusMetadata.error?.message}
+      {hasError && (
+        <Card role="alert" className="mt-8 flex flex-wrap items-center justify-between gap-4 border-red-900/70 bg-red-950/30 p-5 text-red-200">
+          <span className="flex min-w-0 items-center gap-2">
+            <AlertCircle className="shrink-0" size={18} />
+            Couldn&apos;t load this profile&apos;s library.
+          </span>
+          <Button variant="secondary" onClick={retryFailedQueries} disabled={retrying}>
+            {retrying ? "Trying again…" : "Try again"}
+          </Button>
         </Card>
       )}
-      {orderingReady && resolved.data && items.length === 0 && (
+      {!hasError && orderingReady && resolved.data && items.length === 0 && (
         <EmptyState
           className="mt-6"
           icon={Film}
@@ -206,7 +224,7 @@ export function LibraryView({
           }
         />
       )}
-      {items.length > 0 && (
+      {!hasError && items.length > 0 && (
         <div className="mt-9">
           <VirtualPosterGrid
             items={items}

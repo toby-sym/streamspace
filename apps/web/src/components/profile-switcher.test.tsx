@@ -62,6 +62,20 @@ describe("ProfileSwitcher", () => {
     expect(document.activeElement).toBe(button("Switch profile, current profile Alex"))
   })
 
+  it.each([320, 390, 1024])("identifies the active profile at %i px", (width) => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: width })
+    render(vi.fn())
+
+    const trigger = button("Switch profile, current profile Alex")
+    expect(trigger.textContent).toContain("Alex")
+    expect(trigger.title).toBe("Active profile: Alex")
+    expect(trigger.className).toContain("focus-visible:ring-2")
+    expect(
+      [...trigger.querySelectorAll("span")].find((span) => span.className.includes("max-w-12"))
+        ?.textContent,
+    ).toBe("Alex")
+  })
+
   it("creates a profile from the switcher", async () => {
     const onCreate = vi.fn(async () => undefined)
     render(vi.fn(), onCreate)
@@ -72,7 +86,10 @@ describe("ProfileSwitcher", () => {
     expect(document.querySelector('[role="dialog"]')).not.toBeNull()
     const name = document.querySelector<HTMLInputElement>('input[placeholder="Who’s watching?"]')!
     act(() => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(name, "Taylor")
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
+        name,
+        "Taylor",
+      )
       name.dispatchEvent(new Event("input", { bubbles: true }))
     })
 
