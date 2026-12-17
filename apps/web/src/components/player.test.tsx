@@ -29,8 +29,10 @@ describe("browser player shortcuts", () => {
   let host: HTMLDivElement
   let root: Root
   let video: HTMLVideoElement
+  let mediaLoadCount = 0
   const english = track("en")
   const next = vi.fn()
+  const close = vi.fn()
 
   beforeEach(async () => {
     vi.useFakeTimers()
@@ -44,7 +46,9 @@ describe("browser player shortcuts", () => {
         removeEventListener: vi.fn(),
       }) as unknown as TextTrackList,
     )
-    vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => undefined)
+    vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {
+      mediaLoadCount++
+    })
     vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => undefined)
     await act(async () => {
       root.render(
@@ -56,7 +60,7 @@ describe("browser player shortcuts", () => {
           progressMetadata={{ mediaType: "movie", mediaId: "movie", name: "Movie" }}
           addons={[]}
           onNextEpisode={next}
-          onClose={() => undefined}
+          onClose={close}
         />,
       )
     })
@@ -67,6 +71,7 @@ describe("browser player shortcuts", () => {
     })
     Object.defineProperty(video, "readyState", { value: 1, configurable: true })
     await act(async () => video.dispatchEvent(new Event("loadedmetadata")))
+    mediaLoadCount = 0
   })
 
   afterEach(() => {
@@ -75,6 +80,7 @@ describe("browser player shortcuts", () => {
     vi.restoreAllMocks()
     vi.useRealTimers()
     next.mockClear()
+    close.mockClear()
   })
 
   function press(key: string, init: KeyboardEventInit = {}) {
@@ -152,5 +158,38 @@ describe("browser player shortcuts", () => {
     expect(host.textContent).toContain("Could not play this stream")
     expect(host.textContent).toContain("CORS")
     expect(host.textContent).toContain("byte-range")
+  })
+
+  it("offers same-source retry and a separate route back to the source list", async () => {
+    Object.defineProperty(video, "error", {
+      configurable: true,
+      value: { code: 2 },
+    })
+    await act(async () => video.dispatchEvent(new Event("error")))
+
+    const retry = Array.from(host.querySelectorAll<HTMLButtonElement>("button")).find(
+      (button) => button.textContent?.trim() === "Retry this source",
+    )
+    const chooseAnother = Array.from(host.querySelectorAll<HTMLButtonElement>("button")).find(
+      (button) => button.textContent?.trim() === "Choose another source",
+    )
+    expect(retry).toBeDefined()
+    expect(chooseAnother).toBeDefined()
+    expect(retry?.className).toContain("focus-visible:ring-2")
+    expect(retry?.className).toContain("w-full")
+    retry?.focus()
+    expect(document.activeElement).toBe(retry)
+
+    const loadCount = mediaLoadCount
+    await act(async () => retry?.click())
+    expect(mediaLoadCount).toBeGreaterThan(loadCount)
+    expect(host.textContent).not.toContain("Could not play this stream")
+
+    await act(async () => video.dispatchEvent(new Event("error")))
+    const sourceButton = Array.from(host.querySelectorAll<HTMLButtonElement>("button")).find(
+      (button) => button.textContent?.trim() === "Choose another source",
+    )
+    await act(async () => sourceButton?.click())
+    expect(close).toHaveBeenCalledOnce()
   })
 })
