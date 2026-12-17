@@ -25,7 +25,7 @@ vi.mock("../lib/updates", () => ({
         enabled: true,
         release: {
           version: "1.1.0",
-          notesUrl: "https://github.com/davidvanderklay/conduit/releases/tag/server%2Fv1.1.0",
+          notesUrl: "https://github.com/toby-sym/streamspace/releases/tag/server%2Fv1.1.0",
         },
       },
     },

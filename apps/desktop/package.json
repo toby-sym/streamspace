@@ -1,7 +1,14 @@
 {
   "name": "@conduit/desktop",
+  "version": "0.1.0",
   "private": true,
+  "description": "Conduit desktop media client",
   "license": "MIT",
+  "author": "Conduit",
+  "files": [
+    "electron/dist",
+    "icons"
+  ],
   "main": "electron/dist/main.js",
   "scripts": {
     "build": "pnpm --filter @conduit/updates build && pnpm --dir ../.. core:build && pnpm electron:native:build && pnpm --dir ../.. --filter @conduit/web build && pnpm electron:main:build",
@@ -24,13 +31,16 @@
     "dist:mac:arm64": "pnpm build && pnpm electron:native:build:release && electron-builder --mac --arm64 --publish never",
     "dist:mac:x64": "pnpm build && pnpm electron:native:build:release && electron-builder --mac --x64 --publish never"
   },
+  "dependencies": {
+    "@conduit/updates": "workspace:*",
+    "electron-updater": "6.8.11"
+  },
   "devDependencies": {
     "@types/node": "26.6.11",
     "electron": "45.5.0",
     "electron-builder": "26.18.0",
     "typescript": "7.0.2"
   },
-  "version": "0.1.0",
   "build": {
     "appId": "media.conduit.desktop",
     "productName": "conduit",
@@ -116,18 +126,8 @@
     "executableName": "conduit",
     "publish": {
       "provider": "generic",
-      "url": "https://raw.githubusercontent.com/davidvanderklay/conduit/update-feeds/desktop/stable/",
+      "url": "https://raw.githubusercontent.com/toby-sym/streamspace/update-feeds/desktop/stable/",
       "channel": "latest"
     }
-  },
-  "description": "Conduit desktop media client",
-  "author": "Conduit",
-  "dependencies": {
-    "@conduit/updates": "workspace:*",
-    "electron-updater": "6.8.11"
-  },
-  "files": [
-    "electron/dist",
-    "icons"
-  ]
+  }
 }

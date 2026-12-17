@@ -39,7 +39,7 @@ const release = {
   version: "1.1.0",
   commit: "a".repeat(40),
   publishedAt: "2026-10-04T00:00:00Z",
-  notesUrl: "https://github.com/davidvanderklay/conduit/releases/tag/desktop%2Fv1.1.0",
+  notesUrl: "https://github.com/toby-sym/streamspace/releases/tag/desktop%2Fv1.1.0",
   minimumApiLevel: 1,
   apiLevel: 1,
 }

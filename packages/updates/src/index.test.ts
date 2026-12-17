@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { isNewerRelease, parseReleaseInfo } from "./index"
+import { feedUrl, isNewerRelease, parseReleaseInfo } from "./index"
 
 const info = {
   schemaVersion: 1,
@@ -8,11 +8,27 @@ const info = {
   version: "1.1.0",
   commit: "a".repeat(40),
   publishedAt: "2026-10-04T00:00:00Z",
-  notesUrl: "https://github.com/davidvanderklay/conduit/releases/tag/server%2Fv1.1.0",
+  notesUrl: "https://github.com/toby-sym/streamspace/releases/tag/server%2Fv1.1.0",
   minimumApiLevel: 1,
   apiLevel: 1,
 }
 describe("release selection", () => {
+  it("reads only the Streamspace fork feed", () => {
+    expect(feedUrl("server", "stable")).toBe(
+      "https://raw.githubusercontent.com/toby-sym/streamspace/update-feeds/server/stable",
+    )
+    expect(() =>
+      parseReleaseInfo(
+        {
+          ...info,
+          notesUrl: "https://github.com/davidvanderklay/conduit/releases/tag/server%2Fv1.1.0",
+        },
+        "server",
+        "stable",
+      ),
+    ).toThrow()
+  })
+
   it("compares numeric prerelease identifiers and never downgrades", () => {
     expect(isNewerRelease("1.1.0-nightly.20261004.9", "1.1.0-nightly.20261004.10")).toBe(true)
     expect(isNewerRelease("1.1.0-nightly.20261004.10", "1.0.9")).toBe(false)
