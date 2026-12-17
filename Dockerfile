@@ -2,7 +2,12 @@
 
 FROM node:26-alpine AS dependencies
 WORKDIR /app
-RUN npm install --global pnpm@10.14.0
+RUN --mount=type=secret,id=streamspace_build_ca,target=/run/secrets/streamspace-build-ca.crt,required=false \
+    if [ -s /run/secrets/streamspace-build-ca.crt ]; then \
+      NODE_EXTRA_CA_CERTS=/run/secrets/streamspace-build-ca.crt npm install --global pnpm@10.14.0; \
+    else \
+      npm install --global pnpm@10.14.0; \
+    fi
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml vite.config.ts ./
 COPY apps/server/package.json apps/server/package.json
 COPY apps/web/package.json apps/web/package.json
@@ -10,7 +15,12 @@ COPY apps/desktop/package.json apps/desktop/package.json
 COPY packages/updates packages/updates
 
 FROM dependencies AS server-build
-RUN pnpm --filter @conduit/server... install --frozen-lockfile
+RUN --mount=type=secret,id=streamspace_build_ca,target=/run/secrets/streamspace-build-ca.crt,required=false \
+    if [ -s /run/secrets/streamspace-build-ca.crt ]; then \
+      NODE_EXTRA_CA_CERTS=/run/secrets/streamspace-build-ca.crt pnpm --filter @conduit/server... install --frozen-lockfile; \
+    else \
+      pnpm --filter @conduit/server... install --frozen-lockfile; \
+    fi
 COPY apps/server apps/server
 RUN pnpm --filter @conduit/server build \
     && pnpm --filter @conduit/server deploy --prod --legacy /prod/server
@@ -18,14 +28,36 @@ RUN pnpm --filter @conduit/server build \
 FROM dependencies AS web-build
 ARG RELEASE_VERSION=development
 ENV VITE_RELEASE_VERSION=$RELEASE_VERSION
-RUN pnpm --filter conduit --filter @conduit/web... install --frozen-lockfile
+RUN --mount=type=secret,id=streamspace_build_ca,target=/run/secrets/streamspace-build-ca.crt,required=false \
+    if [ -s /run/secrets/streamspace-build-ca.crt ]; then \
+      NODE_EXTRA_CA_CERTS=/run/secrets/streamspace-build-ca.crt pnpm --filter conduit --filter @conduit/web... install --frozen-lockfile; \
+    else \
+      pnpm --filter conduit --filter @conduit/web... install --frozen-lockfile; \
+    fi
 COPY apps/web apps/web
 COPY packages/core packages/core
-RUN apk add --no-cache curl build-base pkgconf openssl-dev
-RUN curl https://sh.rustup.rs -sSf | sh -s -- -y --profile minimal --target wasm32-unknown-unknown
+RUN --mount=type=secret,id=streamspace_build_ca,target=/run/secrets/streamspace-build-ca.crt,required=false \
+    if [ -s /run/secrets/streamspace-build-ca.crt ]; then \
+      SSL_CERT_FILE=/run/secrets/streamspace-build-ca.crt CURL_CA_BUNDLE=/run/secrets/streamspace-build-ca.crt apk add --no-cache curl build-base pkgconf openssl-dev; \
+    else \
+      apk add --no-cache curl build-base pkgconf openssl-dev; \
+    fi
+RUN --mount=type=secret,id=streamspace_build_ca,target=/run/secrets/streamspace-build-ca.crt,required=false \
+    if [ -s /run/secrets/streamspace-build-ca.crt ]; then \
+      export SSL_CERT_FILE=/run/secrets/streamspace-build-ca.crt CURL_CA_BUNDLE=/run/secrets/streamspace-build-ca.crt; \
+    fi; \
+    curl https://sh.rustup.rs -sSf | sh -s -- -y --profile minimal --target wasm32-unknown-unknown
 ENV PATH="/root/.cargo/bin:${PATH}"
-RUN cargo install wasm-pack --locked
-RUN pnpm core:build && pnpm --filter @conduit/web build
+RUN --mount=type=secret,id=streamspace_build_ca,target=/run/secrets/streamspace-build-ca.crt,required=false \
+    if [ -s /run/secrets/streamspace-build-ca.crt ]; then \
+      export NODE_EXTRA_CA_CERTS=/run/secrets/streamspace-build-ca.crt \
+        CURL_CA_BUNDLE=/run/secrets/streamspace-build-ca.crt \
+        SSL_CERT_FILE=/run/secrets/streamspace-build-ca.crt \
+        CARGO_HTTP_CAINFO=/run/secrets/streamspace-build-ca.crt \
+        CARGO_HTTP_PROXY_CAINFO=/run/secrets/streamspace-build-ca.crt; \
+    fi; \
+    export RUSTUP_USE_CURL=1; \
+    cargo install wasm-pack --locked && pnpm core:build && pnpm --filter @conduit/web build
 
 FROM nginx:1.31-alpine AS web
 ARG RELEASE_VERSION=development
