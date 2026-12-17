@@ -155,20 +155,21 @@ export function DiscoverView({
             `${catalog.name ?? formatLabel(catalog.id)} · ${addon.manifest.name}`,
           ])}
         />
-        <Select
-          label="Genre"
-          value={genre ?? ""}
-          disabled={!genreExtra}
-          onChange={(nextGenre) =>
-            onChange({
-              type,
-              addonId: selected?.addon.id,
-              catalogId: selected?.catalog.id,
-              genre: nextGenre || undefined,
-            })
-          }
-          options={genreFilterOptions(genreExtra)}
-        />
+        {genreExtra && (
+          <Select
+            label="Genre"
+            value={genre ?? ""}
+            onChange={(nextGenre) =>
+              onChange({
+                type,
+                addonId: selected?.addon.id,
+                catalogId: selected?.catalog.id,
+                genre: nextGenre || undefined,
+              })
+            }
+            options={genreFilterOptions(genreExtra)}
+          />
+        )}
       </div>
 
       <section className="mt-9">
