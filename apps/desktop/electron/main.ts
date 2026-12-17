@@ -796,7 +796,7 @@ async function createMainWindow(): Promise<BrowserWindow> {
   }
 
   const window = new BrowserWindow({
-    title: "conduit",
+    title: "Streamspace",
     width: 1280,
     height: 800,
     minWidth: 900,
@@ -910,9 +910,9 @@ function startAuthServer(): Promise<{ callbackUrl: string }> {
         "Cache-Control": "no-store",
       })
       response.end(
-        "<!doctype html><title>Signed in to Conduit</title>" +
+        "<!doctype html><title>Signed in to Streamspace</title>" +
           "<style>body{color-scheme:dark;background:#09090b;color:#e4e4e7;font:16px system-ui;display:grid;place-items:center;min-height:100vh;margin:0}main{text-align:center;max-width:32rem;padding:2rem}</style>" +
-          "<main><h1>Return to Conduit</h1><p>Authentication is complete. You can close this tab and continue in the app.</p></main>",
+          "<main><h1>Return to Streamspace</h1><p>Authentication is complete. You can close this tab and continue in the app.</p></main>",
       )
       server.close()
       authServer = undefined
