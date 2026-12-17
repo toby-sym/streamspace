@@ -9,11 +9,11 @@ export function browserPlaybackError(code?: number, sourceUrl?: string, pageUrl?
     case 2:
       return "The browser could not fetch this stream. Check that its host is reachable over HTTPS and allows this site with CORS. Without byte-range support, seeking may also fail."
     case 3:
-      return "The browser could not decode this stream's container or codecs. Try another stream or use the conduit desktop app, which supports more media formats."
+      return "The browser could not decode this stream's container or codecs. Try another stream or use the Streamspace desktop app, which supports more media formats."
     case 4:
-      return "This stream is not supported by the browser. Try another stream or use the conduit desktop app, which supports more media formats."
+      return "This stream is not supported by the browser. Try another stream or use the Streamspace desktop app, which supports more media formats."
     default:
-      return "The browser could not play this stream. Try another stream or use the conduit desktop app."
+      return "The browser could not play this stream. Try another stream or use the Streamspace desktop app."
   }
 }
 
