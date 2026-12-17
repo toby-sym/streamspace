@@ -432,7 +432,10 @@ export function EpisodeSelector({
                     </span>
                   )}
                   {(state === "watched" || percent > 0) && (
-                    <span className="absolute inset-x-0 bottom-0 h-0.5 bg-white/20">
+                    <span
+                      data-episode-progress
+                      className="absolute inset-x-0 bottom-0 h-1 bg-white/20"
+                    >
                       <span
                         className="block h-full bg-amber-400"
                         style={{ width: `${state === "watched" ? 100 : percent}%` }}
@@ -447,7 +450,7 @@ export function EpisodeSelector({
                   </p>
                   <p className="mt-1 flex flex-wrap gap-x-2 text-[11px] text-zinc-400">
                     {queued && <span className="font-medium text-amber-300">Queued</span>}
-                    {state === "in-progress" && <span>{percent}%</span>}
+                    {state === "in-progress" && <span>{percent}% watched</span>}
                     {video.released && <span>{displayDate(video.released)}</span>}
                     {video.runtime && <span>{video.runtime}</span>}
                   </p>

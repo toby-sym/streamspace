@@ -3,6 +3,7 @@
 import { StrictMode, act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { WatchProgress } from "../lib/api"
 import type { Video } from "../lib/core"
 import { episodeUpNext } from "../lib/queue"
 import {
@@ -211,6 +212,44 @@ describe("next episode prompt", () => {
     act(() => currentEpisode?.click())
     expect(openChange).toHaveBeenCalledWith(false)
     expect(select).toHaveBeenCalledWith(episode)
+  })
+
+  it("makes episode progress clear in the row label and visible meter", () => {
+    const partial: WatchProgress = {
+      videoId: episode.id,
+      mediaType: "series",
+      mediaId: "show",
+      name: "Example",
+      season: episode.season,
+      episode: episode.episode,
+      positionMs: 45_000,
+      durationMs: 100_000,
+      watched: false,
+      updatedAt: "2026-12-17T00:00:00Z",
+    }
+    act(() => {
+      root.render(
+        <PlayerEpisodeDrawer
+          open
+          context={{
+            name: "Example",
+            media: { id: "show", type: "series", name: "Example" },
+            videos: [episode],
+            progress: [partial],
+            currentVideoId: episode.id,
+          }}
+          onOpenChange={vi.fn()}
+          onSelect={vi.fn()}
+        />,
+      )
+    })
+
+    const row = host.querySelector<HTMLButtonElement>(`[data-video-id="${episode.id}"]`)
+    expect(row?.textContent).toContain("45% watched")
+    expect(row?.getAttribute("aria-label")).toContain("45% watched")
+    const meter = row?.querySelector<HTMLElement>("[data-episode-progress]")
+    expect(meter?.classList.contains("h-1")).toBe(true)
+    expect(meter?.firstElementChild?.getAttribute("style")).toContain("width: 45%")
   })
 
   it("opens the in-page season menu and changes the episode list", () => {
