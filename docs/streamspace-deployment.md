@@ -1,10 +1,12 @@
 # Streamspace Coolify deployment runbook
 
-This runbook prepares a source-built Streamspace deployment. It does not
-activate a live deployment. The fork's `release` branch remains the untouched
-upstream Conduit baseline; it does not contain this Compose file or runbook.
-The files on this feature branch must be tested and reviewed, integrated to
-`main`, and promoted only under a later, explicit release decision.
+This runbook describes a source-built Streamspace release candidate. It does
+not activate a live deployment. The remote `release` branch remains at the
+untouched upstream Conduit baseline commit
+`33c05130f20fcf255b63a0ba33fb095d40a360ab` until this exact candidate passes
+the full Compose build and its promotion checks. This candidate intentionally
+replaces the inherited root `compose.yaml` with the fork-safe definition below;
+`main` retains its existing upstream/development root Compose file.
 
 The configuration keeps the upstream PostgreSQL, server, and browser client
 layout. It preserves Conduit's Stremio-compatible add-on install and source
@@ -14,19 +16,24 @@ disabled until Streamspace has its own reviewed update feeds.
 
 ## Compose settings
 
-Use the root file `compose.coolify.yaml` with Docker Compose build strategy:
+Use the root file `compose.yaml` with Docker Compose build strategy:
 
 | Coolify setting | Value |
 | --- | --- |
 | Source repository | `https://github.com/toby-sym/streamspace` |
 | Branch | `release` only after that branch contains a reviewed, fork-safe deployment configuration |
 | Base Directory | `/` |
-| Docker Compose Location | `compose.coolify.yaml` |
+| Docker Compose Location | `compose.yaml` |
 | Public service | `web` |
 | Public service internal port | `8080` |
 | Server internal port | `3000`, private to the Compose network |
 | PostgreSQL internal port | `5432`, private to the Compose network |
 | Host port mappings | None |
+
+The candidate's root Compose file builds the fork's `server` and
+`web-coolify` targets from this checkout. It uses the official PostgreSQL
+image as a private database service. It does not pull Conduit application
+images from the upstream registry or publish images to any registry.
 
 The UI, account endpoints, and metadata/API routes share one HTTPS origin.
 Coolify should route that hostname to service `web` on container port `8080`.
@@ -74,11 +81,11 @@ upstream update checks while the fork has no Streamspace-owned update feed.
 
 ## Build and first-owner setup
 
-The root `compose.yaml` is not suitable for this fork deployment: it pulls
-`ghcr.io/davidvanderklay/conduit-*`. Use only `compose.coolify.yaml`, which
-builds the `server` and `web-coolify` Dockerfile targets from this checkout.
-No upstream image, registry, publishing workflow, signing target, or update
-channel is involved.
+On this release candidate, root `compose.yaml` is fork-safe and builds the
+`server` and `web-coolify` Dockerfile targets from this checkout. The separate
+`main` branch intentionally keeps its existing root Compose file and
+development/upstream setup. No upstream application image, registry, publishing
+workflow, signing target, or update channel is involved in this candidate.
 
 After release contents, branch, and target host are verified and approved:
 
@@ -136,7 +143,7 @@ From the Compose project directory on the Coolify host, create a custom-format
 PostgreSQL backup and copy it to encrypted backup storage:
 
 ```sh
-docker compose -f compose.coolify.yaml exec -T postgres \
+docker compose -f compose.yaml exec -T postgres \
   pg_dump -U conduit -d conduit --format=custom > streamspace-db.dump
 ```
 
@@ -146,7 +153,7 @@ secret values. For example, pipe the saved dump to `pg_restore` in the staging
 PostgreSQL container:
 
 ```sh
-cat streamspace-db.dump | docker compose -f compose.coolify.yaml \
+cat streamspace-db.dump | docker compose -f compose.yaml \
   exec -T postgres pg_restore -U conduit -d conduit --clean --if-exists --no-owner
 ```
 
@@ -170,11 +177,9 @@ authentication. Treat an export with add-on URLs as a secret backup.
 
 ## Release, rollback, and upstream fixes
 
-- Keep GitHub Actions disabled until the repository owner reviews and enables
-  the fork-only workflows. `release` still contains the untouched upstream
-  workflow files, so enabling Actions while that baseline remains on `release`
-  could run inherited jobs. The fork-safe CI changes on `main` do not sanitize
-  those workflows in the separate baseline branch.
+- Keep GitHub Actions disabled. This candidate includes the fork-only workflow
+  set from `main`, but the repository-level setting remains off and must be
+  reviewed by Toby before any later enablement.
 - Keep Coolify auto-deploy disabled. No production webhook is prepared or
   activated. If Toby later chooses automatic deployment, configure a
   GitHub-App integration or a manual GitHub **push** webhook only after the
@@ -185,8 +190,9 @@ authentication. Treat an export with add-on URLs as a secret backup.
   Never include the secret in this repo.
 - Develop on `story/`, `capability/`, `defect/`, or `feature/` branches cut from
   `main`. Test and review there, then integrate the tested topic work into
-  `main`. Keep release changes separate and verify the chosen commit, workflow
-  set, Compose file, and fork-only targets before any future promotion.
+  `main`. Keep the release-only root Compose file separate from `main`; verify
+  the chosen commit, workflow set, Compose file, and fork-only targets before
+  any future promotion.
 - For rollback, redeploy the last verified release commit and restore its
   matching database backup if migrations require it. Keep the stable secrets
   and volume; do not force-push release or point it at an upstream build.
