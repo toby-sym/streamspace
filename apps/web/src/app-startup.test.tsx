@@ -67,7 +67,7 @@ describe("desktop startup", () => {
 
     expect(host.textContent).toContain("Welcome back")
     expect(host.textContent).toContain("Waking server…")
-    expect(host.textContent).not.toContain("Starting conduit…")
+    expect(host.textContent).not.toContain("Starting Streamspace…")
     expect(document.querySelector<HTMLInputElement>('input[placeholder="you@example.com"]')?.disabled).toBe(true)
     expect(document.querySelector<HTMLInputElement>('input[placeholder="Enter your password"]')?.disabled).toBe(true)
     expect(button("Sign in").disabled).toBe(true)

@@ -182,7 +182,7 @@ export function UpdatesView({
             {(client.installation === "appimage" || client.installation === "unknown") && (
               <p className="mt-3 text-sm">
                 Update using your original installation method. For AppImage, download the matching
-                architecture from the release and replace the file after closing Conduit.
+                architecture from the release and replace the file after closing Streamspace.
               </p>
             )}
             <div className="mt-4 flex flex-wrap gap-3">

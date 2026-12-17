@@ -52,7 +52,7 @@ import { FullscreenToggle } from "./components/fullscreen-toggle"
 import { BrowsePosterMenu } from "./components/browse-poster-menu"
 import { QueueDrawer, QueueIcon, QueueNotice } from "./components/queue"
 import { useQueueControls } from "./lib/use-queue"
-import { ConduitMark } from "./components/conduit-mark"
+import { StreamspaceMark } from "./components/streamspace-mark"
 import { clearLegacyProgressOutbox, clearProgressOutbox, flushProgressOutbox } from "./lib/progress"
 import {
   createWatchPartySession,
@@ -77,7 +77,7 @@ export function App() {
   }, [session.data?.user, session.error, session.isPending])
 
   if (session.isPending && !isDesktop()) {
-    return <CenteredMessage>Starting conduit…</CenteredMessage>
+    return <CenteredMessage>Starting Streamspace…</CenteredMessage>
   }
   if (window.location.pathname === "/recover/admin") {
     return <AdminRecoveryScreen />
@@ -137,7 +137,7 @@ function AuthScreen() {
         ? await authClient.signUp.email({
             email,
             password,
-            name: "conduit account",
+            name: "Streamspace account",
             fetchOptions: bootstrapToken
               ? { headers: { "x-conduit-bootstrap-token": bootstrapToken } }
               : undefined,
@@ -232,13 +232,14 @@ function AuthScreen() {
   return (
     <main className="relative grid min-h-screen place-items-center overflow-hidden px-5 py-10">
       <div className="pointer-events-none absolute inset-0">
-        <div className="absolute left-1/2 top-[-18rem] h-[34rem] w-[34rem] -translate-x-1/2 rounded-full bg-amber-400/[0.07] blur-3xl" />
+        <div className="absolute left-1/2 top-[-18rem] h-[34rem] w-[34rem] -translate-x-1/2 rounded-full bg-sky-400/[0.07] blur-3xl" />
+        <div className="absolute bottom-[-20rem] right-[-12rem] h-[30rem] w-[30rem] rounded-full bg-indigo-500/[0.045] blur-3xl" />
         <div className="absolute inset-0 opacity-[0.025] [background-image:linear-gradient(rgba(255,255,255,.7)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,.7)_1px,transparent_1px)] [background-size:64px_64px]" />
       </div>
       <div className="relative w-full max-w-[27rem]">
         <a href="/" className="mb-8 flex items-center justify-center gap-2.5">
-          <ConduitMark className="size-10 drop-shadow-lg" />
-          <span className="font-display text-xl font-semibold tracking-tight">conduit</span>
+          <StreamspaceMark className="size-10 drop-shadow-lg" />
+          <span className="font-display text-xl font-semibold tracking-tight">Streamspace</span>
         </a>
         <Card className="overflow-hidden border-zinc-800/90 bg-zinc-900/90 shadow-2xl shadow-black/40 backdrop-blur-xl">
           <div className="p-6 sm:p-8">
@@ -248,7 +249,7 @@ function AuthScreen() {
                   ? "Recover your account"
                   : mode === "register"
                     ? authConfig.data?.needsOwner
-                      ? "Set up conduit"
+                      ? "Set up Streamspace"
                       : "Create your account"
                     : "Welcome back"}
               </h1>
@@ -256,7 +257,7 @@ function AuthScreen() {
                 {recovering
                   ? "Enter one of the recovery codes you saved."
                   : mode === "register"
-                    ? "Create a private account for this conduit instance."
+                    ? "Create a private account on this Streamspace server."
                     : "Sign in to continue to your household."}
               </p>
             </div>
@@ -592,7 +593,7 @@ function ServerSelector({ onClose }: { onClose: () => void }) {
                 Choose your server
               </h2>
               <p className="mt-2 text-sm leading-6 text-zinc-400">
-                Use conduit&apos;s default service or connect directly to a self-hosted instance.
+                Use this app&apos;s configured server or connect directly to another self-hosted instance.
                 Your choice stays on this device.
               </p>
             </div>
@@ -628,7 +629,7 @@ function ServerSelector({ onClose }: { onClose: () => void }) {
                     autoCapitalize="none"
                     autoCorrect="off"
                     spellCheck={false}
-                    placeholder="https://conduit.example.com"
+                    placeholder="https://streamspace.example.com"
                     value={customUrl}
                     onChange={(event) => setCustomUrl(event.target.value)}
                     required
@@ -852,7 +853,7 @@ function AuthenticatedApp({
   if (bootstrap.isError) {
     return (
       <CenteredMessage>
-        Could not connect to the conduit server: {bootstrap.error.message}
+        Could not connect to the Streamspace server: {bootstrap.error.message}
       </CenteredMessage>
     )
   }
@@ -924,8 +925,8 @@ function AuthenticatedApp({
       <header className="app-chrome z-20 shrink-0 border-b border-white/10 bg-zinc-950/70 pl-[14px] pr-3 shadow-lg shadow-black/20 backdrop-blur-2xl sm:pl-[22px] sm:pr-6 lg:pr-6 xl:pr-6 2xl:pr-8">
         <div className="flex h-16 items-center gap-3">
           <div className="flex shrink-0 items-center gap-2 font-display text-lg font-semibold">
-            <ConduitMark className="size-8" />
-            <span className="hidden sm:inline">conduit</span>
+            <StreamspaceMark className="size-8" />
+            <span className="sr-only sm:not-sr-only">Streamspace</span>
           </div>
           <div className="relative mx-auto w-full max-w-xl">
             <Search
@@ -1785,7 +1786,7 @@ function RecoveryCodes({ codes, onContinue }: { codes: string[]; onContinue: () 
     <div>
       <h2 className="font-display text-xl font-semibold">Save your recovery codes</h2>
       <p className="mt-2 text-sm text-zinc-400">
-        Each code can reset your password once. conduit cannot email you a reset link.
+        Each code can reset your password once. Streamspace cannot email you a reset link.
       </p>
       <pre className="mt-4 grid grid-cols-2 gap-2 whitespace-pre-wrap rounded-xl bg-zinc-950 p-4 text-xs text-amber-300">
         {text}
@@ -1832,7 +1833,7 @@ function RecoverySetup() {
       <Card className="w-full max-w-md p-7">
         <h1 className="font-display text-2xl font-semibold">Protect your account</h1>
         <p className="mt-2 text-sm text-zinc-400">
-          conduit does not depend on paid email reset services. Generate ten one-time recovery codes
+          Recovery codes let you regain access without an email reset service. Generate ten one-time codes
           before continuing.
         </p>
         {error && <p className="mt-4 text-sm text-red-400">{error}</p>}
@@ -1971,7 +1972,7 @@ function AdminScreen() {
         body: JSON.stringify(values),
       }),
     onSuccess: async () => {
-      setMessage("Saved. Restart the conduit server to apply authentication changes.")
+      setMessage("Saved. Restart the Streamspace server to apply authentication changes.")
       await settings.refetch()
     },
   })
@@ -1982,7 +1983,7 @@ function AdminScreen() {
       <CenteredMessage>
         This page is only available to the instance owner.{" "}
         <a className="text-amber-300" href="/">
-          Return to conduit
+          Return to Streamspace
         </a>
       </CenteredMessage>
     )
@@ -1991,7 +1992,7 @@ function AdminScreen() {
   return (
     <main className="mx-auto min-h-screen w-full max-w-3xl px-5 py-10">
       <a className="text-sm text-zinc-400 hover:text-white" href="/">
-        ← Back to conduit
+        ← Back to Streamspace
       </a>
       <div className="mt-6 flex items-center gap-3">
         <Shield className="text-amber-400" />
@@ -2112,7 +2113,7 @@ function AdminScreen() {
             </code>
           </div>
           <p className="text-xs leading-5 text-zinc-400">
-            Saving does not activate a provider immediately. Restart the conduit server, then sign
+            Saving does not activate a provider immediately. Restart the Streamspace server, then sign
             out or use a private browser window to see the login button.
           </p>
           {message && <p className="text-sm text-amber-300">{message}</p>}

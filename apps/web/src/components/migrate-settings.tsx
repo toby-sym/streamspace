@@ -226,7 +226,7 @@ export function MigrateSettings({
             </Button>
           </div>
           <p className="mt-3 text-xs text-zinc-500">
-            Sign-in details pass through your conduit server once and are not stored. Nothing is
+            Sign-in details pass through your Streamspace server once and are not stored. Nothing is
             changed in {source === "stremio" ? "Stremio" : "Nuvio"}.
           </p>
         </form>
