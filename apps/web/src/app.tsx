@@ -21,6 +21,7 @@ import {
   testConduitServer,
 } from "./lib/server"
 import { loadCatalog, type CatalogItem } from "./lib/core"
+import { readStreamspaceNavigation, writeStreamspaceNavigation } from "./lib/browser-navigation"
 import { readLastProfileId, rememberLastProfileId } from "./lib/profile-preference"
 import { posterColumnsForWidth, posterCoverClass, posterTitleClass } from "./lib/poster-layout"
 import { arrangeHomeRows, type HomeRow } from "./lib/home-rows"
@@ -98,6 +99,21 @@ export function App() {
       isOwner={(session.data.user as typeof session.data.user & { role?: string }).role === "owner"}
     />
   )
+}
+
+const appSections: AppSection[] = [
+  "home",
+  "discover",
+  "library",
+  "continue",
+  "calendar",
+  "addons",
+  "settings",
+  "updates",
+]
+
+function isAppSection(section: string | undefined): section is AppSection {
+  return Boolean(section && appSections.includes(section as AppSection))
 }
 
 function AuthScreen() {
@@ -718,11 +734,15 @@ function AuthenticatedApp({
     queryKey: bootstrapQueryKey(userId),
     queryFn: () => api<Bootstrap>("/v1/bootstrap"),
   })
+  const initialView = readStreamspaceNavigation().view
   const [activeProfileId, setActiveProfileId] = useState<string | undefined>(readLastProfileId)
-  const [section, setSection] = useState<AppSection>("home")
-  const [searchInput, setSearchInput] = useState("")
+  const [section, setSection] = useState<AppSection>(
+    isAppSection(initialView?.section) ? initialView.section : "home",
+  )
+  const [searchInput, setSearchInput] = useState(initialView?.searchInput ?? "")
+  const searchHistoryActive = useRef(Boolean(initialView?.searchInput))
   const compactSearchPlaceholder = useMediaQuery("(max-width: 639px)")
-  const [query, setQuery] = useState("")
+  const [query, setQuery] = useState(initialView?.searchInput.trim() ?? "")
   const [discoverSelection, setDiscoverSelection] = useState<DiscoverSelection>({})
   const [watchPartyOpen, setWatchPartyOpen] = useState(false)
   const [watchPartyInviteToken] = useState(() => readWatchPartyInviteToken())
@@ -736,6 +756,7 @@ function AuthenticatedApp({
     () => bootstrap.data?.households.flatMap((household) => household.profiles) ?? [],
     [bootstrap.data],
   )
+  const previousActiveProfileId = useRef<string | undefined>(undefined)
 
   useEffect(() => {
     if (profiles[0] && !profiles.some((profile) => profile.id === activeProfileId)) {
@@ -749,10 +770,35 @@ function AuthenticatedApp({
   }, [searchInput])
 
   useEffect(() => {
+    const restoreView = (event: PopStateEvent) => {
+      const view = readStreamspaceNavigation(event.state).view
+      const nextSection = isAppSection(view?.section) ? view.section : "home"
+      const nextSearch = view?.searchInput ?? ""
+      searchHistoryActive.current = Boolean(nextSearch)
+      setSection(nextSection)
+      setSearchInput(nextSearch)
+      setQuery(nextSearch.trim())
+    }
+    window.addEventListener("popstate", restoreView)
+    return () => window.removeEventListener("popstate", restoreView)
+  }, [])
+
+  useEffect(() => {
+    if (!activeProfileId || !profiles.some((profile) => profile.id === activeProfileId)) return
+    if (previousActiveProfileId.current === undefined) {
+      previousActiveProfileId.current = activeProfileId
+      return
+    }
+    if (previousActiveProfileId.current === activeProfileId) return
+    previousActiveProfileId.current = activeProfileId
+    if (searchHistoryActive.current) {
+      writeStreamspaceNavigation({ view: { section, searchInput: "" } })
+      searchHistoryActive.current = false
+    }
     setSearchInput("")
     setQuery("")
     setDiscoverSelection({})
-  }, [activeProfileId])
+  }, [activeProfileId, profiles, section])
 
   useEffect(() => {
     const flush = () => void flushProgressOutbox(userId)
@@ -871,9 +917,36 @@ function AuthenticatedApp({
     queryClient.clear()
   }
   const navigate = (nextSection: AppSection) => {
+    if (readStreamspaceNavigation().title) {
+      writeStreamspaceNavigation({ title: undefined })
+    }
+    writeStreamspaceNavigation({ view: { section: nextSection, searchInput: "" } })
+    searchHistoryActive.current = false
     setSection(nextSection)
     setSearchInput("")
     setQuery("")
+  }
+  const changeSearchInput = (value: string) => {
+    if (!value && searchHistoryActive.current) {
+      window.history.back()
+      return
+    }
+    if (value) {
+      if (readStreamspaceNavigation().title) {
+        writeStreamspaceNavigation({ title: undefined })
+      }
+      const view = { section, searchInput: value }
+      if (searchHistoryActive.current) {
+        writeStreamspaceNavigation({ view })
+      } else {
+        writeStreamspaceNavigation({ view: { section, searchInput: "" } })
+        writeStreamspaceNavigation({ view }, "push")
+        searchHistoryActive.current = true
+      }
+    } else {
+      writeStreamspaceNavigation({ view: { section, searchInput: "" } })
+    }
+    setSearchInput(value)
   }
   const launchWatchParty = (party: WatchPartySummary, session: WatchPartySession) => {
     storeWatchPartyId(activeProfile.id, party.id)
@@ -939,13 +1012,13 @@ function AuthenticatedApp({
               aria-label="Search or paste a link"
               placeholder={compactSearchPlaceholder ? "Search" : "Search or paste a link"}
               className="h-10 w-full rounded-xl border border-zinc-800 bg-zinc-900/80 pl-10 pr-10 text-sm text-white outline-none placeholder:text-zinc-500 focus:border-amber-400/70 focus:ring-2 focus:ring-amber-400/15"
-              onChange={(event) => setSearchInput(event.target.value)}
+              onChange={(event) => changeSearchInput(event.target.value)}
             />
             {searchInput && (
               <button
                 className="absolute right-1.5 top-1/2 grid size-7 -translate-y-1/2 place-items-center rounded-lg text-zinc-400 hover:bg-zinc-800 hover:text-white"
                 aria-label="Clear search"
-                onClick={() => setSearchInput("")}
+                onClick={() => changeSearchInput("")}
               >
                 <X size={15} />
               </button>
@@ -1036,13 +1109,11 @@ function AuthenticatedApp({
           onMetadataBrowse={(target) => {
             if (scrollViewportRef.current) scrollViewportRef.current.scrollTop = 0
             if (target.kind === "genre") {
-              setSearchInput("")
-              setQuery("")
               setDiscoverSelection({ type: target.mediaType, genre: target.value })
-              setSection("discover")
+              navigate("discover")
               return
             }
-            setSearchInput(target.value)
+            changeSearchInput(target.value)
             setQuery(target.value)
           }}
         />
@@ -1231,9 +1302,42 @@ function ProfileApp({
   onWatchPartyMediaClose: () => void
   onMetadataBrowse: (target: MetadataBrowseTarget) => void
 }) {
-  const [selection, setSelection] = useState<MediaSelection>()
+  const [selection, setSelection] = useState<MediaSelection | undefined>(() => {
+    const title = readStreamspaceNavigation().title
+    return title ? { item: title.item, videoId: title.videoId, detailsOnly: true } : undefined
+  })
+  const selectionRef = useRef<MediaSelection | undefined>(selection)
+  const previousProfileId = useRef(profile.id)
   const [settingsPage, setSettingsPage] = useState<SettingsPage>()
   const queue = useQueueControls(profile.id)
+  const selectMedia = (next: MediaSelection) => {
+    selectionRef.current = next
+    setSelection(next)
+    const title = {
+      item: {
+        id: next.item.id,
+        type: next.item.type,
+        name: next.item.name,
+        ...(next.item.poster ? { poster: next.item.poster } : {}),
+        ...(next.item.background ? { background: next.item.background } : {}),
+      },
+      ...(next.videoId ? { videoId: next.videoId } : {}),
+    }
+    if (readStreamspaceNavigation().title) {
+      writeStreamspaceNavigation({ title })
+    } else {
+      writeStreamspaceNavigation({ view: { section, searchInput } })
+      writeStreamspaceNavigation({ title }, "push")
+    }
+  }
+  const closeMedia = () => {
+    if (readStreamspaceNavigation().title) {
+      window.history.back()
+      return
+    }
+    selectionRef.current = undefined
+    setSelection(undefined)
+  }
   // Home shows the party's media itself, unless a title is already open here
   // (a queued handoff), in which case this view keeps hosting the party.
   const partyShownHere = section !== "home" || Boolean(selection)
@@ -1257,8 +1361,23 @@ function ProfileApp({
   })
 
   useEffect(() => {
+    if (previousProfileId.current === profile.id) return
+    previousProfileId.current = profile.id
+    selectionRef.current = undefined
     setSelection(undefined)
+    if (readStreamspaceNavigation().title) writeStreamspaceNavigation({ title: undefined })
   }, [profile.id])
+
+  useEffect(() => {
+    const restoreSelection = (event: PopStateEvent) => {
+      const title = readStreamspaceNavigation(event.state).title
+      const next = title ? { item: title.item, videoId: title.videoId, detailsOnly: true } : undefined
+      selectionRef.current = next
+      setSelection(next)
+    }
+    window.addEventListener("popstate", restoreSelection)
+    return () => window.removeEventListener("popstate", restoreSelection)
+  }, [])
 
   // Each queued open gets a fresh number so the details view remounts even
   // when the next item belongs to the title that is already open.
@@ -1267,7 +1386,7 @@ function ProfileApp({
     // The party's current media would otherwise keep the old title open; the
     // host republishes once the queued item starts.
     if (watchPartyLaunch) onWatchPartyMediaClose()
-    setSelection((current) => ({
+    selectMedia({
       item: {
         id: item.mediaId,
         type: item.mediaType,
@@ -1277,8 +1396,8 @@ function ProfileApp({
         background: item.mediaType === "series" ? undefined : item.artwork,
       },
       videoId: item.videoId,
-      queued: (current?.queued ?? 0) + 1,
-    }))
+      queued: (selectionRef.current?.queued ?? 0) + 1,
+    })
   }
 
   return (
@@ -1309,7 +1428,7 @@ function ProfileApp({
           addons={addons.data?.addons ?? []}
           selection={discoverSelection}
           onChange={onDiscoverSelection}
-          onSelect={(item) => setSelection({ item })}
+          onSelect={(item) => selectMedia({ item })}
           onManageAddons={() => onNavigate("addons")}
         />
       )}
@@ -1318,7 +1437,7 @@ function ProfileApp({
           profileId={profile.id}
           addons={addons.data?.addons ?? []}
           onSelect={(item, progress) =>
-            setSelection({ item, videoId: progress?.videoId, progress })
+            selectMedia({ item, videoId: progress?.videoId, progress })
           }
           onMigrate={() => {
             setSettingsPage("data")
@@ -1332,7 +1451,7 @@ function ProfileApp({
           profileId={profile.id}
           addons={addons.data?.addons ?? []}
           onSelect={(item, videoId, progress, mode) =>
-            setSelection({ item, videoId, progress, detailsOnly: mode === "details" })
+            selectMedia({ item, videoId, progress, detailsOnly: mode === "details" })
           }
         />
       )}
@@ -1340,7 +1459,7 @@ function ProfileApp({
         <CalendarView
           profileId={profile.id}
           addons={addons.data?.addons ?? []}
-          onSelect={(item, videoId) => setSelection({ item, videoId })}
+          onSelect={(item, videoId) => selectMedia({ item, videoId })}
         />
       )}
       {!searchInput && section === "addons" && (
@@ -1369,7 +1488,7 @@ function ProfileApp({
           profileId={profile.id}
           addons={addons.data?.addons ?? []}
           query={query}
-          onSelect={(item) => setSelection({ item })}
+          onSelect={(item) => selectMedia({ item })}
         />
       )}
       {(watchPartyItem ?? selection?.item) && addons.data && (
@@ -1392,7 +1511,7 @@ function ProfileApp({
           onBrowse={onMetadataBrowse}
           onManageAddons={() => onNavigate("addons")}
           onClose={() => {
-            setSelection(undefined)
+            closeMedia()
             if (watchPartyLaunch) onWatchPartyMediaClose()
           }}
           onPlayQueued={playQueued}
