@@ -22,7 +22,11 @@ RUN --mount=type=secret,id=streamspace_build_ca,target=/run/secrets/streamspace-
       pnpm --filter @conduit/server... install --frozen-lockfile; \
     fi
 COPY apps/server apps/server
-RUN pnpm --filter @conduit/server build \
+RUN --mount=type=secret,id=streamspace_build_ca,target=/run/secrets/streamspace-build-ca.crt,required=false \
+    if [ -s /run/secrets/streamspace-build-ca.crt ]; then \
+      export NODE_EXTRA_CA_CERTS=/run/secrets/streamspace-build-ca.crt; \
+    fi; \
+    pnpm --filter @conduit/server build \
     && pnpm --filter @conduit/server deploy --prod --legacy /prod/server
 
 FROM dependencies AS web-build
