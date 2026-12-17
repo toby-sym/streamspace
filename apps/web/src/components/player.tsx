@@ -635,7 +635,7 @@ function WebPlayer({
         }
         setWaiting(false)
         reportAutoRecoveryFailure()
-        setPlaybackError(browserPlaybackError(target.error?.code))
+        setPlaybackError(browserPlaybackError(target.error?.code, url, window.location.href))
         break
       }
       case "waiting":

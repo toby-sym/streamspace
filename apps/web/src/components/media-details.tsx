@@ -28,6 +28,7 @@ import {
   type WatchProgress,
 } from "../lib/api"
 import { addonsForResource } from "../lib/addons"
+import { sourceProviderFailureMessage } from "../lib/addon-diagnostics"
 import {
   loadMeta,
   loadStreams,
@@ -158,6 +159,8 @@ export function MediaDetails({
   const [selectedSeason, setSelectedSeason] = useState<number>()
   const [playing, setPlaying] = useState<ResolvedStream>()
   const [streamResolutionError, setStreamResolutionError] = useState<string>()
+  const [sourceLookupWarning, setSourceLookupWarning] = useState<string>()
+  const streamLookupSequence = useRef(0)
   const [streamAddonId, setStreamAddonId] = useState<string | undefined>(
     () => readPreferences().lastStreamAddonId,
   )
@@ -291,7 +294,16 @@ export function MediaDetails({
   const streams = useQuery({
     queryKey: ["streams", item.type, activeVideoId, addonIds, effectiveStreamAddonId ?? "all"],
     enabled: item.type !== "series" || episodeMode,
-    queryFn: () => resolveStreams(requestedStreamAddons, item.type, activeVideoId!),
+    queryFn: () => {
+      const requestSequence = ++streamLookupSequence.current
+      setSourceLookupWarning(undefined)
+      return resolveStreams(requestedStreamAddons, item.type, activeVideoId!, (failedAddons) => {
+        if (requestSequence !== streamLookupSequence.current) return
+        setSourceLookupWarning(
+          failedAddons ? sourceProviderFailureMessage(failedAddons) : undefined,
+        )
+      })
+    },
     staleTime: 5 * 60 * 1000,
   })
   useQuery({
@@ -630,7 +642,9 @@ export function MediaDetails({
     : undefined
 
   const selectStreamAddon = (addonId?: string) => {
+    streamLookupSequence.current += 1
     setStreamAddonId(addonId)
+    setSourceLookupWarning(undefined)
     writePreferences({ ...readPreferences(), lastStreamAddonId: addonId })
   }
 
@@ -952,7 +966,7 @@ export function MediaDetails({
             <StreamRail
               streams={streams.data ?? []}
               loading={streams.isFetching}
-              error={streamResolutionError}
+              error={streamResolutionError ?? sourceLookupWarning}
               videoTitle={selectedVideo?.title ?? meta.name}
               resumeFrom={resumeFrom}
               addons={streamAddons}
@@ -960,11 +974,13 @@ export function MediaDetails({
               onSelectAddon={selectStreamAddon}
               onRefresh={() => {
                 setStreamResolutionError(undefined)
+                setSourceLookupWarning(undefined)
                 void streams.refetch()
               }}
               onPlay={(stream) => {
                 cancelPendingAutoResume()
                 setStreamResolutionError(undefined)
+                setSourceLookupWarning(undefined)
                 setPlaying(stream)
               }}
               onOpenExternally={(url) => {
@@ -1776,8 +1792,9 @@ async function resolveStreams(
   addons: InstalledAddon[],
   type: string,
   videoId: string,
+  onFailures?: (failedAddons: number) => void,
 ): Promise<ResolvedStream[]> {
-  return resolveStreamsProgressively(addons, type, videoId, () => undefined)
+  return resolveStreamsProgressively(addons, type, videoId, () => undefined, onFailures)
 }
 
 async function resolveStreamsProgressively(
@@ -1785,31 +1802,35 @@ async function resolveStreamsProgressively(
   type: string,
   videoId: string,
   onUpdate: (streams: ResolvedStream[], pendingAddons: number) => void,
+  onFailures?: (failedAddons: number) => void,
 ): Promise<ResolvedStream[]> {
   const candidates = addonsForResource(addons, "stream", type, videoId)
+  let failedAddons = 0
   const pending = candidates.map((addon, index) => ({
     index,
     promise: withTimeout(
       loadStreams(addon.manifestUrl, type, videoId),
       AUTO_SELECTION_STARTUP_TIMEOUT_MS,
     )
-      .then((streams) => ({ addon, streams }))
-      .catch(() => ({ addon, streams: [] })),
+      .then((streams) => ({ addon, streams, failed: false }))
+      .catch(() => ({ addon, streams: [], failed: true })),
   }))
   const resolved: ResolvedStream[] = []
 
   while (pending.length) {
     const result = await Promise.race(
       pending.map(({ index, promise }) =>
-        promise.then(({ addon, streams }) => ({ index, addon, streams })),
+        promise.then(({ addon, streams, failed }) => ({ index, addon, streams, failed })),
       ),
     )
     const resultIndex = pending.findIndex((entry) => entry.index === result.index)
     if (resultIndex >= 0) pending.splice(resultIndex, 1)
+    if (result.failed) failedAddons += 1
     resolved.push(...resolvedStreamsForAddon(result.addon, result.streams))
     onUpdate(resolved, pending.length)
   }
 
+  onFailures?.(failedAddons)
   return resolved
 }
 

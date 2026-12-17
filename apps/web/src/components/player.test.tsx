@@ -11,6 +11,11 @@ vi.mock("../lib/desktop", async (original) => ({
   ...(await original<typeof import("../lib/desktop")>()),
   isDesktop: () => false,
 }))
+vi.mock("../lib/core", async (original) => ({
+  ...(await original<object>()),
+  coreValue: (action: { type?: string; language?: string }) =>
+    action.type === "languageCode" ? (action.language?.slice(0, 2) ?? null) : null,
+}))
 
 ;(
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
@@ -118,5 +123,18 @@ describe("browser player shortcuts", () => {
     host.append(field)
     field.dispatchEvent(new KeyboardEvent("keydown", { key: "m", bubbles: true }))
     expect(video.muted).toBe(false)
+  })
+
+  it("shows actionable browser access guidance when a source cannot be fetched", async () => {
+    Object.defineProperty(video, "error", {
+      configurable: true,
+      value: { code: 2 },
+    })
+
+    await act(async () => video.dispatchEvent(new Event("error")))
+
+    expect(host.textContent).toContain("Could not play this stream")
+    expect(host.textContent).toContain("CORS")
+    expect(host.textContent).toContain("byte-range")
   })
 })
