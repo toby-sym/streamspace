@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react"
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   ArrowLeft,
@@ -194,6 +202,8 @@ export function MediaDetails({
   const autoRecoveryUsedSavedSource = useRef(false)
   const autoResolutionPending = useRef(false)
   const autoRecoveryFailurePending = useRef(false)
+  const dialogRef = useRef<HTMLDivElement>(null)
+  const dialogBackRef = useRef<HTMLButtonElement>(null)
   const seriesReturnVideoId = useRef<string | undefined>(
     initialVideoId && initialVideoId !== item.id ? initialVideoId : undefined,
   )
@@ -651,13 +661,13 @@ export function MediaDetails({
   )
 
   const browse = (target: MetadataBrowseTarget) => {
-    onClose()
     onBrowse?.(target)
+    onClose()
   }
   const manageAddons = onManageAddons
     ? () => {
-        onClose()
         onManageAddons()
+        onClose()
       }
     : undefined
 
@@ -867,13 +877,61 @@ export function MediaDetails({
     queue.set(remaining)
   }, [activeVideoId, item.id, playingKey, queue])
 
+  useEffect(() => {
+    const previouslyFocused = document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : undefined
+    dialogBackRef.current?.focus()
+    return () => {
+      if (previouslyFocused?.isConnected) previouslyFocused.focus()
+    }
+  }, [])
+
+  const handleDialogKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const dialog = dialogRef.current
+    if (!dialog) return
+    const focusedDialog = event.target instanceof Element
+      ? event.target.closest<HTMLElement>('[role="dialog"]')
+      : null
+    if (focusedDialog && focusedDialog !== dialog) return
+    if (event.key === "Escape") {
+      event.preventDefault()
+      event.stopPropagation()
+      onClose()
+      return
+    }
+    if (event.key !== "Tab") return
+
+    const focusable = [...dialog.querySelectorAll<HTMLElement>(
+      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    )].filter((element) => !element.hidden && element.getAttribute("aria-hidden") !== "true")
+    if (focusable.length === 0) {
+      event.preventDefault()
+      dialog.focus()
+      return
+    }
+    const first = focusable[0]!
+    const last = focusable[focusable.length - 1]!
+    const active = document.activeElement
+    if (event.shiftKey && (active === first || !dialog.contains(active))) {
+      event.preventDefault()
+      last.focus()
+    } else if (!event.shiftKey && (active === last || !dialog.contains(active))) {
+      event.preventDefault()
+      first.focus()
+    }
+  }
+
   return (
     <>
       <div
+        ref={dialogRef}
         className="media-details fixed inset-0 z-30 overflow-hidden bg-zinc-950"
         role="dialog"
         aria-modal="true"
         aria-label={`${meta.name} details`}
+        tabIndex={-1}
+        onKeyDown={handleDialogKeyDown}
       >
         <Backdrop
           src={episodeMode ? selectedVideo?.thumbnail : meta.background}
@@ -888,6 +946,7 @@ export function MediaDetails({
           aria-label="Media details"
         >
           <Button
+            ref={dialogBackRef}
             variant="ghost"
             size="icon"
             className="bg-black/25 backdrop-blur-md"
