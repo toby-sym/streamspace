@@ -1,0 +1,107 @@
+# Local Streamspace smoke path
+
+This path reuses the web app's focused Vitest tests and provides a local
+Stremio-compatible fixture for a real browser check. It uses no personal add-on
+URLs, credentials, remote streams, or checked-in media. Run it against a
+disposable local Streamspace account and database.
+
+## Focused automated checks
+
+From the repository root, install the locked dependencies and build the WASM
+core and updates package required by the web test setup:
+
+```sh
+pnpm install --frozen-lockfile
+pnpm core:build
+pnpm --filter @conduit/updates build
+pnpm --filter @conduit/web test:smoke
+```
+
+With dependencies already installed, the same package script can also be run
+without pnpm's workspace bootstrap:
+
+```sh
+npm --prefix apps/web run test:smoke
+```
+
+`test:smoke` runs only the focused add-on, catalog, profile, progress, search,
+and app-navigation tests. They cover manifest installation through a mocked
+manifest and API, empty and unavailable catalog recovery, source lookup failure
+and retry, keyboard focus, browser Back, search/title restoration, and profile
+progress-outbox recovery. The Continue Watching view's existing tests are
+outside this short command; the manual procedure below checks resume and
+profile separation in the app.
+
+These Vitest checks mock network and media APIs. They do not prove third-party
+manifest CORS, browser codec support, actual Streamspace decode/play/seek, or
+that a remote server persists a user's progress. The current runner also intermittently
+fails to collect the broader `player.test.tsx` and `progress-view.test.tsx`
+files with `Cannot read properties of undefined (reading 'config')`; those
+existing suites remain in the full web test command and are not disabled.
+
+## Real browser playback check
+
+The fixture helper generates a 30-second color-and-tone MP4 in the system temp
+directory, then serves a local manifest, catalog, metadata, stream, and media
+file. Its HTTP server binds to loopback, allows local CORS requests, and serves
+byte ranges. No generated media is added to the repository. FFmpeg with the
+`libx264` encoder is needed for the generated fixture; an authorized local MP4
+can be supplied instead.
+
+1. Configure `.env` as described in the [development guide](development.md#environment),
+   then start an isolated local database and app:
+
+   ```sh
+   docker compose -p streamspace-smoke -f compose.source.yaml -f compose.dev.yaml up -d postgres
+   pnpm install --frozen-lockfile
+   pnpm core:build
+   pnpm --filter @conduit/updates build
+   pnpm db:migrate
+   pnpm dev
+   ```
+
+   Use a disposable local account/profile; do not connect to the hosted account.
+
+2. In another terminal, run:
+
+   ```sh
+   node scripts/streamspace-smoke-addon.mjs --port 4174
+   ```
+
+   Copy the printed manifest URL into **Add-ons → Install from manifest**.
+   Search for **Local Smoke Clip**, open it, then choose **Local generated
+   video**.
+
+3. In browser developer tools, confirm the media request goes directly to
+   `http://127.0.0.1:4174/sample.mp4` and receives a successful response. Start
+   playback, wait for the picture and tone, then seek forward and confirm it
+   resumes. The media request should not pass through the Streamspace API or a
+   reverse proxy.
+4. To exercise source retry, stop the fixture server with Ctrl+C, choose
+   **Refresh sources**, and confirm the unavailable-source message appears.
+   Restart it on the same port and choose **Try again**. The local source should
+   return.
+5. Let the clip play long enough to save progress, then reload. Confirm the
+   same profile's **Continue Watching** entry resumes, and a second disposable
+   profile does not show that entry. On a narrow viewport, use touch to search,
+   open the result, and choose its source; with a keyboard, verify focus enters
+   the title dialog and browser Back closes the title before leaving Search.
+6. Stop the local app and fixture server when finished. The fixture server
+   removes its generated file on shutdown. Stop the isolated PostgreSQL service
+   with the same Compose project name; stopping preserves its volume:
+
+   ```sh
+   docker compose -p streamspace-smoke -f compose.source.yaml -f compose.dev.yaml stop postgres
+   ```
+
+To use a local MP4 instead of generating one:
+
+```sh
+node scripts/streamspace-smoke-addon.mjs --port 4174 --video /path/to/authorized-test.mp4
+```
+
+The real-browser procedure checks one local HTTP source and the current browser
+profile's progress behavior. It does not establish compatibility with a
+third-party add-on, HTTPS hosting, all codecs, DRM, captions, or remote CORS
+policies. Keep the source direct; this fixture is not a reason to proxy video
+through a deployment tunnel.
