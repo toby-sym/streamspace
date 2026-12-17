@@ -205,15 +205,17 @@ function ContinueWatchingCard({
           alt=""
         />
         <span className="absolute inset-0 bg-gradient-to-t from-black via-black/15 to-transparent" />
-        <span
-          aria-hidden="true"
-          data-resume-indicator
-          className="pointer-events-none absolute inset-0 grid place-items-center"
-        >
-          <span className="grid size-11 place-items-center rounded-full border border-white/20 bg-black/45 text-white shadow-lg backdrop-blur-sm">
-            <Play className="ml-0.5 fill-current" size={18} />
+        {targetVideoId && (
+          <span
+            aria-hidden="true"
+            data-resume-indicator
+            className="pointer-events-none absolute inset-0 grid place-items-center"
+          >
+            <span className="grid size-11 place-items-center rounded-full border border-white/20 bg-black/45 text-white shadow-lg backdrop-blur-sm">
+              <Play className="ml-0.5 fill-current" size={18} />
+            </span>
           </span>
-        </span>
+        )}
         {badge && (
           <span
             className={`absolute right-2.5 top-2.5 rounded-md px-2.5 py-1.5 text-[11px] font-bold tracking-wide text-white shadow-lg backdrop-blur-md ${
