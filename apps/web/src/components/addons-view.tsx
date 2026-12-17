@@ -10,6 +10,9 @@ import { PageHeader, pageClassName } from "./ui/page"
 import { SwitchIndicator } from "./ui/switch"
 import { Section } from "./ui/section"
 
+const ADDON_INSTALL_GUIDANCE =
+  "Paste a Stremio-compatible manifest URL. HTTPS, CORS, and supported codecs affect browser playback; byte-range support affects seeking."
+
 export function AddonsView({
   profile,
   addons,
@@ -64,7 +67,7 @@ export function AddonsView({
       title="Add-ons"
       description="Install, prioritize, and control the add-ons used for discovery and playback."
     >
-      <Section title="Install from manifest" description="Paste an add-on manifest URL.">
+      <Section title="Install from manifest" description={ADDON_INSTALL_GUIDANCE}>
         <div className="p-5">
         <form
           className="flex flex-col gap-3 sm:flex-row"
