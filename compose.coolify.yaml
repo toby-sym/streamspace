@@ -30,7 +30,8 @@ services:
       ADDON_ENCRYPTION_KEY: ${ADDON_ENCRYPTION_KEY:?set ADDON_ENCRYPTION_KEY in Coolify}
       WEB_ORIGIN: ${CONDUIT_URL:?set CONDUIT_URL to the public HTTPS origin}
       CONDUIT_BOOTSTRAP_MODE: ${CONDUIT_BOOTSTRAP_MODE:-setup-token}
-      CONDUIT_BOOTSTRAP_TOKEN: ${CONDUIT_BOOTSTRAP_TOKEN:?set CONDUIT_BOOTSTRAP_TOKEN in Coolify}
+      # Unset this after switching to manual mode so later updates still compose.
+      CONDUIT_BOOTSTRAP_TOKEN: ${CONDUIT_BOOTSTRAP_TOKEN:-}
       CONDUIT_UPDATE_CHECKS: "false"
       TRUST_PROXY: "true"
       TRAKT_CLIENT_ID: ${TRAKT_CLIENT_ID:-}
