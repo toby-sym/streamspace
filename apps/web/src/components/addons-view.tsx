@@ -11,7 +11,7 @@ import { SwitchIndicator } from "./ui/switch"
 import { Section } from "./ui/section"
 
 const ADDON_INSTALL_GUIDANCE =
-  "Paste a Stremio-compatible manifest URL. HTTPS, CORS, and supported codecs affect browser playback; byte-range support affects seeking."
+  "Use a Stremio-compatible HTTPS manifest. Browser playback needs CORS access and supported codecs; byte-range support enables seeking."
 
 export function AddonsView({
   profile,
