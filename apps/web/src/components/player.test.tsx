@@ -149,6 +149,39 @@ describe("browser player shortcuts", () => {
     }
   })
 
+  it("moves keyboard focus into the timeline when playback opens", () => {
+    const seek = host.querySelector<HTMLInputElement>('input[type="range"][aria-label="Seek"]')!
+    expect(document.activeElement).toBe(seek)
+  })
+
+  it("announces timeline time and provides touch-sized timeline and transport targets", async () => {
+    Object.defineProperty(video, "currentTime", {
+      configurable: true,
+      writable: true,
+      value: 45,
+    })
+    Object.defineProperty(video, "duration", {
+      configurable: true,
+      value: 120,
+    })
+    await act(async () => {
+      video.dispatchEvent(new Event("durationchange"))
+      video.dispatchEvent(new Event("timeupdate"))
+    })
+
+    const seek = host.querySelector<HTMLInputElement>('input[type="range"][aria-label="Seek"]')!
+    const play = host.querySelector<HTMLButtonElement>('button[aria-label="Play"]')!
+    const nextEpisode = host.querySelector<HTMLButtonElement>('button[aria-label="Next episode"]')!
+
+    expect(seek.tabIndex).toBe(0)
+    expect(seek.className).toContain("h-11")
+    expect(seek.getAttribute("aria-valuetext")).toBe("0:45 of 2:00")
+    expect(play.className).toContain("size-11")
+    expect(play.className).toContain("sm:size-10")
+    expect(nextEpisode.className).toContain("size-11")
+    expect(nextEpisode.className).toContain("focus-visible:ring-2")
+  })
+
   it("opens labeled track dialogs by keyboard and returns focus on Escape", async () => {
     const audioTracks = [
       { label: "English", language: "en", enabled: true },

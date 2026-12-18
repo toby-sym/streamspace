@@ -268,6 +268,7 @@ function WebPlayer({
   }
   const heading = playerHeading(progressMetadata)
   const shellRef = useRef<HTMLDivElement>(null)
+  const seekRef = useRef<HTMLInputElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const imageSubtitlesRef = useRef<HTMLCanvasElement>(null)
@@ -339,6 +340,18 @@ function WebPlayer({
   autoRecoveryAttemptRef.current = autoRecoveryAttempt
   onAutoRecoveryStartedRef.current = onAutoRecoveryStarted
   onAutoRecoveryFailedRef.current = onAutoRecoveryFailed
+
+  // Playback overlays the source picker, so move focus into the player and
+  // return it to the chosen source action when playback closes.
+  useEffect(() => {
+    const previouslyFocused = document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : undefined
+    seekRef.current?.focus()
+    return () => {
+      if (previouslyFocused?.isConnected) previouslyFocused.focus()
+    }
+  }, [])
 
   const reportAutoRecoveryFailure = useCallback(() => {
     if (
@@ -1370,7 +1383,8 @@ function WebPlayer({
       <PlayerFlash message={flashMessage} />
       <div className="web-player-controls absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/95 via-black/60 to-transparent px-2 pb-2 pt-12 opacity-0 transition group-hover:opacity-100 focus-within:opacity-100 sm:px-4 sm:pb-4 sm:pt-16">
         <input
-          className="web-player-seek mb-3 block w-full cursor-pointer"
+          ref={seekRef}
+          className="web-player-seek mb-3 block h-11 w-full cursor-pointer"
           style={
             {
               "--player-progress": `${
@@ -1387,6 +1401,11 @@ function WebPlayer({
           step={0.1}
           value={Math.min(currentTime, duration || 0)}
           aria-label="Seek"
+          aria-valuetext={
+            duration > 0 && Number.isFinite(duration)
+              ? `${formatTime(currentTime)} of ${formatTime(duration)}`
+              : `${formatTime(currentTime)} elapsed`
+          }
           onChange={(event) => {
             if (partySession?.role === "guest") return
             const position = Number(event.target.value)
@@ -1395,11 +1414,11 @@ function WebPlayer({
           }}
         />
         <div className="flex min-w-0 items-center gap-1 sm:gap-3">
-          <Control label={playing ? "Pause" : "Play"} onClick={togglePlayback}>
+          <Control label={playing ? "Pause" : "Play"} touchTarget onClick={togglePlayback}>
             {playing ? <Pause size={21} /> : <Play size={21} />}
           </Control>
           {onNextEpisode && (
-            <Control label={nextControlLabel(upNext)} onClick={playNext}>
+            <Control label={nextControlLabel(upNext)} touchTarget onClick={playNext}>
               <SkipForward size={21} />
             </Control>
           )}
@@ -1581,6 +1600,7 @@ function WebPlayer({
 function Control({
   label,
   active,
+  touchTarget = false,
   buttonRef,
   popupId,
   onClick,
@@ -1588,6 +1608,7 @@ function Control({
 }: {
   label: string
   active?: boolean
+  touchTarget?: boolean
   buttonRef?: React.RefObject<HTMLButtonElement | null>
   popupId?: string
   onClick: () => void
@@ -1595,7 +1616,7 @@ function Control({
 }) {
   return (
     <button
-      className={`rounded-lg p-1 text-zinc-200 hover:bg-white/15 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 sm:p-1.5 ${active ? "text-amber-300" : "text-zinc-200"}`}
+      className={`rounded-lg ${touchTarget ? "grid size-11 place-items-center p-0 sm:size-10" : "p-1 sm:p-1.5"} text-zinc-200 hover:bg-white/15 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${active ? "text-amber-300" : "text-zinc-200"}`}
       type="button"
       onClick={onClick}
       aria-label={label}
