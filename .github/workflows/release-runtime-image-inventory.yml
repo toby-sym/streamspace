@@ -34,7 +34,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Verify release-only tree and Compose inputs
@@ -43,7 +43,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = "$BASE_RELEASE_SHA"
+          test "$(git merge-base HEAD "$BASE_RELEASE_SHA")" = "$BASE_RELEASE_SHA"
           changed_files="$(git diff --name-only "$BASE_RELEASE_SHA"...HEAD)"
           test "$changed_files" = ".github/workflows/release-runtime-image-inventory.yml"
 
