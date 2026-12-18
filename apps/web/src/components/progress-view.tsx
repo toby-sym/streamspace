@@ -470,6 +470,7 @@ export function ViewingHistoryView({
   })
   const items = history.data?.pages.flatMap((page) => page.items) ?? []
   const filteredItems = items.filter((item) => filter === "all" || item.mediaType === filter)
+  const olderMatchesMayExist = filteredItems.length === 0 && history.hasNextPage
 
   return (
     <main className={pageClassName}>
@@ -524,17 +525,35 @@ export function ViewingHistoryView({
         <EmptyState
           className="mt-6"
           icon={History}
-          title={items.length ? "No history matches this filter" : "No viewing history yet"}
-          description={
+          title={
             items.length
-              ? undefined
-              : "Movies and episodes watched in this profile will appear here."
+              ? olderMatchesMayExist
+                ? "No matches in recent history"
+                : "No history matches this filter"
+              : "No viewing history yet"
+          }
+          description={
+            olderMatchesMayExist
+              ? `Load older history to check for ${filter === "movie" ? "movies" : "series"}.`
+              : items.length
+                ? undefined
+                : "Movies and episodes watched in this profile will appear here."
           }
           actions={
             items.length ? (
-              <Button variant="secondary" onClick={() => setFilter("all")}>
-                Show all types
-              </Button>
+              olderMatchesMayExist ? (
+                <Button
+                  variant="secondary"
+                  onClick={() => void history.fetchNextPage()}
+                  disabled={history.isFetchingNextPage}
+                >
+                  {history.isFetchingNextPage ? "Searching older history…" : "Search older history"}
+                </Button>
+              ) : (
+                <Button variant="secondary" onClick={() => setFilter("all")}>
+                  Show all types
+                </Button>
+              )
             ) : (
               onBrowse && <Button onClick={onBrowse}>Browse titles</Button>
             )
@@ -552,7 +571,7 @@ export function ViewingHistoryView({
           />
         </div>
       )}
-      {history.hasNextPage && (
+      {history.hasNextPage && filteredItems.length > 0 && (
         <div className="mt-8 flex justify-center">
           <Button
             variant="secondary"

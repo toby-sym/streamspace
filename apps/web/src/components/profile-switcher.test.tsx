@@ -71,7 +71,7 @@ describe("ProfileSwitcher", () => {
     expect(trigger.title).toBe("Active profile: Alex")
     expect(trigger.className).toContain("focus-visible:ring-2")
     expect(
-      [...trigger.querySelectorAll("span")].find((span) => span.className.includes("max-w-12"))
+      [...trigger.querySelectorAll("span")].find((span) => span.className.includes("max-w-28"))
         ?.textContent,
     ).toBe("Alex")
   })

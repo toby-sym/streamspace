@@ -68,7 +68,7 @@ export function ProfileSwitcher({
       <button
         ref={trigger}
         type="button"
-        className="group flex h-12 w-12 min-w-12 flex-col items-center justify-center gap-0.5 rounded-xl border border-zinc-800 bg-zinc-950 p-1 text-center text-white transition-colors hover:border-zinc-700 hover:bg-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 sm:h-10 sm:w-auto sm:min-w-10 sm:flex-row sm:gap-2 sm:rounded-full sm:pr-2.5 sm:text-left"
+        className="group flex h-12 w-auto min-w-12 max-w-32 flex-col items-center justify-center gap-0.5 rounded-xl border border-zinc-800 bg-zinc-950 p-1 text-center text-white transition-colors hover:border-zinc-700 hover:bg-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 sm:h-10 sm:w-auto sm:min-w-10 sm:flex-row sm:gap-2 sm:rounded-full sm:pr-2.5 sm:text-left"
         aria-label={`Switch profile, current profile ${activeProfile.name}`}
         title={`Active profile: ${activeProfile.name}`}
         aria-haspopup="listbox"
@@ -76,7 +76,7 @@ export function ProfileSwitcher({
         onClick={() => setOpen((current) => !current)}
       >
         <ProfileAvatar profile={activeProfile} className="size-6 sm:size-8" />
-        <span className="max-w-12 truncate text-[9px] font-medium leading-[10px] text-zinc-100 sm:max-w-28 sm:text-sm sm:leading-normal">
+        <span className="max-w-28 truncate text-[9px] font-medium leading-[10px] text-zinc-100 sm:text-sm sm:leading-normal">
           {activeProfile.name}
         </span>
         <ChevronDown
