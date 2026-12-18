@@ -1,5 +1,6 @@
 import type { InstalledAddon } from "./api"
 import { loadCatalog, type CatalogItem } from "./core"
+import { ADDON_REQUEST_TIMEOUT_MS, withTimeout } from "./async-timeout"
 
 export interface SearchSource {
   addonId: string
@@ -48,7 +49,7 @@ export async function searchAddons(
   } = {},
 ): Promise<SearchResponse> {
   const catalogs = searchableCatalogs(addons)
-  const timeoutMs = options.timeoutMs ?? 8_000
+  const timeoutMs = options.timeoutMs ?? ADDON_REQUEST_TIMEOUT_MS
   const load = options.load ?? loadCatalog
   const settled = await Promise.allSettled(
     catalogs.map(async (catalog) => {
@@ -57,6 +58,7 @@ export async function searchAddons(
           { name: "search", value: query },
         ]),
         timeoutMs,
+        "add-on search timed out",
       )
       return { catalog, items }
     }),
@@ -96,23 +98,4 @@ export async function searchAddons(
     failedSources,
     totalSources: catalogs.length,
   }
-}
-
-function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const timeout = globalThis.setTimeout(
-      () => reject(new Error("add-on search timed out")),
-      timeoutMs,
-    )
-    promise.then(
-      (value) => {
-        globalThis.clearTimeout(timeout)
-        resolve(value)
-      },
-      (error) => {
-        globalThis.clearTimeout(timeout)
-        reject(error)
-      },
-    )
-  })
 }

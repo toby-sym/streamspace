@@ -44,6 +44,10 @@ describe("global add-on search", () => {
   })
 
   it("queries concurrently, de-duplicates, attributes sources, and tolerates failures", async () => {
+    const first = addon("first")
+    first.manifest.catalogs[0]!.name = "Search index"
+    const second = addon("second")
+    second.manifest.catalogs[0]!.name = "More results"
     const load = vi.fn(async (url: string) => {
       if (url.includes("broken")) throw new Error("offline")
       return [
@@ -55,7 +59,7 @@ describe("global add-on search", () => {
     })
 
     const response = await searchAddons(
-      [addon("first"), addon("broken"), addon("second")],
+      [first, addon("broken"), second],
       "matrix",
       { load, timeoutMs: 50 },
     )
@@ -73,5 +77,48 @@ describe("global add-on search", () => {
       "first",
       "second",
     ])
+    expect(response.results[0]?.sources.map((source) => source.catalogName)).toEqual([
+      "Search index",
+      "More results",
+    ])
+  })
+
+  it("returns reachable results with their catalog identity when another source times out", async () => {
+    vi.useFakeTimers()
+    const slow = addon("slow")
+    slow.manifest.name = "Slow Add-on"
+    slow.manifest.catalogs[0]!.name = "Slow picks"
+    const ready = addon("ready")
+    ready.manifest.name = "Ready Add-on"
+    ready.manifest.catalogs[0]!.name = "Film finder"
+    const item = { id: "fixture-film", type: "movie", name: "Fixture Film" }
+    const load = vi.fn((url: string) =>
+      url.includes("slow") ? new Promise<never>(() => {}) : Promise.resolve([item]),
+    )
+
+    try {
+      const pending = searchAddons([slow, ready], "fixture", { load, timeoutMs: 100 })
+      await vi.advanceTimersByTimeAsync(100)
+      const response = await pending
+
+      expect(response.failedSources).toBe(1)
+      expect(response.totalSources).toBe(2)
+      expect(response.results).toEqual([
+        {
+          ...item,
+          sources: [
+            {
+              addonId: "ready",
+              addonName: "Ready Add-on",
+              catalogId: "search",
+              catalogName: "Film finder",
+              type: "movie",
+            },
+          ],
+        },
+      ])
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
