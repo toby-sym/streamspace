@@ -603,6 +603,7 @@ it("switches Home resume, search, and sources to the selected profile while old 
   const previousStreamsImplementation = coreMocks.loadStreams.getMockImplementation()
   let resolveProfileOneSearch: ((items: Array<{ id: string; type: string; name: string }>) => void) | undefined
   let resolveProfileOneStreams: ((streams: Array<{ name: string; url: string }>) => void) | undefined
+  let resolveProfileOneProgress: ((value: { items: typeof profileOneProgress[] }) => void) | undefined
 
   const profileOneAddon = {
     id: "profile-one-addon",
@@ -663,6 +664,15 @@ it("switches Home resume, search, and sources to the selected profile while old 
     if (path === "/v1/profiles/profile-two/addons") return { addons: [profileTwoAddon] }
     const progressMatch = path.match(/^\/v1\/profiles\/([^/]+)\/progress/)
     if (progressMatch) {
+      if (
+        progressMatch[1] === "profile" &&
+        path.includes("view=status") &&
+        !path.includes("offset=")
+      ) {
+        return new Promise((resolve) => {
+          resolveProfileOneProgress = resolve
+        })
+      }
       return { items: [progressMatch[1] === "profile" ? profileOneProgress : profileTwoProgress] }
     }
     return { items: [] }
@@ -730,6 +740,7 @@ it("switches Home resume, search, and sources to the selected profile while old 
     await act(async () => resume?.click())
     await act(settle)
     expect(resolveProfileOneStreams).toBeDefined()
+    expect(resolveProfileOneProgress).toBeDefined()
     expect(container.querySelector('[aria-label="Resume from 1:30"]')).not.toBeNull()
 
     await switchProfile("Viewer", "Movie Night")
@@ -753,10 +764,12 @@ it("switches Home resume, search, and sources to the selected profile while old 
       resolveProfileOneStreams?.([
         { name: "Profile One Source", url: "https://fixture.invalid/profile-one.mp4" },
       ])
+      resolveProfileOneProgress?.({ items: [profileOneProgress] })
       await settle()
     })
     expect(container.textContent).not.toContain("Profile One Source")
     expect(container.textContent).toContain("Profile Two Source")
+    expect(container.querySelector('[aria-label="Resume from 0:15"]')).not.toBeNull()
 
     await switchProfile("Movie Night", "Viewer")
     await enterSearch("profile needle")
