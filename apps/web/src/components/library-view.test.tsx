@@ -17,8 +17,11 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../lib/api", async (original) => ({ ...(await original<object>()), api: mocks.api }))
 vi.mock("../lib/core", async (original) => ({
   ...(await original<object>()),
-  coreValue: (action: { type?: string; items?: unknown[] }) =>
-    action.type === "orderLibrary" ? (action.items ?? []).map((_item, index) => index) : null,
+  coreValue: (action: { type?: string; items?: unknown[]; videos?: unknown[] }) => {
+    if (action.type === "orderLibrary") return (action.items ?? []).map((_item, index) => index)
+    if (action.type === "eligibleWatchVideos") return (action.videos ?? []).map((_video, index) => index)
+    return null
+  },
 }))
 vi.mock("./virtual-poster-grid", () => ({
   VirtualPosterGrid: ({ items, renderItem }: {
@@ -93,6 +96,52 @@ describe("LibraryView", () => {
     expect(document.activeElement).toBe(addAddon)
     await act(async () => addAddon?.click())
     expect(onManageAddons).toHaveBeenCalledOnce()
+  })
+
+  it("returns a long Library to the top when its filters change", async () => {
+    const items = [
+      ...Array.from({ length: 48 }, (_, index) => ({
+        id: `movie-${index}`,
+        type: "movie" as const,
+        name: `Movie ${index}`,
+        createdAt: "2026-12-01T00:00:00.000Z",
+        updatedAt: "2026-12-01T00:00:00.000Z",
+      })),
+      ...Array.from({ length: 4 }, (_, index) => ({
+        id: `series-${index}`,
+        type: "series" as const,
+        name: `Series ${index}`,
+        createdAt: "2026-12-01T00:00:00.000Z",
+        updatedAt: "2026-12-01T00:00:00.000Z",
+      })),
+    ]
+    mocks.api.mockImplementation(async (path) => {
+      if (path.endsWith("/library")) return { items }
+      if (path.endsWith("/queue")) return { items: [] }
+      if (path.includes("/progress/")) return { items: [] }
+      return { items: [] }
+    })
+    Object.defineProperty(host, "clientHeight", { configurable: true, value: 720 })
+    Object.defineProperty(host, "scrollHeight", { configurable: true, value: 8_000 })
+    host.id = "app-scroll-viewport"
+
+    await render(<LibraryView profileId="profile-one" addons={[]} onSelect={() => undefined} />)
+
+    host.scrollTop = 4_800
+    const filter = host.querySelector<HTMLSelectElement>('select[aria-label="Media type"]')!
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(filter, "series")
+    await act(async () => filter.dispatchEvent(new Event("change", { bubbles: true })))
+
+    expect(filter.value).toBe("series")
+    expect(host.scrollTop).toBe(0)
+
+    host.scrollTop = 2_400
+    const sort = host.querySelector<HTMLSelectElement>('select[aria-label="Sort library"]')!
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(sort, "name")
+    await act(async () => sort.dispatchEvent(new Event("change", { bubbles: true })))
+
+    expect(sort.value).toBe("name")
+    expect(host.scrollTop).toBe(0)
   })
 
   it("keeps library failures separate from empty results and retries the failed request", async () => {

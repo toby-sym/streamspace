@@ -175,7 +175,10 @@ export function LibraryView({
             ["movie", "Movies"],
             ["series", "Series"],
           ]}
-          onChange={(value) => setFilter(value as Filter)}
+          onChange={(value) => {
+            setFilter(value as Filter)
+            resetLibraryScroll()
+          }}
         />
         <Select
           label="Sort library"
@@ -187,7 +190,10 @@ export function LibraryView({
             ["watched", "By watched"],
             ["not-watched", "By not watched"],
           ]}
-          onChange={(value) => setSort(value as LibrarySort)}
+          onChange={(value) => {
+            setSort(value as LibrarySort)
+            resetLibraryScroll()
+          }}
         />
       </div>
 
@@ -306,6 +312,11 @@ export function LibraryView({
       />
     </main>
   )
+}
+
+function resetLibraryScroll() {
+  const viewport = document.getElementById("app-scroll-viewport")
+  if (viewport) viewport.scrollTop = 0
 }
 
 function LibraryPosterMenu({
