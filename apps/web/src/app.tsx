@@ -52,6 +52,7 @@ import { MediaDetails, type MetadataBrowseTarget } from "./components/media-deta
 import { SearchView } from "./components/search-view"
 import { AppSidebar, type AppSection } from "./components/app-sidebar"
 import { AddonsView } from "./components/addons-view"
+import { LazyPageBoundary } from "./components/lazy-page-boundary"
 import type { SettingsPage } from "./components/settings-view"
 import { LibraryView } from "./components/library-view"
 import { CalendarView } from "./components/calendar-view"
@@ -1611,40 +1612,44 @@ function ProfileApp({
         />
       )}
       {!searchInput && section === "updates" && (
-        <Suspense
-          fallback={
-            <CenteredMessage>
-              <p role="status">Loading updates…</p>
-            </CenteredMessage>
-          }
-        >
-          <UpdatesView
-            isOwner={isOwner}
-            accountId={accountId}
-            restartBlocked={Boolean(watchPartyLaunch)}
-          />
-        </Suspense>
+        <LazyPageBoundary pageName="Updates" onReload={() => window.location.reload()}>
+          <Suspense
+            fallback={
+              <CenteredMessage>
+                <p role="status">Loading updates…</p>
+              </CenteredMessage>
+            }
+          >
+            <UpdatesView
+              isOwner={isOwner}
+              accountId={accountId}
+              restartBlocked={Boolean(watchPartyLaunch)}
+            />
+          </Suspense>
+        </LazyPageBoundary>
       )}
       {!searchInput && section === "settings" && (
-        <Suspense
-          fallback={
-            <CenteredMessage>
-              <p role="status">Loading settings…</p>
-            </CenteredMessage>
-          }
-        >
-          <SettingsView
-            profile={profile}
-            profiles={profiles}
-            addons={addons.data?.addons}
-            householdId={householdId}
-            onSelectProfile={onSelectProfile}
-            onNavigate={onNavigate}
-            onSignedOut={onSignedOut}
-            initialPage={settingsPage}
-            onPageChange={setSettingsPage}
-          />
-        </Suspense>
+        <LazyPageBoundary pageName="Settings" onReload={() => window.location.reload()}>
+          <Suspense
+            fallback={
+              <CenteredMessage>
+                <p role="status">Loading settings…</p>
+              </CenteredMessage>
+            }
+          >
+            <SettingsView
+              profile={profile}
+              profiles={profiles}
+              addons={addons.data?.addons}
+              householdId={householdId}
+              onSelectProfile={onSelectProfile}
+              onNavigate={onNavigate}
+              onSignedOut={onSignedOut}
+              initialPage={settingsPage}
+              onPageChange={setSettingsPage}
+            />
+          </Suspense>
+        </LazyPageBoundary>
       )}
       {searchInput && (
         <SearchView
