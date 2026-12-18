@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { expect, it, vi } from "vitest"
 import { App } from "./app"
+import { loadMeta } from "./lib/core"
 import { readStreamspaceNavigation, writeStreamspaceNavigation } from "./lib/browser-navigation"
 
 const coreMocks = vi.hoisted(() => ({ loadStreams: vi.fn() }))
@@ -717,3 +718,168 @@ it("retries an unavailable add-on source and hands the recovered local stream to
     localStorage.clear()
   }
 })
+
+it.each([320, 390])(
+  "returns from a synthetic episode source to the same Search result at %i px",
+  async (width) => {
+    const originalWidth = window.innerWidth
+    const previousApiImplementation = appMocks.api.getMockImplementation()
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: width })
+    localStorage.clear()
+    window.history.replaceState({}, "", "/")
+
+    const journeyAddon = {
+      id: "journey-addon",
+      manifestId: "journey-addon.fixture",
+      manifestUrl: "https://journey-addon.fixture.invalid/manifest.json",
+      position: 0,
+      enabled: true,
+      manifest: {
+        id: "journey-addon.fixture",
+        version: "1.0.0",
+        name: "Synthetic Journey Add-on",
+        resources: ["catalog", "meta", { name: "stream", types: ["series"] }],
+        types: ["series"],
+        catalogs: [
+          {
+            id: "search",
+            type: "series",
+            name: "Synthetic titles",
+            extra: [{ name: "search", isRequired: true }],
+          },
+        ],
+      },
+    }
+    const sourceUrl = "http://localhost:3000/__fixture__/synthetic-media-not-served.mp4"
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined)
+    vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => undefined)
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => undefined)
+    vi.spyOn(HTMLMediaElement.prototype, "textTracks", "get").mockReturnValue(
+      Object.assign([], {
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      }) as unknown as TextTrackList,
+    )
+    vi.mocked(loadMeta).mockResolvedValueOnce({
+      id: "show",
+      type: "series",
+      name: "Original show",
+      videos: [
+        {
+          id: "fixture-season-1-episode-1",
+          title: "The first synthetic episode",
+          season: 1,
+          episode: 1,
+          available: true,
+        },
+      ],
+    })
+    coreMocks.loadStreams
+      .mockReset()
+      .mockResolvedValueOnce([
+        {
+          name: "Synthetic local source",
+          description: "Synthetic source choice only; no media decode is verified.",
+          url: sourceUrl,
+        },
+      ])
+    appMocks.api.mockImplementation(async (path: string) => {
+      if (path.endsWith("/addons")) return { addons: [journeyAddon] }
+      return defaultAppApi(path)
+    })
+
+    const container = document.createElement("div")
+    document.body.append(container)
+    const root = createRoot(container)
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const settle = () =>
+      act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 30))
+      })
+
+    try {
+      await act(async () =>
+        root.render(
+          <QueryClientProvider client={client}>
+            <App />
+          </QueryClientProvider>,
+        ),
+      )
+      await settle()
+
+      const input = container.querySelector<HTMLInputElement>('input[type="search"]')!
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+          input,
+          "synthetic journey",
+        )
+        input.dispatchEvent(new Event("input", { bubbles: true }))
+        await new Promise((resolve) => setTimeout(resolve, 400))
+      })
+      await settle()
+      expect(container.textContent).toContain('Results for “synthetic journey”')
+
+      const result = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+        (button) => button.textContent?.trim() === "Original show",
+      )
+      expect(result).toBeDefined()
+      result!.focus()
+      await act(async () => result!.click())
+      await settle()
+
+      const dialog = container.querySelector<HTMLElement>(
+        '[role="dialog"][aria-label="Original show details"]',
+      )!
+      const episode = dialog.querySelector<HTMLButtonElement>(
+        'button[data-video-id="fixture-season-1-episode-1"]',
+      )
+      expect(episode).not.toBeNull()
+      episode!.focus()
+      await act(async () => episode!.click())
+      await settle()
+
+      expect(dialog.querySelector("#episode-title")?.textContent).toBe(
+        "The first synthetic episode",
+      )
+      expect(container.textContent).toContain("Synthetic local source")
+      const playSource = dialog.querySelector<HTMLButtonElement>(
+        'button[aria-label="Play Synthetic local source"]',
+      )
+      expect(playSource).not.toBeNull()
+      await act(async () => playSource!.click())
+      await settle()
+
+      expect(container.querySelector<HTMLVideoElement>("video")?.getAttribute("src")).toBe(
+        sourceUrl,
+      )
+      const backToDetails = container.querySelector<HTMLButtonElement>(
+        'button[aria-label="Back to details"]',
+      )
+      expect(backToDetails).not.toBeNull()
+      await act(async () => backToDetails!.click())
+      await settle()
+      expect(dialog.querySelector('[aria-label="Play Synthetic local source"]')).not.toBeNull()
+
+      const backToSearch = dialog.querySelector<HTMLButtonElement>('button[aria-label="Back"]')!
+      await act(async () => backToSearch.click())
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 30))
+      })
+      expect(container.querySelector('[role="dialog"]')).toBeNull()
+      expect(input.value).toBe("synthetic journey")
+      expect(document.activeElement).toBe(result)
+      expect(readStreamspaceNavigation().title).toBeUndefined()
+      expect(readStreamspaceNavigation().view?.searchInput).toBe("synthetic journey")
+    } finally {
+      await act(async () => root.unmount())
+      client.clear()
+      container.remove()
+      appMocks.api.mockImplementation(previousApiImplementation ?? defaultAppApi)
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: originalWidth })
+      coreMocks.loadStreams.mockReset()
+      vi.restoreAllMocks()
+      window.history.replaceState({}, "", "/")
+      localStorage.clear()
+    }
+  },
+)
