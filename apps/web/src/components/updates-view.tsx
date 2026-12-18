@@ -4,6 +4,7 @@ import { API_LEVEL, isUpdateTrack, versionTrack, type SystemUpdateStatus } from 
 import { useUpdates } from "../lib/updates"
 import { api } from "../lib/api"
 import { API_URL } from "../lib/auth"
+import { CLIENT_BUILD_VERSION } from "../lib/build-info"
 import { flushProgressOutbox } from "../lib/progress"
 import { Button } from "./ui/button"
 import { Section } from "./ui/section"
@@ -254,7 +255,7 @@ export function UpdatesView({
           ) : (
             <InfoList
               rows={[
-                ["Version", import.meta.env.VITE_RELEASE_VERSION ?? "Development build"],
+                ["Version", CLIENT_BUILD_VERSION],
                 ["Platform", "Web browser"],
                 ["Updates", "Managed by your server owner"],
               ]}
