@@ -112,6 +112,12 @@ interface ResolvedStream extends Stream {
   addonName: string
 }
 
+type SourceCompatibility = {
+  kind: "direct-http" | "torrent-app" | "torrent-unavailable" | "external-link" | "app" | "unsupported"
+  label: string
+  help: string
+}
+
 interface SourceLookupSummary {
   key: string
   failed: number
@@ -1484,6 +1490,10 @@ function StreamRail({
         </div>
         {addons.length === 0 && refresh}
       </div>
+      <p className="px-4 pb-2 text-xs leading-5 text-zinc-500">
+        HTTP(S) sources are attempted directly in the browser; CORS, secure context, codec, and
+        range support vary. The external-player control hands off the same direct source.
+      </p>
       {resumeFrom && (
         <p
           aria-label={`Resume from ${resumeFrom}`}
@@ -1582,7 +1592,9 @@ function StreamRail({
           const title = stream.name ?? stream.title ?? stream.addonName
           const description =
             stream.description ?? stream.title ?? `Provided by ${stream.addonName}`
+          const playbackUrl = streamPlaybackUrl(stream)
           const directUrl = isPlayableStreamUrl(stream.url) ? stream.url : undefined
+          const compatibility = sourceCompatibility(stream, directUrl, playbackUrl)
           return (
             <div
               className="rounded-xl border border-white/8 bg-white/[0.035] p-3.5 transition hover:border-white/20 hover:bg-white/[0.065]"
@@ -1606,8 +1618,15 @@ function StreamRail({
                       <span className="min-w-0 truncate">{stream.addonName}</span>
                     </span>
                   </p>
+                  <p
+                    data-source-compatibility={compatibility.kind}
+                    title={compatibility.help}
+                    className="mt-1 text-[10px] leading-4 text-zinc-400"
+                  >
+                    {compatibility.label}
+                  </p>
                 </div>
-                {streamPlaybackUrl(stream) ? (
+                {playbackUrl ? (
                   <div className="flex shrink-0 gap-1.5">
                     {directUrl && (
                       <Button
@@ -1628,14 +1647,15 @@ function StreamRail({
                   <Button
                     size="icon"
                     variant="secondary"
-                    aria-label={`Open ${title}`}
+                    aria-label={`Open external link for ${title}`}
+                    title="Open external link"
                     onClick={() => window.open(stream.externalUrl, "_blank", "noopener,noreferrer")}
                   >
                     <ExternalLink size={16} />
                   </Button>
                 ) : (
-                  <span className="mt-2 text-[10px] text-zinc-500" title="Native playback required">
-                    Native
+                  <span className="mt-2 text-[10px] text-zinc-500" title={compatibility.help}>
+                    {compatibility.label}
                   </span>
                 )}
               </div>
@@ -1645,6 +1665,68 @@ function StreamRail({
       </div>
     </aside>
   )
+}
+
+function sourceCompatibility(
+  stream: ResolvedStream,
+  directUrl: string | undefined,
+  playbackUrl: string | undefined,
+): SourceCompatibility {
+  if (directUrl) {
+    return {
+      kind: "direct-http",
+      label: "Direct HTTP(S) · browser or external player",
+      help: "Direct media URL. Browser playback may still be blocked by CORS, mixed content, unsupported codecs, or range behavior.",
+    }
+  }
+
+  if (playbackUrl?.startsWith("magnet:")) {
+    return {
+      kind: "torrent-app",
+      label: "Torrent · app playback",
+      help: "This source uses the app's torrent playback support.",
+    }
+  }
+
+  if (stream.externalUrl) {
+    return {
+      kind: "external-link",
+      label: "External link · not direct media",
+      help: "Opens the add-on's external link; Streamspace does not verify that it plays media.",
+    }
+  }
+
+  if (isTorrentDescriptor(stream)) {
+    return {
+      kind: "torrent-unavailable",
+      label: "Torrent · requires P2P-capable app",
+      help: "This client cannot stream torrents in the browser. Use an app with P2P playback support or choose an HTTP(S) source.",
+    }
+  }
+
+  if (playbackUrl) {
+    return {
+      kind: "app",
+      label: "App playback",
+      help: "This source is handled by the current app playback engine.",
+    }
+  }
+
+  return {
+    kind: "unsupported",
+    label: "Unsupported transport",
+    help: "The current app cannot open this source transport.",
+  }
+}
+
+function isTorrentDescriptor(stream: ResolvedStream): boolean {
+  if (stream.infoHash && /^[a-f\d]{40}$/i.test(stream.infoHash)) return true
+  if (!stream.url) return false
+  try {
+    return new URL(stream.url).protocol === "magnet:"
+  } catch {
+    return false
+  }
 }
 
 function StreamSelectionLoading({

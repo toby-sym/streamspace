@@ -23,8 +23,24 @@ vi.mock("../lib/api", async (original) => ({
 
 vi.mock("../lib/core", async (original) => ({
   ...(await original<object>()),
-  coreValue: (action: { type?: string }) => {
-    if (action.type === "supportsResource" || action.type === "isPlayableStreamUrl") return true
+  coreValue: (action: Record<string, unknown>) => {
+    if (action.type === "supportsResource") return true
+    if (action.type === "isPlayableStreamUrl") {
+      if (typeof action.value !== "string") return false
+      try {
+        const protocol = new URL(action.value).protocol
+        return protocol === "http:" || protocol === "https:"
+      } catch {
+        return false
+      }
+    }
+    if (action.type === "isPlayableStream") {
+      const stream = action.stream as { url?: string; infoHash?: string } | undefined
+      if (stream?.url && /^https?:\/\//i.test(stream.url)) return true
+      const torrentHash = Boolean(stream?.infoHash && /^[a-f\d]{40}$/i.test(stream.infoHash))
+      const magnetUrl = stream?.url?.startsWith("magnet:") ?? false
+      return action.p2pAvailable === true && (torrentHash || magnetUrl)
+    }
     if (action.type === "selectSavedStream" || action.type === "selectSingleStream") return null
     return false
   },
@@ -336,6 +352,49 @@ describe("MediaDetails source lifecycle", () => {
     expect(warning).toContain("Responses from reachable add-ons remain visible")
     expect(host.textContent).not.toContain("fixture.invalid")
     expect(host.textContent).not.toContain("private")
+  })
+
+  it("explains direct, external, torrent, and unsupported source transports", async () => {
+    mocks.loadStreams.mockResolvedValue([
+      { name: "Direct fixture", url: "https://media.fixture.invalid/movie.mp4" },
+      {
+        name: "External fixture",
+        externalUrl: "https://link.fixture.invalid/watch",
+      },
+      {
+        name: "Torrent fixture",
+        infoHash: "a".repeat(40),
+      },
+      { name: "Unsupported fixture", url: "file:///private/movie.mkv" },
+    ])
+
+    await render([addon("addon-a")])
+    await click('[data-select-episode="episode-1"]')
+
+    const labels = [...host.querySelectorAll<HTMLElement>("[data-source-compatibility]")]
+    expect(labels.map((label) => label.dataset.sourceCompatibility)).toEqual([
+      "direct-http",
+      "external-link",
+      "torrent-unavailable",
+      "unsupported",
+    ])
+    expect(labels[0]?.textContent).toContain("Direct HTTP(S)")
+    expect(labels[0]?.textContent).toContain("external player")
+    expect(labels[0]?.title).toContain("CORS")
+    expect(labels[1]?.textContent).toContain("not direct media")
+    expect(labels[2]?.textContent).toContain("requires P2P-capable app")
+    expect(labels[3]?.textContent).toBe("Unsupported transport")
+    expect(
+      host.querySelector('[aria-label="Open Direct fixture in external player"]'),
+    ).not.toBeNull()
+    expect(host.querySelector('[aria-label="Play Direct fixture"]')).not.toBeNull()
+    expect(
+      host.querySelector('[aria-label="Open external link for External fixture"]'),
+    ).not.toBeNull()
+    expect(host.querySelector('[aria-label="Play Torrent fixture"]')).toBeNull()
+    expect(host.querySelector('[aria-label="Play Unsupported fixture"]')).toBeNull()
+    expect(host.textContent).not.toContain("fixture.invalid")
+    expect(host.textContent).not.toContain("/private/")
   })
 
   it("keeps a Continue Watching episode and position when its saved source is unavailable", async () => {
