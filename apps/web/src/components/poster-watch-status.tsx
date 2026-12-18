@@ -52,7 +52,7 @@ export function PosterWatchStatus({
   const mediaProgress = progressByMedia.get(mediaKey(item.type, item.id)) ?? []
   const suppliedVideos = "videos" in item ? (item.videos ?? []) : []
   const metadata = useQuery({
-    queryKey: ["poster-status-meta", item.type, item.id, addons.map((addon) => addon.id)],
+    queryKey: ["meta", item.type, item.id, addons.map((addon) => addon.id)],
     enabled: item.type === "series" && mediaProgress.length > 0 && suppliedVideos.length === 0,
     queryFn: async () => {
       const candidates = addonsForResource(addons, "meta", item.type, item.id)
