@@ -11,6 +11,7 @@
     "test:smoke": "vitest run src/app-metadata-browse.test.tsx src/components/addons-view.test.tsx src/components/discover-view.test.tsx src/components/profile-switcher.test.tsx src/lib/progress.test.ts src/lib/search.test.ts",
     "test:first-run-regression": "vitest run src/app-startup.test.tsx src/app-metadata-browse.test.tsx src/components/library-view.test.tsx",
     "test:streaming-regression": "vitest run src/components/media-details-source-lifecycle.test.tsx src/app-metadata-browse.test.tsx src/components/player.test.tsx src/components/player-series.test.tsx",
+    "test:progress-continuity": "vitest run src/lib/progress.test.ts src/components/progress-continuity.test.tsx",
     "test:player-recovery": "vitest run src/components/player.test.tsx -t 'offers same-source retry and a separate route back to the source list'"
   },
   "dependencies": {

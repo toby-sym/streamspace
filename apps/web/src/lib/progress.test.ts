@@ -89,6 +89,125 @@ describe("playback progress outbox", () => {
     expect(putBodies.at(-1)?.operation.positionMs).toBe(20_000)
   })
 
+  it("keeps a final checkpoint with its original profile, episode, and source", async () => {
+    type Context = {
+      profileId: string
+      videoId: string
+      metadata: {
+        mediaType: string
+        mediaId: string
+        name: string
+        videoTitle: string
+        season: number
+        episode: number
+      }
+      source: { addonId: string; sourceKey: string; kind: "url" }
+    }
+    const first: Context = {
+      profileId: "profile-one",
+      videoId: "episode-one",
+      metadata: {
+        mediaType: "series",
+        mediaId: "show",
+        name: "Show",
+        videoTitle: "First episode",
+        season: 1,
+        episode: 1,
+      },
+      source: { addonId: "addon-one", sourceKey: "source-one", kind: "url" },
+    }
+    const second: Context = {
+      profileId: "profile-two",
+      videoId: "episode-two",
+      metadata: {
+        mediaType: "series",
+        mediaId: "show",
+        name: "Show",
+        videoTitle: "Second episode",
+        season: 1,
+        episode: 2,
+      },
+      source: { addonId: "addon-two", sourceKey: "source-two", kind: "url" },
+    }
+    const posts: Array<{ url: string; body: { operation: Record<string, unknown> } }> = []
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        posts.push({ url: String(input), body: JSON.parse(String(init.body)) })
+        return new Response(JSON.stringify({ accepted: true, generation: 1, revision: 1 }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        })
+      }
+      return new Response(JSON.stringify({ item: null }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      })
+    })
+    vi.stubGlobal("fetch", fetchMock)
+
+    let save: ((position: number, duration: number, force?: boolean) => Promise<void>) | undefined
+    function Harness({ context }: { context: Context }) {
+      save = usePlaybackProgress(
+        context.profileId,
+        context.videoId,
+        context.metadata,
+        context.source,
+        "account-one",
+      ).save
+      return null
+    }
+    const render = async (context: Context) => {
+      await act(async () => {
+        root.render(
+          createElement(
+            QueryClientProvider,
+            { client: queryClient },
+            createElement(Harness, { context }),
+          ),
+        )
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      })
+    }
+
+    root = createRoot(host)
+    await render(first)
+    await act(async () => {
+      await save?.(52, 100, true)
+    })
+    await render(second)
+
+    const firstProfilePosts = () =>
+      posts.filter((post) => post.url.includes("/profiles/profile-one/progress/operations"))
+    const previousEpisodeCheckpoint = firstProfilePosts().at(-1)?.body.operation
+    expect(previousEpisodeCheckpoint).toMatchObject({
+      identity: { videoId: "episode-one", season: 1, episode: 1 },
+      videoTitle: "First episode",
+      playbackSource: first.source,
+      positionMs: 52_000,
+    })
+
+    await act(async () => {
+      window.dispatchEvent(new Event("pagehide"))
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+    expect(
+      posts.some((post) => post.url.includes("/profiles/profile-two/progress/operations")),
+    ).toBe(false)
+
+    await act(async () => {
+      await save?.(8, 100, true)
+    })
+    const newEpisodeCheckpoint = posts
+      .filter((post) => post.url.includes("/profiles/profile-two/progress/operations"))
+      .at(-1)?.body.operation
+    expect(newEpisodeCheckpoint).toMatchObject({
+      identity: { videoId: "episode-two", season: 1, episode: 2 },
+      videoTitle: "Second episode",
+      playbackSource: second.source,
+      positionMs: 8_000,
+    })
+  })
+
   it("retries a persisted checkpoint with the same operation ID", async () => {
     const key = progressOutboxStorageKey("user-1")
     window.localStorage.setItem(

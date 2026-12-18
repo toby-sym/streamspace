@@ -30,6 +30,20 @@ Run the focused player failure-recovery regression separately:
 npm --prefix apps/web run test:player-recovery
 ```
 
+For checkpoint identity and the Continue Watching refresh, run:
+
+```sh
+npm --prefix apps/web run test:progress-continuity
+```
+
+This synthetic regression saves a checkpoint, changes episode and profile,
+then verifies the final save retains the original episode, profile, metadata,
+and source. It checks that a page-leave event before the new episode reports
+progress does not leak the previous position into the new profile. A later
+checkpoint appears in the correct profile's Continue Watching list with its
+resume position, while another profile remains empty. API responses and media
+are mocked; this does not test remote persistence or actual playback.
+
 `test:smoke` runs only the focused add-on, catalog, profile, progress, search,
 and app-navigation tests. They cover manifest installation through a mocked
 manifest and API, empty and unavailable catalog recovery, source lookup failure
