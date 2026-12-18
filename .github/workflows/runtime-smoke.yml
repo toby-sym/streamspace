@@ -80,15 +80,24 @@ jobs:
         run: |
           set -euo pipefail
           docker compose --env-file /dev/null -f compose.yaml exec -T server node --input-type=module - <<'NODE'
-          const origin = process.env.CONDUIT_URL
+          const origin = process.env.WEB_ORIGIN
+          if (!origin || origin !== process.env.BETTER_AUTH_URL) {
+            console.error("Server public auth and web origins are not configured consistently")
+            process.exit(1)
+          }
+          const publicUrl = new URL(origin)
+          if (publicUrl.protocol !== "https:") {
+            console.error("Runtime smoke requires the configured public HTTPS origin")
+            process.exit(1)
+          }
           const trustedIngressHeaders = {
             origin,
-            host: new URL(origin).host,
-            "x-forwarded-proto": "https",
+            host: publicUrl.host,
+            "x-forwarded-proto": publicUrl.protocol.slice(0, -1),
           }
           const configResponse = await fetch("http://web:8080/v1/auth/config", { headers: trustedIngressHeaders })
           const config = await configResponse.json()
-          if (!configResponse.ok || config.needsOwner !== true || config.bootstrapMode !== "manual" || config.localRegistration !== false) {
+          if (!configResponse.ok || config.webUrl !== origin || config.needsOwner !== true || config.bootstrapMode !== "manual" || config.localRegistration !== false) {
             console.error("Ownerless setup did not report the expected manual CLI mode")
             process.exit(1)
           }
@@ -112,11 +121,20 @@ jobs:
           docker compose --env-file /dev/null -f compose.yaml exec -T -e OWNER_EMAIL -e OWNER_PASSWORD server node --input-type=module - <<'NODE'
           let stage = "email sign-in"
           try {
-            const origin = process.env.CONDUIT_URL
+            const origin = process.env.WEB_ORIGIN
+            if (!origin || origin !== process.env.BETTER_AUTH_URL) {
+              console.error("Server public auth and web origins are not configured consistently")
+              process.exit(1)
+            }
+            const publicUrl = new URL(origin)
+            if (publicUrl.protocol !== "https:") {
+              console.error("Runtime smoke requires the configured public HTTPS origin")
+              process.exit(1)
+            }
             const trustedIngressHeaders = {
               origin,
-              host: new URL(origin).host,
-              "x-forwarded-proto": "https",
+              host: publicUrl.host,
+              "x-forwarded-proto": publicUrl.protocol.slice(0, -1),
             }
             const login = await fetch("http://web:8080/api/auth/sign-in/email", {
               method: "POST",
