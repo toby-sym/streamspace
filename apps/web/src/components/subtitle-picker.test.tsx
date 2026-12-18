@@ -79,6 +79,21 @@ describe("SubtitlePicker", () => {
     expect(onSelect).toHaveBeenCalledWith("embedded")
   })
 
+  it("keeps subtitle controls keyboard-visible and gives mobile back a 32px target", () => {
+    render()
+
+    const buttons = Array.from(host.querySelectorAll<HTMLButtonElement>("button"))
+    const back = host.querySelector<HTMLButtonElement>(
+      'button[aria-label="Back to subtitle languages"]',
+    )
+
+    expect(back?.className).toContain("size-8")
+    expect(buttons.length).toBeGreaterThan(0)
+    for (const button of buttons) {
+      expect(button.className).toContain("focus-visible:ring-2")
+    }
+  })
+
   it("steps the delay once per tap and repeats while held", () => {
     vi.useFakeTimers()
     const changes: number[] = []

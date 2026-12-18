@@ -1,6 +1,22 @@
 import { useEffect, useMemo, useState } from "react"
-import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Check, EyeOff, Film, History, Info, Play, Trash2 } from "lucide-react"
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query"
+import {
+  AlertCircle,
+  Check,
+  EyeOff,
+  Film,
+  History,
+  Info,
+  LoaderCircle,
+  Play,
+  Trash2,
+} from "lucide-react"
 import { api, type InstalledAddon, type WatchProgress } from "../lib/api"
 import { addonsForResource } from "../lib/addons"
 import {
@@ -16,11 +32,14 @@ import { posterCoverClass, posterTitleSlotClass } from "../lib/poster-layout"
 import { applyProgressOperation, progressIdentity } from "../lib/progress"
 import { PaginationControls } from "./pagination-controls"
 import { PosterActionMenu, type PosterAction } from "./poster-action-menu"
+import { LibraryMutationFeedback } from "./library-mutation-feedback"
 import { queueMenuActions } from "./queue"
 import { queueItemFor } from "../lib/queue"
 import { useQueueControls } from "../lib/use-queue"
 import { PosterResumeButton } from "./poster-resume-button"
 import { VirtualPosterGrid } from "./virtual-poster-grid"
+import { Button } from "./ui/button"
+import { Card } from "./ui/card"
 import { PageHeader, pageClassName } from "./ui/page"
 import { Select } from "./ui/select"
 import { EmptyState } from "./ui/empty-state"
@@ -30,6 +49,7 @@ type Sort = "recent" | "title-asc" | "title-desc"
 const PAGE_SIZE = 48
 type ContinueWatchingOpenMode = "resume" | "details"
 type ProgressListPage = { items: WatchProgress[]; nextOffset?: number | null }
+const HISTORY_PAGE_SIZE = 50
 
 export function useProgressList(
   profileId: string,
@@ -77,12 +97,15 @@ export function ContinueWatching({
   const entries = useContinueWatchingEntries(items, addons, watchedProgress)
   if (entries.length === 0) return null
   return (
-    <section>
+    <section className="border-t-2 border-amber-400/50 pt-4">
       <div className="mb-4 flex items-center justify-between gap-4">
-        <h2 className="font-display text-xl font-semibold">Continue Watching</h2>
+        <div className="min-w-0">
+          <h2 className="font-display text-xl font-semibold">Continue Watching</h2>
+          <p className="mt-1 text-xs text-zinc-400">Pick up where you left off in this profile.</p>
+        </div>
         {entries.length > 0 && (
           <button
-            className="text-xs font-semibold text-zinc-400 transition hover:text-amber-300"
+            className="shrink-0 rounded-md px-2 py-1.5 text-xs font-semibold text-zinc-300 transition hover:text-amber-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 motion-reduce:transition-none"
             onClick={onSeeMore}
           >
             See all
@@ -189,7 +212,7 @@ function ContinueWatchingCard({
       : 0
 
   return (
-    <article className="group relative w-[300px] shrink-0 snap-start">
+    <article className="group relative w-[min(88vw,24rem)] shrink-0 snap-start sm:w-[340px] lg:w-[360px]">
       <button
         type="button"
         className="relative block aspect-video w-full overflow-hidden rounded-2xl border border-white/10 bg-zinc-900 text-left shadow-lg shadow-black/20 outline-none transition duration-200 hover:border-white/25 focus-visible:ring-2 focus-visible:ring-amber-300"
@@ -205,6 +228,17 @@ function ContinueWatchingCard({
           alt=""
         />
         <span className="absolute inset-0 bg-gradient-to-t from-black via-black/15 to-transparent" />
+        {targetVideoId && (
+          <span
+            aria-hidden="true"
+            data-resume-indicator
+            className="pointer-events-none absolute inset-0 grid place-items-center"
+          >
+            <span className="grid size-11 place-items-center rounded-full border border-white/20 bg-black/45 text-white shadow-lg backdrop-blur-sm">
+              <Play className="ml-0.5 fill-current" size={18} />
+            </span>
+          </span>
+        )}
         {badge && (
           <span
             className={`absolute right-2.5 top-2.5 rounded-md px-2.5 py-1.5 text-[11px] font-bold tracking-wide text-white shadow-lg backdrop-blur-md ${
@@ -256,11 +290,15 @@ function ContinueWatchingCard({
 
 export function ContinueWatchingView({
   profileId,
+  profileName,
   addons,
+  onBrowse,
   onSelect,
 }: {
   profileId: string
+  profileName?: string
   addons: InstalledAddon[]
+  onBrowse?: () => void
   onSelect: (
     item: CatalogItem,
     videoId?: string,
@@ -291,10 +329,23 @@ export function ContinueWatchingView({
   const visiblePage = Math.min(page, Math.max(0, Math.ceil(grouped.length / PAGE_SIZE) - 1))
   const pageItems = grouped.slice(visiblePage * PAGE_SIZE, (visiblePage + 1) * PAGE_SIZE)
   useEffect(() => setPage(0), [filter, sort])
+  const loading = progress.isLoading || watchedProgress.isLoading
+  const failed = progress.isError || watchedProgress.isError
+  const retry = () => {
+    if (progress.isError) void progress.refetch()
+    if (watchedProgress.isError) void watchedProgress.refetch()
+  }
 
   return (
     <main className={pageClassName}>
-      <PageHeader title="Continue Watching" description="Movies and series currently in progress." />
+      <PageHeader
+        title="Continue Watching"
+        description={
+          profileName
+            ? `Movies and series currently in progress for ${profileName}.`
+            : "Movies and series currently in progress in this profile."
+        }
+      />
       <div className="flex flex-wrap gap-3">
         <Select
           label="Media type"
@@ -317,7 +368,43 @@ export function ContinueWatchingView({
           onChange={(value) => setSort(value as Sort)}
         />
       </div>
-      {pageItems.length > 0 ? (
+      {loading && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex items-center justify-center gap-3 py-24 text-zinc-400"
+        >
+          <LoaderCircle className="animate-spin text-amber-400" /> Loading Continue Watching…
+        </div>
+      )}
+      {failed && (
+        <Card
+          role="alert"
+          className="mt-8 flex flex-wrap items-center justify-between gap-4 border-red-900/70 bg-red-950/30 p-5 text-red-200"
+        >
+          <span className="flex min-w-0 items-center gap-2">
+            <AlertCircle className="shrink-0" size={18} />
+            Couldn&apos;t load this profile&apos;s Continue Watching list.
+          </span>
+          <Button
+            variant="secondary"
+            onClick={retry}
+            disabled={progress.isFetching || watchedProgress.isFetching}
+          >
+            {progress.isFetching || watchedProgress.isFetching ? "Trying again…" : "Try again"}
+          </Button>
+        </Card>
+      )}
+      {!loading && !failed && pageItems.length === 0 && (
+        <EmptyState
+          className="mt-6"
+          icon={History}
+          title="Nothing to continue watching yet"
+          description="Titles you start watching in this profile show up here."
+          actions={onBrowse && <Button onClick={onBrowse}>Browse titles</Button>}
+        />
+      )}
+      {!failed && pageItems.length > 0 && (
         <div className="mt-9">
           <VirtualPosterGrid
             items={pageItems}
@@ -347,13 +434,6 @@ export function ContinueWatchingView({
             )}
           />
         </div>
-      ) : (
-        <EmptyState
-          className="mt-6"
-          icon={History}
-          title={progress.isLoading ? "Loading Continue Watching…" : "Nothing to continue watching yet"}
-          description={progress.isLoading ? undefined : "Titles you start watching show up here."}
-        />
       )}
       <PaginationControls
         page={visiblePage}
@@ -361,6 +441,151 @@ export function ContinueWatchingView({
         total={grouped.length}
         onChange={setPage}
       />
+    </main>
+  )
+}
+
+export function ViewingHistoryView({
+  profileId,
+  profileName,
+  onSelect,
+  onBrowse,
+}: {
+  profileId: string
+  profileName?: string
+  onSelect: (
+    item: CatalogItem,
+    videoId?: string,
+    progress?: WatchProgress,
+    mode?: ContinueWatchingOpenMode,
+  ) => void
+  onBrowse?: () => void
+}) {
+  const [filter, setFilter] = useState<Filter>("all")
+  const history = useInfiniteQuery({
+    queryKey: ["progress", profileId, "history"],
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) =>
+      api<ProgressListPage>(
+        `/v1/profiles/${profileId}/progress?view=history&limit=${HISTORY_PAGE_SIZE}&offset=${pageParam}`,
+      ),
+    getNextPageParam: (lastPage, pages) =>
+      lastPage.items.length === HISTORY_PAGE_SIZE ? pages.length * HISTORY_PAGE_SIZE : undefined,
+  })
+  const items = history.data?.pages.flatMap((page) => page.items) ?? []
+  const filteredItems = items.filter((item) => filter === "all" || item.mediaType === filter)
+  const olderMatchesMayExist = filteredItems.length === 0 && history.hasNextPage
+
+  return (
+    <main className={pageClassName}>
+      <PageHeader
+        title="Viewing history"
+        description={
+          profileName
+            ? `Recent movies and episodes watched in ${profileName}'s profile.`
+            : "Recent movies and episodes watched in this profile."
+        }
+      />
+      <div className="flex flex-wrap gap-3">
+        <Select
+          label="Media type"
+          value={filter}
+          options={[
+            ["all", "All types"],
+            ["movie", "Movies"],
+            ["series", "Series"],
+          ]}
+          onChange={(value) => setFilter(value as Filter)}
+        />
+      </div>
+      {history.isLoading && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex items-center justify-center gap-3 py-24 text-zinc-400"
+        >
+          <LoaderCircle className="animate-spin text-amber-400" /> Loading viewing history…
+        </div>
+      )}
+      {history.isError && (
+        <Card
+          role="alert"
+          className="mt-8 flex flex-wrap items-center justify-between gap-4 border-red-900/70 bg-red-950/30 p-5 text-red-200"
+        >
+          <span className="flex min-w-0 items-center gap-2">
+            <AlertCircle className="shrink-0" size={18} />
+            Couldn&apos;t load viewing history for this profile.
+          </span>
+          <Button
+            variant="secondary"
+            onClick={() => void history.refetch()}
+            disabled={history.isFetching}
+          >
+            {history.isFetching ? "Trying again…" : "Try again"}
+          </Button>
+        </Card>
+      )}
+      {history.isSuccess && filteredItems.length === 0 && (
+        <EmptyState
+          className="mt-6"
+          icon={History}
+          title={
+            items.length
+              ? olderMatchesMayExist
+                ? "No matches in recent history"
+                : "No history matches this filter"
+              : "No viewing history yet"
+          }
+          description={
+            olderMatchesMayExist
+              ? `Load older history to check for ${filter === "movie" ? "movies" : "series"}.`
+              : items.length
+                ? undefined
+                : "Movies and episodes watched in this profile will appear here."
+          }
+          actions={
+            items.length ? (
+              olderMatchesMayExist ? (
+                <Button
+                  variant="secondary"
+                  onClick={() => void history.fetchNextPage()}
+                  disabled={history.isFetchingNextPage}
+                >
+                  {history.isFetchingNextPage ? "Searching older history…" : "Search older history"}
+                </Button>
+              ) : (
+                <Button variant="secondary" onClick={() => setFilter("all")}>
+                  Show all types
+                </Button>
+              )
+            ) : (
+              onBrowse && <Button onClick={onBrowse}>Browse titles</Button>
+            )
+          }
+        />
+      )}
+      {filteredItems.length > 0 && (
+        <div className="mt-9">
+          <VirtualPosterGrid
+            items={filteredItems}
+            itemKey={(item) => `${item.mediaType}:${item.mediaId}:${item.videoId}`}
+            renderItem={(item) => (
+              <ProgressCard item={item} profileId={profileId} history onSelect={onSelect} />
+            )}
+          />
+        </div>
+      )}
+      {history.hasNextPage && filteredItems.length > 0 && (
+        <div className="mt-8 flex justify-center">
+          <Button
+            variant="secondary"
+            onClick={() => void history.fetchNextPage()}
+            disabled={history.isFetchingNextPage}
+          >
+            {history.isFetchingNextPage ? "Loading older history…" : "Load older history"}
+          </Button>
+        </div>
+      )}
     </main>
   )
 }
@@ -557,9 +782,19 @@ function ProgressMenu({
       disabled: dismiss.isPending,
     })
   }
-  return <PosterActionMenu title={item.name} actions={actions} />
+  return (
+    <div className="relative inline-flex">
+      <PosterActionMenu title={item.name} actions={actions} />
+      <LibraryMutationFeedback
+        pending={libraryToggle.pending}
+        succeeded={libraryToggle.succeeded}
+        action={libraryToggle.action}
+        error={libraryToggle.error}
+        onRetry={libraryToggle.toggle}
+      />
+    </div>
+  )
 }
-
 
 function toCatalogItem(item: WatchProgress): CatalogItem {
   return { id: item.mediaId, type: item.mediaType, name: item.name, poster: item.poster }

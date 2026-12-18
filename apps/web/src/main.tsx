@@ -67,7 +67,7 @@ const overlayMedia: PlayerOverlayMedia | undefined = overlayParams.get("electron
 function DesktopTitleBar() {
   return (
     <div className="macos-titlebar">
-      <span>conduit</span>
+      <span>Streamspace</span>
       <div className="windows-titlebar-controls">
         <button
           type="button"

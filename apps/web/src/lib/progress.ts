@@ -71,6 +71,7 @@ export function usePlaybackProgress(
 ) {
   const queryClient = useQueryClient()
   const progressKey = ["progress", profileId, videoId, accountId] as const
+  const progressIdentityKey = JSON.stringify([accountId, profileId, videoId])
   const progress = useQuery({
     queryKey: progressKey,
     queryFn: () =>
@@ -78,31 +79,36 @@ export function usePlaybackProgress(
         withPendingProgress(result.item, readPendingCheckpoint(accountId, profileId, videoId)),
       ),
   })
-  const latest = useRef({ position: 0, duration: 0 })
-  const metadataRef = useRef(metadata)
-  metadataRef.current = metadata
-  const sourceRef = useRef(playbackSource)
-  sourceRef.current = playbackSource
+  const latest = useRef({ identity: progressIdentityKey, position: 0, duration: 0 })
+  const activeIdentity = useRef(progressIdentityKey)
+  activeIdentity.current = progressIdentityKey
+  const contextsByIdentity = useRef(
+    new Map<string, { metadata: ProgressMetadata; playbackSource?: PlaybackSource }>(),
+  )
+  contextsByIdentity.current.set(progressIdentityKey, { metadata, playbackSource })
   const sessionId = useRef(createSessionId())
   const sequence = useRef(0)
   const lastSavedAt = useRef(0)
 
   const save = useCallback(
     async (position: number, duration: number, force = false) => {
-      latest.current = { position, duration }
+      latest.current = { identity: progressIdentityKey, position, duration }
       const now = Date.now()
       if (!force && now - lastSavedAt.current < SAVE_INTERVAL_MS) return
       if (!Number.isFinite(position) || !Number.isFinite(duration) || duration <= 0) return
       lastSavedAt.current = now
 
+      const context = contextsByIdentity.current.get(progressIdentityKey)
+      if (!context) return
+
       const checkpoint: PendingProgressCheckpoint = {
-        ...metadataRef.current,
+        ...context.metadata,
         operationId: createOperationId(),
         profileId,
         videoId,
         positionMs: Math.max(0, Math.round(position * 1000)),
         durationMs: Math.max(0, Math.round(duration * 1000)),
-        ...(sourceRef.current ? { playbackSource: sourceRef.current } : {}),
+        ...(context.playbackSource ? { playbackSource: context.playbackSource } : {}),
         checkpointSessionId: sessionId.current,
         checkpointSequence: ++sequence.current,
         checkpointUpdatedAt: new Date().toISOString(),
@@ -115,7 +121,7 @@ export function usePlaybackProgress(
       await flushProgressOutbox(accountId)
       await queryClient.invalidateQueries({ queryKey: ["progress", profileId] })
     },
-    [accountId, profileId, queryClient, videoId],
+    [accountId, profileId, progressIdentityKey, queryClient, videoId],
   )
 
   useEffect(() => {
@@ -126,6 +132,7 @@ export function usePlaybackProgress(
     }
     const saveBeforeLeaving = () => {
       const current = latest.current
+      if (current.identity !== progressIdentityKey) return
       void save(current.position, current.duration, true)
     }
     const onVisibilityChange = () => {
@@ -143,9 +150,14 @@ export function usePlaybackProgress(
       window.removeEventListener("pagehide", saveBeforeLeaving)
       document.removeEventListener("visibilitychange", onVisibilityChange)
       const current = latest.current
-      void save(current.position, current.duration, true)
+      if (current.identity === progressIdentityKey) {
+        void save(current.position, current.duration, true)
+      }
+      if (activeIdentity.current !== progressIdentityKey) {
+        contextsByIdentity.current.delete(progressIdentityKey)
+      }
     }
-  }, [accountId, profileId, queryClient, save])
+  }, [accountId, profileId, progressIdentityKey, queryClient, save])
 
   return { progress, save }
 }

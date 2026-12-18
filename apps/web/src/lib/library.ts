@@ -21,11 +21,16 @@ export function useLibraryToggle(profileId: string, item: CatalogItem | MetaItem
   const existing = library.data?.items.find(
     (saved) => saved.type === item.type && saved.id === item.id,
   )
-  const mutation = useMutation({
-    mutationFn: async () => {
-      if (existing) {
+  const mutation = useMutation<
+    void,
+    Error,
+    "add" | "remove",
+    { previous?: { items: LibraryItem[] } }
+  >({
+    mutationFn: async (action) => {
+      if (action === "remove") {
         await api<void>(
-          `/v1/profiles/${profileId}/library/${encodeURIComponent(existing.type)}/${encodeURIComponent(existing.id)}`,
+          `/v1/profiles/${profileId}/library/${encodeURIComponent(item.type)}/${encodeURIComponent(item.id)}`,
           { method: "DELETE" },
         )
       } else {
@@ -45,27 +50,25 @@ export function useLibraryToggle(profileId: string, item: CatalogItem | MetaItem
         )
       }
     },
-    onMutate: async () => {
+    onMutate: async (action) => {
       await queryClient.cancelQueries({ queryKey })
       const previous = queryClient.getQueryData<{ items: LibraryItem[] }>(queryKey)
-      if (previous) {
-        const nextItems = existing
-          ? previous.items.filter((saved) => saved.id !== existing.id || saved.type !== existing.type)
-          : [
-              {
-                id: item.id,
-                type: item.type as LibraryItem["type"],
-                name: item.name,
-                poster: item.poster,
-                background: item.background,
-                description: item.description,
-                releaseInfo: "releaseInfo" in item ? item.releaseInfo : undefined,
-                runtime: "runtime" in item ? item.runtime : undefined,
-                createdAt: new Date().toISOString(),
-                updatedAt: new Date().toISOString(),
-              },
-              ...previous.items,
-            ]
+      if (previous && action === "add") {
+        const nextItems = [
+          {
+            id: item.id,
+            type: item.type as LibraryItem["type"],
+            name: item.name,
+            poster: item.poster,
+            background: item.background,
+            description: item.description,
+            releaseInfo: "releaseInfo" in item ? item.releaseInfo : undefined,
+            runtime: "runtime" in item ? item.runtime : undefined,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          },
+          ...previous.items,
+        ]
         queryClient.setQueryData(queryKey, { ...previous, items: nextItems })
       }
       return { previous }
@@ -73,15 +76,20 @@ export function useLibraryToggle(profileId: string, item: CatalogItem | MetaItem
     onError: (_error, _variables, context) => {
       if (context?.previous) queryClient.setQueryData(queryKey, context.previous)
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey }),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey })
+    },
   })
 
   return {
     supported,
     saved: Boolean(existing),
     loading: library.isLoading || mutation.isPending,
+    pending: mutation.isPending,
+    succeeded: mutation.isSuccess,
+    action: mutation.variables ?? (existing ? "remove" : "add"),
     error: mutation.error,
-    toggle: mutation.mutate,
-    toggleAsync: mutation.mutateAsync,
+    toggle: () => mutation.mutate(existing ? "remove" : "add"),
+    toggleAsync: () => mutation.mutateAsync(existing ? "remove" : "add"),
   }
 }

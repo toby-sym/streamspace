@@ -6,7 +6,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { InstalledAddon, WatchProgress } from "../lib/api"
 import type { MetaItem } from "../lib/core"
-import { ContinueWatching, ContinueWatchingView } from "./progress-view"
+import { ContinueWatching, ContinueWatchingView, ViewingHistoryView } from "./progress-view"
+
+;(
+  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true
 
 const mocks = vi.hoisted(() => ({
   api: vi.fn<(path: string) => Promise<{ items: WatchProgress[]; nextOffset?: number | null }>>(),
@@ -136,6 +140,40 @@ describe("Continue Watching lists", () => {
     expect(element.querySelector('[aria-label="Play the next episode of finished"]')).not.toBeNull()
   })
 
+  it("keeps the resume action obvious and uses the existing progress selection", async () => {
+    const item = { ...progress("orbit", false), positionMs: 30_000, durationMs: 120_000 }
+    mocks.loadMeta.mockResolvedValue({
+      id: "orbit",
+      type: "series",
+      name: "orbit",
+      videos: [finale],
+    })
+    const onSelect = vi.fn()
+
+    await render(
+      <ContinueWatching
+        items={[item]}
+        addons={addons}
+        profileId="profile"
+        onSelect={onSelect}
+        onSeeMore={() => {}}
+      />,
+    )
+
+    const resume = element.querySelector<HTMLButtonElement>('[aria-label="Resume orbit"]')
+    expect(resume).not.toBeNull()
+    expect(resume?.querySelector("[data-resume-indicator]")).not.toBeNull()
+    expect(resume?.closest("article")?.className).toContain("w-[min(88vw,24rem)]")
+
+    await act(async () => resume?.click())
+    expect(onSelect).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "orbit", type: "series" }),
+      "finale",
+      item,
+      "resume",
+    )
+  })
+
   it("fills the full page from later candidates and opens the next episode", async () => {
     const movies = Array.from({ length: 50 }, (_, index) => ({
       ...progress(`movie-${index}`),
@@ -169,5 +207,144 @@ describe("Continue Watching lists", () => {
       series,
       "resume",
     )
+  })
+
+  it("shows a profile-scoped history empty state with a browse action", async () => {
+    const onBrowse = vi.fn()
+    await render(
+      <ViewingHistoryView
+        profileId="profile-two"
+        profileName="Movie Night"
+        onBrowse={onBrowse}
+        onSelect={() => undefined}
+      />,
+    )
+
+    expect(mocks.api).toHaveBeenCalledWith(
+      "/v1/profiles/profile-two/progress?view=history&limit=50&offset=0",
+    )
+    expect(element.textContent).toContain("in Movie Night's profile")
+    expect(element.textContent).toContain("No viewing history yet")
+    await act(async () => element.querySelector<HTMLButtonElement>("button")?.click())
+    expect(onBrowse).toHaveBeenCalledOnce()
+  })
+
+  it("recovers from a history load failure without exposing the server error", async () => {
+    let attempts = 0
+    mocks.api.mockImplementation(async (path) => {
+      if (path.includes("view=history") && attempts++ === 0) throw new Error("private route detail")
+      return { items: [] }
+    })
+    await render(<ViewingHistoryView profileId="profile" onSelect={() => undefined} />)
+
+    expect(element.querySelector('[role="alert"]')?.textContent).toContain(
+      "Couldn't load viewing history for this profile.",
+    )
+    expect(element.textContent).not.toContain("private route detail")
+    const retry = [...element.querySelectorAll("button")].find(
+      (button) => button.textContent === "Try again",
+    )
+    await act(async () => {
+      retry?.click()
+      await new Promise((resolve) => setTimeout(resolve, 40))
+    })
+    expect(element.querySelector('[role="alert"]')).toBeNull()
+    expect(element.textContent).toContain("No viewing history yet")
+  })
+
+  it("searches older history when a media filter has no recent matches", async () => {
+    let resolveRecentPage: (page: { items: WatchProgress[] }) => void = () => undefined
+    const olderMovie: WatchProgress = {
+      ...progress("older-film", false),
+      mediaType: "movie",
+      videoId: "older-film",
+    }
+    mocks.api.mockImplementation(async (path) => {
+      if (path.includes("offset=0")) {
+        return new Promise((resolve) => {
+          resolveRecentPage = resolve
+        })
+      }
+      return { items: [olderMovie] }
+    })
+    await render(<ViewingHistoryView profileId="profile" onSelect={() => undefined} />)
+
+    const filter = element.querySelector<HTMLSelectElement>('select[aria-label="Media type"]')!
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set?.call(filter, "movie")
+      filter.dispatchEvent(new Event("change", { bubbles: true }))
+    })
+    await act(async () => {
+      resolveRecentPage({
+        items: Array.from({ length: 50 }, (_, index) => ({
+          ...progress(`recent-series-${index}`),
+          mediaType: "series" as const,
+          videoId: `episode-${index}`,
+        })),
+      })
+      await new Promise((resolve) => setTimeout(resolve, 30))
+    })
+
+    expect(element.textContent).toContain("No matches in recent history")
+    expect(element.textContent).toContain("Load older history to check for movies.")
+    const searchOlder = [...element.querySelectorAll("button")].find(
+      (button) => button.textContent === "Search older history",
+    )
+    expect(searchOlder).toBeTruthy()
+    await act(async () => {
+      searchOlder?.click()
+      await new Promise((resolve) => setTimeout(resolve, 40))
+    })
+
+    expect(element.textContent).toContain("older-film")
+    expect(element.textContent).not.toContain("No matches in recent history")
+    expect(mocks.api).toHaveBeenCalledWith(expect.stringContaining("offset=50"))
+  })
+
+  it("opens a history entry with its saved profile progress", async () => {
+    const entry = { ...progress("history-show", false), positionMs: 24_000 }
+    mocks.api.mockImplementation(async (path) =>
+      path.includes("view=history") ? { items: [entry] } : { items: [] },
+    )
+    const onSelect = vi.fn()
+    await render(<ViewingHistoryView profileId="profile-two" onSelect={onSelect} />)
+
+    await act(async () =>
+      element.querySelector<HTMLButtonElement>('[aria-label="View history-show"]')?.click(),
+    )
+    expect(onSelect).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "history-show", type: "series" }),
+      "finale",
+      entry,
+      "resume",
+    )
+    expect(mocks.api).toHaveBeenCalledWith(
+      "/v1/profiles/profile-two/progress?view=history&limit=50&offset=0",
+    )
+  })
+
+  it("distinguishes a Continue Watching error from an empty profile and retries", async () => {
+    let attempts = 0
+    mocks.api.mockImplementation(async (path) => {
+      if (path.includes("view=continue") && attempts++ === 0) throw new Error("offline")
+      return { items: [] }
+    })
+    await render(
+      <ContinueWatchingView profileId="profile" addons={addons} onSelect={() => undefined} />,
+    )
+
+    expect(element.querySelector('[role="alert"]')?.textContent).toContain(
+      "Couldn't load this profile's Continue Watching list.",
+    )
+    expect(element.textContent).not.toContain("Nothing to continue watching yet")
+    const retry = [...element.querySelectorAll("button")].find(
+      (button) => button.textContent === "Try again",
+    )
+    await act(async () => {
+      retry?.click()
+      await new Promise((resolve) => setTimeout(resolve, 40))
+    })
+    expect(element.querySelector('[role="alert"]')).toBeNull()
+    expect(element.textContent).toContain("Nothing to continue watching yet")
   })
 })

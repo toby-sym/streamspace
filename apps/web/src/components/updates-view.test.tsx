@@ -11,7 +11,16 @@ const state = vi.hoisted(() => ({
     platform: "win32",
     installation: "native",
     phase: "idle",
-  },
+  } as
+    | {
+        version: string
+        track: string
+        enabled: boolean
+        platform: string
+        installation: string
+        phase: string
+      }
+    | undefined,
   owner: false,
 }))
 vi.mock("../lib/updates", () => ({
@@ -25,7 +34,7 @@ vi.mock("../lib/updates", () => ({
         enabled: true,
         release: {
           version: "1.1.0",
-          notesUrl: "https://github.com/davidvanderklay/conduit/releases/tag/server%2Fv1.1.0",
+          notesUrl: "https://github.com/toby-sym/streamspace/releases/tag/server%2Fv1.1.0",
         },
       },
     },
@@ -87,4 +96,12 @@ it("shows deployment instructions only to the owner and uses the independent ser
   expect(owner.textContent).toContain("CONDUIT_SERVER_VERSION=1.1.0")
   expect(owner.textContent).toContain("docker compose up -d server")
   expect(owner.textContent).not.toContain("up -d server web")
+})
+
+it("uses the build metadata fallback in the browser update panel", async () => {
+  const original = state.status
+  state.status = undefined
+  const container = await render()
+  expect(container.textContent).toContain("VersionDevelopment build")
+  state.status = original
 })

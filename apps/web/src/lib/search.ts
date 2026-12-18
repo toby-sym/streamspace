@@ -1,5 +1,6 @@
-import type { InstalledAddon } from "./api"
+import type { AddonManifest, InstalledAddon } from "./api"
 import { loadCatalog, type CatalogItem } from "./core"
+import { ADDON_REQUEST_TIMEOUT_MS, withTimeout } from "./async-timeout"
 
 export interface SearchSource {
   addonId: string
@@ -25,16 +26,20 @@ export interface SearchCatalog {
   type: string
 }
 
+/** True when a catalog can be queried using only the search field Streamspace supplies. */
+export function catalogSupportsSearch(catalog: AddonManifest["catalogs"][number]): boolean {
+  return Boolean(
+    catalog.extra?.some((extra) => extra.name === "search") &&
+      catalog.extra.every((extra) => !extra.isRequired || extra.name === "search"),
+  )
+}
+
 export function searchableCatalogs(addons: InstalledAddon[]): SearchCatalog[] {
   return addons
     .filter((addon) => addon.enabled)
     .flatMap((addon) =>
       addon.manifest.catalogs
-        .filter(
-          (catalog) =>
-            catalog.extra?.some((extra) => extra.name === "search") &&
-            catalog.extra.every((extra) => !extra.isRequired || extra.name === "search"),
-        )
+        .filter(catalogSupportsSearch)
         .map((catalog) => ({ addon, id: catalog.id, type: catalog.type })),
     )
 }
@@ -48,7 +53,7 @@ export async function searchAddons(
   } = {},
 ): Promise<SearchResponse> {
   const catalogs = searchableCatalogs(addons)
-  const timeoutMs = options.timeoutMs ?? 8_000
+  const timeoutMs = options.timeoutMs ?? ADDON_REQUEST_TIMEOUT_MS
   const load = options.load ?? loadCatalog
   const settled = await Promise.allSettled(
     catalogs.map(async (catalog) => {
@@ -57,6 +62,7 @@ export async function searchAddons(
           { name: "search", value: query },
         ]),
         timeoutMs,
+        "add-on search timed out",
       )
       return { catalog, items }
     }),
@@ -96,23 +102,4 @@ export async function searchAddons(
     failedSources,
     totalSources: catalogs.length,
   }
-}
-
-function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const timeout = globalThis.setTimeout(
-      () => reject(new Error("add-on search timed out")),
-      timeoutMs,
-    )
-    promise.then(
-      (value) => {
-        globalThis.clearTimeout(timeout)
-        resolve(value)
-      },
-      (error) => {
-        globalThis.clearTimeout(timeout)
-        reject(error)
-      },
-    )
-  })
 }

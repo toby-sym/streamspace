@@ -7,7 +7,7 @@ import {
   type ReleaseStatus,
 } from "@conduit/updates"
 
-/** One cached upstream check per server, shared by every connected client. */
+/** One cached Streamspace release-feed check per server, shared by every connected client. */
 export class ServerUpdates {
   private status: ReleaseStatus
   private pending?: Promise<void>

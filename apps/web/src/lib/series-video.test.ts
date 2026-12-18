@@ -6,6 +6,7 @@ import {
   eligibleSeriesVideos,
   nextSeriesVideo,
   selectSeriesVideo,
+  seriesEpisodeRecommendationLabel,
 } from "./metadata"
 
 const NOW = new Date("2026-07-30T12:00:00Z")
@@ -148,5 +149,62 @@ describe("series resume selection", () => {
     expect(selectSeriesVideo(episodes, [
       row("missing", false, "2026-07-02T00:00:00Z", 9, 1),
     ], undefined, NOW)?.id).toBe("s1e1")
+  })
+})
+
+describe("series episode recommendation labels", () => {
+  const longShow: Video[] = [
+    { id: "s1e1", season: 1, episode: 1, title: "The Beginning" },
+    { id: "s1e2", season: 1, episode: 2, title: "First Turn" },
+    { id: "s2e1", season: 2, episode: 1, title: "A New Season" },
+    { id: "s2e2", season: 2, episode: 2, title: "The Next Clue" },
+  ]
+
+  it("labels the unfinished episode as Resume", () => {
+    const progress: WatchProgress[] = [
+      row("s1e1", true, "2026-07-01T00:00:00Z", 1, 1),
+      row("s1e2", true, "2026-07-02T00:00:00Z", 1, 2),
+      {
+        ...row("s2e1", false, "2026-07-03T00:00:00Z", 2, 1),
+        positionMs: 12 * 60_000,
+        durationMs: 48 * 60_000,
+      },
+    ]
+    const target = selectSeriesVideo(longShow, progress, undefined, NOW)!
+
+    expect(target.id).toBe("s2e1")
+    expect(seriesEpisodeRecommendationLabel(progress, target, "show", true)).toBe("Resume")
+  })
+
+  it("marks the first unwatched episode after several seasons as Next up", () => {
+    const progress = longShow.slice(0, 3).map((video) =>
+      row(video.id, true, "2026-07-03T00:00:00Z", video.season, video.episode),
+    )
+    const target = selectSeriesVideo(longShow, progress, undefined, NOW)!
+
+    expect(target.id).toBe("s2e2")
+    expect(seriesEpisodeRecommendationLabel(progress, target, "show", true)).toBe("Next up")
+  })
+
+  it("labels the first episode only when a successful history load shows no progress", () => {
+    const target = selectSeriesVideo(longShow, [], undefined, NOW)!
+
+    expect(seriesEpisodeRecommendationLabel([], target, "show", true)).toBe("Start here")
+    expect(seriesEpisodeRecommendationLabel([], target, "show", false)).toBeUndefined()
+  })
+
+  it("does not infer this title's history from another show or mark a caught-up title as next", () => {
+    const otherShow = [
+      { ...row("other-s1e1", true, "2026-07-03T00:00:00Z", 1, 1), mediaId: "other-show" },
+    ]
+    const target = selectSeriesVideo(longShow, [], undefined, NOW)!
+
+    expect(seriesEpisodeRecommendationLabel(otherShow, target, "show", true)).toBe("Start here")
+
+    const watched = longShow.map((video) =>
+      row(video.id, true, "2026-07-03T00:00:00Z", video.season, video.episode),
+    )
+    const caughtUpTarget = selectSeriesVideo(longShow, watched, undefined, NOW)!
+    expect(seriesEpisodeRecommendationLabel(watched, caughtUpTarget, "show", true)).toBeUndefined()
   })
 })

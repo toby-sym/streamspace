@@ -2,7 +2,8 @@ import { gt, valid } from "semver"
 
 export type UpdateTrack = "stable" | "nightly"
 export type ReleaseComponent = "desktop" | "server" | "web" | "android" | "ios"
-export const FEED_ROOT = "https://raw.githubusercontent.com/davidvanderklay/conduit/update-feeds"
+export const FEED_ROOT = "https://raw.githubusercontent.com/toby-sym/streamspace/update-feeds"
+export const RELEASES_ROOT = "https://github.com/toby-sym/streamspace/releases/tag"
 export const API_LEVEL = 1
 
 export interface ReleaseInfo {
@@ -68,9 +69,7 @@ export function parseReleaseInfo(
     typeof info.publishedAt !== "string" ||
     !Number.isFinite(Date.parse(info.publishedAt)) ||
     typeof info.notesUrl !== "string" ||
-    !info.notesUrl.startsWith(
-      `https://github.com/davidvanderklay/conduit/releases/tag/${component}%2Fv`,
-    ) ||
+    !info.notesUrl.startsWith(`${RELEASES_ROOT}/${component}%2Fv`) ||
     typeof info.minimumApiLevel !== "number" ||
     !Number.isSafeInteger(info.minimumApiLevel) ||
     info.minimumApiLevel < 1 ||

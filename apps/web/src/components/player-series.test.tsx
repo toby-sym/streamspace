@@ -3,12 +3,14 @@
 import { StrictMode, act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { WatchProgress } from "../lib/api"
 import type { Video } from "../lib/core"
 import { episodeUpNext } from "../lib/queue"
 import {
   NEXT_EPISODE_COUNTDOWN,
   NextEpisodePrompt,
   PlayerEpisodeDrawer,
+  nextControlLabel,
   shouldShowNextEpisodePrompt,
 } from "./player-series"
 
@@ -46,6 +48,91 @@ describe("next episode prompt", () => {
     expect(shouldShowNextEpisodePrompt(55, 100, true)).toBe(true)
     expect(shouldShowNextEpisodePrompt(99, 100, false)).toBe(false)
     expect(shouldShowNextEpisodePrompt(100, 100, true)).toBe(false)
+  })
+
+  it("names the upcoming episode in the player skip control", () => {
+    expect(nextControlLabel(episodeUpNext("Example", episode))).toBe(
+      "Next episode: A new beginning (S3 E1)",
+    )
+    expect(nextControlLabel()).toBe("Next episode")
+  })
+
+  it("does not render a next episode prompt when the current episode is final", () => {
+    act(() => {
+      root.render(
+        <NextEpisodePrompt
+          position={99}
+          duration={100}
+          paused={false}
+          autoplay
+          onDismiss={vi.fn()}
+          onWatchNow={vi.fn()}
+        />,
+      )
+    })
+
+    expect(host.querySelector("[aria-label^='Next on']")).toBeNull()
+    expect(host.querySelector("button")).toBeNull()
+  })
+
+  it("cancels the countdown with a touch-sized dismiss control", () => {
+    const dismiss = vi.fn()
+    const watchNow = vi.fn()
+    act(() => {
+      root.render(
+        <NextEpisodePrompt
+          upNext={episodeUpNext("Example", episode)}
+          position={80}
+          duration={100}
+          paused={false}
+          autoplay
+          onDismiss={dismiss}
+          onWatchNow={watchNow}
+        />,
+      )
+    })
+
+    const dismissButton = host.querySelector<HTMLButtonElement>(
+      'button[aria-label="Dismiss next episode"]',
+    )!
+    expect(dismissButton.className).toContain("size-10")
+    expect(dismissButton.className).toContain("focus-visible:ring-2")
+    const dismissTextButton = [...host.querySelectorAll<HTMLButtonElement>("button")].find(
+      (button) => button.textContent === "Dismiss",
+    )!
+    expect(dismissTextButton.className).toContain("min-h-10")
+    act(() => dismissButton.click())
+    act(() => vi.advanceTimersByTime(NEXT_EPISODE_COUNTDOWN * 1000))
+
+    expect(dismiss).toHaveBeenCalledOnce()
+    expect(watchNow).not.toHaveBeenCalled()
+    expect(host.textContent).toBe("")
+  })
+
+  it("allows a manual next-episode action exactly once", () => {
+    const watchNow = vi.fn()
+    act(() => {
+      root.render(
+        <NextEpisodePrompt
+          upNext={episodeUpNext("Example", episode)}
+          position={80}
+          duration={100}
+          paused={false}
+          autoplay={false}
+          onDismiss={vi.fn()}
+          onWatchNow={watchNow}
+        />,
+      )
+    })
+
+    const watchButton = [...host.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
+      button.textContent?.includes("Watch now"),
+    )!
+    expect(watchButton.className).toContain("h-10")
+    act(() => watchButton.click())
+    act(() => watchButton.click())
+
+    expect(watchNow).toHaveBeenCalledOnce()
   })
 
   it("counts down once and transitions when autoplay is enabled", () => {
@@ -211,6 +298,44 @@ describe("next episode prompt", () => {
     act(() => currentEpisode?.click())
     expect(openChange).toHaveBeenCalledWith(false)
     expect(select).toHaveBeenCalledWith(episode)
+  })
+
+  it("makes episode progress clear in the row label and visible meter", () => {
+    const partial: WatchProgress = {
+      videoId: episode.id,
+      mediaType: "series",
+      mediaId: "show",
+      name: "Example",
+      season: episode.season,
+      episode: episode.episode,
+      positionMs: 45_000,
+      durationMs: 100_000,
+      watched: false,
+      updatedAt: "2026-12-17T00:00:00Z",
+    }
+    act(() => {
+      root.render(
+        <PlayerEpisodeDrawer
+          open
+          context={{
+            name: "Example",
+            media: { id: "show", type: "series", name: "Example" },
+            videos: [episode],
+            progress: [partial],
+            currentVideoId: episode.id,
+          }}
+          onOpenChange={vi.fn()}
+          onSelect={vi.fn()}
+        />,
+      )
+    })
+
+    const row = host.querySelector<HTMLButtonElement>(`[data-video-id="${episode.id}"]`)
+    expect(row?.textContent).toContain("45% watched")
+    expect(row?.getAttribute("aria-label")).toContain("45% watched")
+    const meter = row?.querySelector<HTMLElement>("[data-episode-progress]")
+    expect(meter?.classList.contains("h-1")).toBe(true)
+    expect(meter?.firstElementChild?.getAttribute("style")).toContain("width: 45%")
   })
 
   it("opens the in-page season menu and changes the episode list", () => {

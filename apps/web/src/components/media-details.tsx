@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react"
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   ArrowLeft,
@@ -28,6 +36,7 @@ import {
   type WatchProgress,
 } from "../lib/api"
 import { addonsForResource } from "../lib/addons"
+import { sourceEmptyState, sourceProviderFailureMessage } from "../lib/addon-diagnostics"
 import {
   loadMeta,
   loadStreams,
@@ -44,6 +53,7 @@ import {
   playbackSourceForMediaVideo,
   progressForMediaVideo,
   safeExternalUrl,
+  seriesEpisodeRecommendationLabel,
   selectSeriesVideo,
   sortSeasons,
   trailerUrl,
@@ -102,6 +112,18 @@ interface ResolvedStream extends Stream {
   addonName: string
 }
 
+type SourceCompatibility = {
+  kind: "direct-http" | "torrent-app" | "torrent-unavailable" | "external-link" | "app" | "unsupported"
+  label: string
+  help: string
+}
+
+interface SourceLookupSummary {
+  key: string
+  failed: number
+  attempted: number
+}
+
 type AutoResumeStage = "inactive" | "resolving" | "starting" | "picker"
 
 export type MetadataBrowseTarget =
@@ -158,6 +180,8 @@ export function MediaDetails({
   const [selectedSeason, setSelectedSeason] = useState<number>()
   const [playing, setPlaying] = useState<ResolvedStream>()
   const [streamResolutionError, setStreamResolutionError] = useState<string>()
+  const [sourceLookupSummary, setSourceLookupSummary] = useState<SourceLookupSummary>()
+  const streamLookupSequence = useRef(0)
   const [streamAddonId, setStreamAddonId] = useState<string | undefined>(
     () => readPreferences().lastStreamAddonId,
   )
@@ -185,6 +209,8 @@ export function MediaDetails({
   const autoRecoveryUsedSavedSource = useRef(false)
   const autoResolutionPending = useRef(false)
   const autoRecoveryFailurePending = useRef(false)
+  const dialogRef = useRef<HTMLDivElement>(null)
+  const dialogBackRef = useRef<HTMLButtonElement>(null)
   const seriesReturnVideoId = useRef<string | undefined>(
     initialVideoId && initialVideoId !== item.id ? initialVideoId : undefined,
   )
@@ -267,6 +293,12 @@ export function MediaDetails({
   const requestedStreamAddons = effectiveStreamAddonId
     ? streamAddons.filter((addon) => addon.id === effectiveStreamAddonId)
     : streamAddons
+  const streamLookupKey = JSON.stringify([
+    item.type,
+    activeVideoId,
+    addonIds,
+    effectiveStreamAddonId ?? "all",
+  ])
   const autoResumeAttemptKey = [
     item.type,
     activeVideoId ?? item.id,
@@ -286,14 +318,40 @@ export function MediaDetails({
       return undefined
     return selectSeriesVideo(videos, seriesProgress, undefined, undefined, meta.defaultVideoId)
   }, [item.type, meta.defaultVideoId, selectedVideoId, seriesProgress, seriesProgressReady, videos])
+  const seriesSelectorRecommendation = useMemo(() => {
+    if (!seriesSelectorTarget) return undefined
+    return seriesEpisodeRecommendationLabel(
+      seriesProgress,
+      seriesSelectorTarget,
+      item.id,
+      progress.isSuccess,
+    )
+  }, [item.id, progress.isSuccess, seriesProgress, seriesSelectorTarget])
   const activeProgress = savedProgress
   const resumeFrom = resumePositionLabel(activeProgress)
   const streams = useQuery({
     queryKey: ["streams", item.type, activeVideoId, addonIds, effectiveStreamAddonId ?? "all"],
     enabled: item.type !== "series" || episodeMode,
-    queryFn: () => resolveStreams(requestedStreamAddons, item.type, activeVideoId!),
+    queryFn: () => {
+      const requestSequence = ++streamLookupSequence.current
+      setSourceLookupSummary(undefined)
+      return resolveStreams(
+        requestedStreamAddons,
+        item.type,
+        activeVideoId!,
+        (failed, attempted) => {
+          if (requestSequence !== streamLookupSequence.current) return
+          setSourceLookupSummary({ key: streamLookupKey, failed, attempted })
+        },
+      )
+    },
     staleTime: 5 * 60 * 1000,
   })
+  const currentSourceLookup =
+    sourceLookupSummary?.key === streamLookupKey ? sourceLookupSummary : undefined
+  const sourceLookupWarning = currentSourceLookup
+    ? sourceProviderFailureMessage(currentSourceLookup.failed, currentSourceLookup.attempted)
+    : undefined
   useQuery({
     queryKey: ["streams", item.type, nextEpisode?.id, addonIds, "automatic"],
     enabled: Boolean(playing && nextEpisode),
@@ -619,18 +677,21 @@ export function MediaDetails({
   )
 
   const browse = (target: MetadataBrowseTarget) => {
-    onClose()
     onBrowse?.(target)
+    onClose()
   }
   const manageAddons = onManageAddons
     ? () => {
-        onClose()
         onManageAddons()
+        onClose()
       }
     : undefined
 
   const selectStreamAddon = (addonId?: string) => {
+    streamLookupSequence.current += 1
     setStreamAddonId(addonId)
+    setStreamResolutionError(undefined)
+    setSourceLookupSummary(undefined)
     writePreferences({ ...readPreferences(), lastStreamAddonId: addonId })
   }
 
@@ -715,6 +776,7 @@ export function MediaDetails({
 
   const openEpisodeSources = (video: Video) => {
     episodeTransition.current += 1
+    streamLookupSequence.current += 1
     cancelPendingAutoResume()
     setStreamResolutionError(undefined)
     setPlaying(undefined)
@@ -833,13 +895,61 @@ export function MediaDetails({
     queue.set(remaining)
   }, [activeVideoId, item.id, playingKey, queue])
 
+  useEffect(() => {
+    const previouslyFocused = document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : undefined
+    dialogBackRef.current?.focus()
+    return () => {
+      if (previouslyFocused?.isConnected) previouslyFocused.focus()
+    }
+  }, [])
+
+  const handleDialogKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const dialog = dialogRef.current
+    if (!dialog) return
+    const focusedDialog = event.target instanceof Element
+      ? event.target.closest<HTMLElement>('[role="dialog"]')
+      : null
+    if (focusedDialog && focusedDialog !== dialog) return
+    if (event.key === "Escape") {
+      event.preventDefault()
+      event.stopPropagation()
+      onClose()
+      return
+    }
+    if (event.key !== "Tab") return
+
+    const focusable = [...dialog.querySelectorAll<HTMLElement>(
+      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    )].filter((element) => !element.hidden && element.getAttribute("aria-hidden") !== "true")
+    if (focusable.length === 0) {
+      event.preventDefault()
+      dialog.focus()
+      return
+    }
+    const first = focusable[0]!
+    const last = focusable[focusable.length - 1]!
+    const active = document.activeElement
+    if (event.shiftKey && (active === first || !dialog.contains(active))) {
+      event.preventDefault()
+      last.focus()
+    } else if (!event.shiftKey && (active === last || !dialog.contains(active))) {
+      event.preventDefault()
+      first.focus()
+    }
+  }
+
   return (
     <>
       <div
+        ref={dialogRef}
         className="media-details fixed inset-0 z-30 overflow-hidden bg-zinc-950"
         role="dialog"
         aria-modal="true"
         aria-label={`${meta.name} details`}
+        tabIndex={-1}
+        onKeyDown={handleDialogKeyDown}
       >
         <Backdrop
           src={episodeMode ? selectedVideo?.thumbnail : meta.background}
@@ -854,6 +964,7 @@ export function MediaDetails({
           aria-label="Media details"
         >
           <Button
+            ref={dialogBackRef}
             variant="ghost"
             size="icon"
             className="bg-black/25 backdrop-blur-md"
@@ -865,7 +976,7 @@ export function MediaDetails({
         </nav>
 
         <main className="relative grid h-dvh min-h-0 grid-rows-[minmax(0,47%)_minmax(0,53%)] gap-3 p-3 pt-15 sm:p-5 sm:pt-17 md:pt-5 md:grid-cols-[minmax(0,1fr)_minmax(390px,36vw)] md:grid-rows-1 md:gap-5">
-          <div className="flex min-h-0 items-start overflow-hidden px-2 pt-2 sm:px-5 sm:pt-[clamp(1rem,3vh,2rem)] md:items-end md:pb-[clamp(1rem,5vh,3.5rem)] md:pr-[clamp(1rem,4vw,5rem)]">
+          <div className="flex min-h-0 items-start overflow-x-hidden overflow-y-auto overscroll-contain px-2 pt-2 sm:px-5 sm:pt-[clamp(1rem,3vh,2rem)] md:items-end md:pb-[clamp(1rem,5vh,3.5rem)] md:pr-[clamp(1rem,4vw,5rem)]">
             <div className="w-full max-w-5xl">
               {episodeMode && selectedVideo ? (
                 <EpisodeSummary
@@ -919,6 +1030,7 @@ export function MediaDetails({
               restoreScrollTop={episodeRailScrollTop.current}
               focusVideoId={seriesReturnVideoId.current}
               autoPositionVideoId={seriesSelectorTarget?.id}
+              recommendationLabel={seriesSelectorRecommendation}
               onSeasonChange={(season) => {
                 episodeRailScrollTop.current = 0
                 seriesReturnVideoId.current = undefined
@@ -930,6 +1042,7 @@ export function MediaDetails({
               }}
               onSelect={(video) => {
                 cancelPendingAutoResume()
+                streamLookupSequence.current += 1
                 seriesReturnVideoId.current = video.id
                 setSelectedVideoId(video.id)
               }}
@@ -952,22 +1065,30 @@ export function MediaDetails({
             <StreamRail
               streams={streams.data ?? []}
               loading={streams.isFetching}
-              error={streamResolutionError}
+              error={streamResolutionError ?? sourceLookupWarning}
               videoTitle={selectedVideo?.title ?? meta.name}
               resumeFrom={resumeFrom}
               addons={streamAddons}
+              eligibleAddonCount={streamAddons.length}
+              failedAddonCount={currentSourceLookup?.failed ?? 0}
+              attemptedAddonCount={currentSourceLookup?.attempted ?? 0}
+              lookupFailed={streams.isError}
               selectedAddonId={streamAddonId}
               onSelectAddon={selectStreamAddon}
               onRefresh={() => {
                 setStreamResolutionError(undefined)
+                setSourceLookupSummary(undefined)
                 void streams.refetch()
               }}
               onPlay={(stream) => {
                 cancelPendingAutoResume()
+                streamLookupSequence.current += 1
                 setStreamResolutionError(undefined)
+                setSourceLookupSummary(undefined)
                 setPlaying(stream)
               }}
               onOpenExternally={(url) => {
+                const requestSequence = ++streamLookupSequence.current
                 setStreamResolutionError(undefined)
                 void openInExternalPlayer(
                   url,
@@ -979,13 +1100,16 @@ export function MediaDetails({
                     season: selectedVideo?.season,
                     episode: selectedVideo?.episode,
                   }),
-                ).catch(() =>
-                  setStreamResolutionError("No external player could open this source."),
-                )
+                ).catch(() => {
+                  if (requestSequence === streamLookupSequence.current) {
+                    setStreamResolutionError("No external player could open this source.")
+                  }
+                })
               }}
               onBackToSeries={
                 episodeMode && selectedVideo
                   ? () => {
+                      streamLookupSequence.current += 1
                       setSelectedSeason(selectedVideo.season ?? 1)
                       seriesReturnVideoId.current = selectedVideo.id
                       setSelectedVideoId(undefined)
@@ -1291,6 +1415,10 @@ function StreamRail({
   videoTitle,
   resumeFrom,
   addons,
+  eligibleAddonCount,
+  failedAddonCount,
+  attemptedAddonCount,
+  lookupFailed,
   selectedAddonId,
   onSelectAddon,
   onRefresh,
@@ -1306,6 +1434,10 @@ function StreamRail({
   videoTitle: string
   resumeFrom?: string
   addons: InstalledAddon[]
+  eligibleAddonCount: number
+  failedAddonCount: number
+  attemptedAddonCount: number
+  lookupFailed: boolean
   selectedAddonId?: string
   onSelectAddon: (addonId?: string) => void
   onRefresh: () => void
@@ -1317,6 +1449,15 @@ function StreamRail({
 }) {
   const back = onBackToSeries ?? onBack
   const empty = !loading && streams.length === 0
+  const emptyState = sourceEmptyState({
+    eligibleAddons: eligibleAddonCount,
+    attemptedAddons: attemptedAddonCount,
+    failedAddons: failedAddonCount,
+    selectedAddon: selectedAddonId != null && eligibleAddonCount > 1,
+    lookupFailed,
+  })
+  const showAllSources = selectedAddonId != null && addons.length > 1
+  const canRetrySources = lookupFailed || failedAddonCount > 0
   const refresh = (
     <Button
       size="icon"
@@ -1344,11 +1485,15 @@ function StreamRail({
           </Button>
         )}
         <div className="min-w-0 flex-1">
-          <p className="text-xs font-medium text-zinc-400">Sources</p>
+          <p className="text-xs font-medium text-zinc-400">Choose a source</p>
           <h2 className="mt-0.5 line-clamp-1 font-display text-lg font-semibold">{videoTitle}</h2>
         </div>
         {addons.length === 0 && refresh}
       </div>
+      <p className="px-4 pb-2 text-xs leading-5 text-zinc-500">
+        HTTP(S) sources are attempted directly in the browser; CORS, secure context, codec, and
+        range support vary. The external-player control hands off the same direct source.
+      </p>
       {resumeFrom && (
         <p
           aria-label={`Resume from ${resumeFrom}`}
@@ -1358,30 +1503,40 @@ function StreamRail({
         </p>
       )}
       {addons.length > 0 && (
-      <div className="flex shrink-0 items-center gap-2 overflow-x-auto px-4 py-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        {refresh}
-        <Button
-          size="sm"
-          variant={selectedAddonId == null ? "default" : "secondary"}
-          className="shrink-0 rounded-full"
-          aria-pressed={selectedAddonId == null}
-          onClick={() => onSelectAddon(undefined)}
-        >
-          All
-        </Button>
-        {addons.map((addon) => (
-          <Button
-            key={addon.id}
-            size="sm"
-            variant={selectedAddonId === addon.id ? "default" : "secondary"}
-            className="shrink-0 rounded-full"
-            aria-pressed={selectedAddonId === addon.id}
-            onClick={() => onSelectAddon(addon.id)}
+        <div className="flex shrink-0 items-center gap-2 px-3 py-3">
+          {refresh}
+          <div
+            role="group"
+            aria-label="Filter sources by add-on"
+            data-source-filter
+            className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto [scrollbar-width:thin]"
           >
-            {addon.manifest.name}
-          </Button>
-        ))}
-      </div>
+            <Button
+              size="sm"
+              variant={selectedAddonId == null ? "default" : "secondary"}
+              className="shrink-0 rounded-full"
+              aria-label="Show sources from all add-ons"
+              aria-pressed={selectedAddonId == null}
+              onClick={() => onSelectAddon(undefined)}
+            >
+              All
+            </Button>
+            {addons.map((addon) => (
+              <Button
+                key={addon.id}
+                size="sm"
+                variant={selectedAddonId === addon.id ? "default" : "secondary"}
+                className="max-w-[min(12rem,60vw)] shrink-0 truncate rounded-full"
+                aria-label={`Show sources from ${addon.manifest.name}`}
+                title={addon.manifest.name}
+                aria-pressed={selectedAddonId === addon.id}
+                onClick={() => onSelectAddon(addon.id)}
+              >
+                {addon.manifest.name}
+              </Button>
+            ))}
+          </div>
+        </div>
       )}
       {error && (
         <p
@@ -1389,6 +1544,14 @@ function StreamRail({
           className="m-2 rounded-xl border border-amber-400/25 bg-amber-400/8 p-3 text-xs leading-5 text-amber-100"
         >
           {error}
+        </p>
+      )}
+      {lookupFailed && !error && (
+        <p
+          role="alert"
+          className="m-2 rounded-xl border-amber-400/25 bg-amber-400/8 p-3 text-xs leading-5 text-amber-100"
+        >
+          Streamspace could not complete this source lookup. Retry or review your installed add-ons.
         </p>
       )}
       {loading && (
@@ -1401,9 +1564,27 @@ function StreamRail({
         <EmptyState
           className="flex-1 py-10"
           icon={CirclePlay}
-          title="No streams found"
-          description="None of your add-ons returned a source for this title."
-          actions={onManageAddons && <Button onClick={onManageAddons}>Manage add-ons</Button>}
+          title={emptyState.title}
+          description={emptyState.description}
+          actions={
+            <>
+              {showAllSources && (
+                <Button type="button" variant="secondary" onClick={() => onSelectAddon(undefined)}>
+                  Show all add-ons
+                </Button>
+              )}
+              {canRetrySources && (
+                <Button type="button" onClick={onRefresh} disabled={loading}>
+                  Try again
+                </Button>
+              )}
+              {onManageAddons && (
+                <Button type="button" variant="secondary" onClick={onManageAddons}>
+                  Manage add-ons
+                </Button>
+              )}
+            </>
+          }
         />
       )}
       <div className="space-y-2 px-2 pb-2">
@@ -1411,7 +1592,9 @@ function StreamRail({
           const title = stream.name ?? stream.title ?? stream.addonName
           const description =
             stream.description ?? stream.title ?? `Provided by ${stream.addonName}`
+          const playbackUrl = streamPlaybackUrl(stream)
           const directUrl = isPlayableStreamUrl(stream.url) ? stream.url : undefined
+          const compatibility = sourceCompatibility(stream, directUrl, playbackUrl)
           return (
             <div
               className="rounded-xl border border-white/8 bg-white/[0.035] p-3.5 transition hover:border-white/20 hover:bg-white/[0.065]"
@@ -1425,9 +1608,25 @@ function StreamRail({
                   <p className="mt-1 whitespace-pre-wrap text-xs leading-5 text-zinc-400 [overflow-wrap:anywhere]">
                     {description}
                   </p>
-                  <p className="mt-1.5 text-[11px] font-medium text-zinc-400">{stream.addonName}</p>
+                  <p className="mt-1.5">
+                    <span
+                      data-source-provider
+                      title={`Source from ${stream.addonName}`}
+                      className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-md border border-emerald-300/20 bg-emerald-300/8 px-1.5 py-0 text-[10px] font-medium leading-4 text-emerald-100"
+                    >
+                      <span className="shrink-0 text-emerald-200/70">From</span>
+                      <span className="min-w-0 truncate">{stream.addonName}</span>
+                    </span>
+                  </p>
+                  <p
+                    data-source-compatibility={compatibility.kind}
+                    title={compatibility.help}
+                    className="mt-1 text-[10px] leading-4 text-zinc-400"
+                  >
+                    {compatibility.label}
+                  </p>
                 </div>
-                {streamPlaybackUrl(stream) ? (
+                {playbackUrl ? (
                   <div className="flex shrink-0 gap-1.5">
                     {directUrl && (
                       <Button
@@ -1448,14 +1647,15 @@ function StreamRail({
                   <Button
                     size="icon"
                     variant="secondary"
-                    aria-label={`Open ${title}`}
+                    aria-label={`Open external link for ${title}`}
+                    title="Open external link"
                     onClick={() => window.open(stream.externalUrl, "_blank", "noopener,noreferrer")}
                   >
                     <ExternalLink size={16} />
                   </Button>
                 ) : (
-                  <span className="mt-2 text-[10px] text-zinc-500" title="Native playback required">
-                    Native
+                  <span className="mt-2 text-[10px] text-zinc-500" title={compatibility.help}>
+                    {compatibility.label}
                   </span>
                 )}
               </div>
@@ -1465,6 +1665,68 @@ function StreamRail({
       </div>
     </aside>
   )
+}
+
+function sourceCompatibility(
+  stream: ResolvedStream,
+  directUrl: string | undefined,
+  playbackUrl: string | undefined,
+): SourceCompatibility {
+  if (directUrl) {
+    return {
+      kind: "direct-http",
+      label: "Direct HTTP(S) · browser or external player",
+      help: "Direct media URL. Browser playback may still be blocked by CORS, mixed content, unsupported codecs, or range behavior.",
+    }
+  }
+
+  if (playbackUrl?.startsWith("magnet:")) {
+    return {
+      kind: "torrent-app",
+      label: "Torrent · app playback",
+      help: "This source uses the app's torrent playback support.",
+    }
+  }
+
+  if (stream.externalUrl) {
+    return {
+      kind: "external-link",
+      label: "External link · not direct media",
+      help: "Opens the add-on's external link; Streamspace does not verify that it plays media.",
+    }
+  }
+
+  if (isTorrentDescriptor(stream)) {
+    return {
+      kind: "torrent-unavailable",
+      label: "Torrent · requires P2P-capable app",
+      help: "This client cannot stream torrents in the browser. Use an app with P2P playback support or choose an HTTP(S) source.",
+    }
+  }
+
+  if (playbackUrl) {
+    return {
+      kind: "app",
+      label: "App playback",
+      help: "This source is handled by the current app playback engine.",
+    }
+  }
+
+  return {
+    kind: "unsupported",
+    label: "Unsupported transport",
+    help: "The current app cannot open this source transport.",
+  }
+}
+
+function isTorrentDescriptor(stream: ResolvedStream): boolean {
+  if (stream.infoHash && /^[a-f\d]{40}$/i.test(stream.infoHash)) return true
+  if (!stream.url) return false
+  try {
+    return new URL(stream.url).protocol === "magnet:"
+  } catch {
+    return false
+  }
 }
 
 function StreamSelectionLoading({
@@ -1776,8 +2038,9 @@ async function resolveStreams(
   addons: InstalledAddon[],
   type: string,
   videoId: string,
+  onFailures?: (failedAddons: number, attemptedAddons: number) => void,
 ): Promise<ResolvedStream[]> {
-  return resolveStreamsProgressively(addons, type, videoId, () => undefined)
+  return resolveStreamsProgressively(addons, type, videoId, () => undefined, onFailures)
 }
 
 async function resolveStreamsProgressively(
@@ -1785,31 +2048,35 @@ async function resolveStreamsProgressively(
   type: string,
   videoId: string,
   onUpdate: (streams: ResolvedStream[], pendingAddons: number) => void,
+  onFailures?: (failedAddons: number, attemptedAddons: number) => void,
 ): Promise<ResolvedStream[]> {
   const candidates = addonsForResource(addons, "stream", type, videoId)
+  let failedAddons = 0
   const pending = candidates.map((addon, index) => ({
     index,
     promise: withTimeout(
       loadStreams(addon.manifestUrl, type, videoId),
       AUTO_SELECTION_STARTUP_TIMEOUT_MS,
     )
-      .then((streams) => ({ addon, streams }))
-      .catch(() => ({ addon, streams: [] })),
+      .then((streams) => ({ addon, streams, failed: false }))
+      .catch(() => ({ addon, streams: [], failed: true })),
   }))
   const resolved: ResolvedStream[] = []
 
   while (pending.length) {
     const result = await Promise.race(
       pending.map(({ index, promise }) =>
-        promise.then(({ addon, streams }) => ({ index, addon, streams })),
+        promise.then(({ addon, streams, failed }) => ({ index, addon, streams, failed })),
       ),
     )
     const resultIndex = pending.findIndex((entry) => entry.index === result.index)
     if (resultIndex >= 0) pending.splice(resultIndex, 1)
+    if (result.failed) failedAddons += 1
     resolved.push(...resolvedStreamsForAddon(result.addon, result.streams))
     onUpdate(resolved, pending.length)
   }
 
+  onFailures?.(failedAddons, candidates.length)
   return resolved
 }
 

@@ -4,6 +4,7 @@ import { API_LEVEL, isUpdateTrack, versionTrack, type SystemUpdateStatus } from 
 import { useUpdates } from "../lib/updates"
 import { api } from "../lib/api"
 import { API_URL } from "../lib/auth"
+import { CLIENT_BUILD_VERSION } from "../lib/build-info"
 import { flushProgressOutbox } from "../lib/progress"
 import { Button } from "./ui/button"
 import { Section } from "./ui/section"
@@ -182,7 +183,7 @@ export function UpdatesView({
             {(client.installation === "appimage" || client.installation === "unknown") && (
               <p className="mt-3 text-sm">
                 Update using your original installation method. For AppImage, download the matching
-                architecture from the release and replace the file after closing Conduit.
+                architecture from the release and replace the file after closing Streamspace.
               </p>
             )}
             <div className="mt-4 flex flex-wrap gap-3">
@@ -254,7 +255,7 @@ export function UpdatesView({
           ) : (
             <InfoList
               rows={[
-                ["Version", import.meta.env.VITE_RELEASE_VERSION ?? "Development build"],
+                ["Version", CLIENT_BUILD_VERSION],
                 ["Platform", "Web browser"],
                 ["Updates", "Managed by your server owner"],
               ]}

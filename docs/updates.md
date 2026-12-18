@@ -46,7 +46,7 @@ flatpak install --user conduit media.conduit.desktop//master
 
 The install commands select a branch and Flatpak may ask to replace the installed
 branch. System installations use their system scope instead of `--user`. The
-client displays an upstream release notice, not a promise that a package has
+client displays a release notice from its configured project feed, not a promise that a package has
 already reached your configured remote. AppImage users download the matching
 release and replace their file after closing the app. Unknown package sources
 use their original package manager.
@@ -71,7 +71,7 @@ outbound release requests, including manual checks.
 Authenticated users can read `/v1/system/info`. Owners can read
 `/v1/admin/updates` and POST `/v1/admin/updates/check`. Owner authorization runs on
 the server. `/health` remains a health endpoint. A stale successful result remains
-visible with its failure notice after an upstream outage.
+visible with its failure notice after a feed outage.
 
 For a server upgrade, back up PostgreSQL and configuration, read migration notes,
 set `CONDUIT_SERVER_VERSION` to the exact target version, then run:
@@ -91,9 +91,11 @@ The app never executes deployment commands or mounts a Docker socket.
 Component tags stay independent: `desktop/v0.1.5`, `server/v0.1.5`, `web/v0.1.5`.
 Nightlies use tags such as `desktop/v0.1.5-nightly.20261004.123`.
 
-After a component release succeeds, a reusable workflow commits only that
-component's metadata to the `update-feeds` branch. Clients read public HTTPS feeds
-at `raw.githubusercontent.com/davidvanderklay/conduit/update-feeds/COMPONENT/TRACK`.
+After a Streamspace component release is reviewed and published, its metadata belongs on this fork's
+`update-feeds` branch. Clients read only fork-scoped public HTTPS feeds at
+`raw.githubusercontent.com/toby-sym/streamspace/update-feeds/COMPONENT/TRACK`, with notes on this fork's
+GitHub releases. Streamspace has not published update feeds or releases yet. Keep server update checks
+disabled until a fork-only publisher is reviewed and enabled; desktop checks can only read this fork's feed.
 No access token ships in the app. Each component serializes its releases. Bounded retries preserve concurrent
 feed changes from other components, reject older candidates, and keep payloads in immutable GitHub releases.
 

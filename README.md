@@ -1,51 +1,75 @@
-# Conduit
+# Streamspace
 
-A self-hosted film and television app built around Stremio-compatible add-ons.
-Share household profiles, libraries, and watch progress across your devices.
-Clients fetch catalogs and media directly from add-ons and sources.
+Streamspace is a self-hosted film and television library, built as
+a personal fork of [Conduit](https://github.com/davidvanderklay/conduit). Browse
+catalogs from Stremio-compatible add-ons, keep profile-specific libraries and
+watch progress, and choose a source when you play a title.
 
-[Install](docs/installation.md) · [Self-host](docs/deployment.md) ·
-[Contribute](CONTRIBUTING.md) · [Ask a question](https://github.com/davidvanderklay/conduit/discussions)
+The web player requests compatible media directly from the selected source. It
+does not provide streams or proxy video by default. Playback depends on the
+source's availability, HTTPS, CORS and range support, the browser's codecs, and
+the media format.
 
-![Web client browsing add-on catalogs](docs/assets/screenshots/web-home.png)
+## Preview
 
-## Platform status
+![Streamspace Home on desktop with a synthetic profile, Continue Watching, and fictional series artwork.](docs/assets/screenshots/web-home.png)
 
-| Client | Current status |
-| --- | --- |
-| Web | Available. Playback depends on browser codecs and CORS. |
-| Windows, macOS, Linux | Available. Electron with native libmpv playback. |
-| Android and iOS | Available by sideloading. Release hardening underway. |
-| Android TV and Google TV | Very experimental. Uses the Android APK. |
-| tvOS | Planned. |
+![Streamspace add-on setup on a phone, with synthetic Sample Cinema capabilities and profile controls.](docs/assets/screenshots/web-addons-mobile.png)
 
-Pre-release software. Keep profile exports and database backups.
+These are captures of the current web components running locally with synthetic
+fixture data and generated artwork. They contain no personal account or live
+add-on data. They show interface states only; they do not demonstrate live
+add-on access or third-party media playback.
 
-## Help build Conduit
+## Project status
 
-Code, documentation, reproducible bug reports, and device testing are welcome.
+- The `release` branch currently points to
+  [905061c](https://github.com/toby-sym/streamspace/commit/905061c1e0fe15352d458056c1bd1f3bee2804a8),
+  a source-build baseline with the bundled Dockerfile frontend fix. A later
+  [candidate image-build run](https://github.com/toby-sym/streamspace/actions/runs/50322807948)
+  for [`6c321fa`](https://github.com/toby-sym/streamspace/commit/6c321fa0a17963fcb6ac85b09342e51c2ae0abf4)
+  passed Compose validation and built both images. That candidate's Dockerfile
+  blob matches release, but the run did not publish images to a registry. This
+  is a branch update, not a GitHub Release.
+- The release baseline keeps Conduit's upstream application code and adds the
+  fork's source-built Compose and Docker configuration. Later Streamspace
+  branding and product changes remain on [`main`](https://github.com/toby-sym/streamspace/tree/main)
+  and are not part of this release baseline.
+- An earlier Coolify deployment attempt failed during the build stage. Toby
+  authorized one retry by pushing `905061c` and reported auto-deploy enabled;
+  the result and live resource were not independently verified here.
 
-- Pick a [good first issue](https://github.com/davidvanderklay/conduit/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22)
-  and comment before starting.
-- Read the [contribution guide](CONTRIBUTING.md) and [development setup](docs/development.md).
-- Use [Discussions](https://github.com/davidvanderklay/conduit/discussions) for questions,
-  ideas, and device test results.
+The highest-priority remaining gaps are:
 
-## What Conduit does
+- The release baseline still uses Conduit's upstream application UI; the
+  Streamspace branding and product work on `main` has not been reviewed or
+  promoted.
+- No successful live-app acceptance has checked first-owner setup, profile
+  continuity, hosted profile-export compatibility, add-on manifest/source
+  listing, or direct browser decode and seek. The image build and synthetic
+  screenshots do not establish those behaviors.
+- The Coolify hostname/TLS route and runtime secrets remain unverified. No
+  successful live deployment or public-route check has been verified.
 
-- Shared household profiles with independent libraries and watch history
-- Stremio-compatible catalogs, metadata, streams, and subtitles
-- Web and Electron desktop clients backed by one shared interface
-- Android and iOS clients with shared Compose UI and native playback
-- Very experimental Android TV and Google TV support with remote navigation
-- Portable profile import/export and migration from Stremio or Nuvio
-- Local password accounts without an email-delivery dependency
-- Google OAuth or administrator-configured OpenID Connect
-- Recovery codes and machine-local administrator recovery
+## What it includes
 
-## Quick development setup
+- Household profiles with separate libraries, history, and Continue Watching
+- Stremio-compatible add-on installation, catalog browsing, search, and source
+  selection
+- Browser playback directly from a compatible selected source
+- Local account setup and portable profile export and import
+- Web, desktop, and mobile client code inherited from Conduit; Streamspace
+  release packaging for those clients is not published
 
-Prerequisites are provided by the Nix flake:
+Add-ons and media sources are configured by the instance owner or profile
+holder. Streamspace does not bundle add-ons or media. Browser compatibility
+varies by source, CORS policy, codecs, and range-request support; see
+[media compatibility](docs/media-compatibility.md).
+
+## Development
+
+The repository's development guide covers the Nix shell, local database,
+individual apps, and test commands. A typical web development setup is:
 
 ```sh
 nix develop
@@ -58,138 +82,27 @@ pnpm db:migrate
 pnpm dev
 ```
 
-The web client runs at `http://localhost:5173` and the API server at
-`http://localhost:3000`.
+The web client runs at `http://localhost:5173`; the API runs at
+`http://localhost:3000`. Some workspace package names and inherited guides
+still use the upstream Conduit name. See the
+[development guide](docs/development.md) for prerequisites and details.
 
-See [Development](docs/development.md) for repository structure, individual
-commands, tests, database migrations, and desktop requirements.
+## Data and migration
 
-## Install Conduit
+Profile export and import can carry library entries, watch progress, add-on
+configuration, and profile settings within the documented schema. Account
+credentials, household membership, server keys, and media files are not part of
+an export. Add-on URLs and saved source references can contain private values;
+handle exports like passwords. Read the [portable profile format](docs/portable-profile-format.md)
+before migrating any profile.
 
-Start with [Installation](docs/installation.md) for Windows, macOS, Linux,
-Android, Android TV, and iOS. It explains how to choose Stable or Nightly and
-how to update. Release tracks are independent for each component.
+## Upstream and license
 
-### Linux Flatpak
-
-Install the signed Flatpak repository and Conduit for the current user:
-
-```sh
-flatpak remote-add --user --if-not-exists conduit \
-  https://davidvanderklay.github.io/conduit/conduit.flatpakrepo
-flatpak install --user conduit media.conduit.desktop//master
-```
-
-Later releases are delivered through the normal `flatpak update` flow. See
-[Desktop releases](docs/releases.md#flatpak) for update, removal, and
-troubleshooting instructions. A standalone `.flatpak` bundle remains available
-on each desktop GitHub release as a fallback.
-
-## Self-hosting with Docker
-
-Download the deployment files into any empty directory. No source checkout or
-local image build is required. Replace `YOUR_VERSION` with a published server
-component version. Historical combined releases use their shared
-`CONDUIT_VERSION` pin; see the migration notes in [deployment docs](docs/deployment.md):
-
-```sh
-mkdir conduit && cd conduit
-release=server/vYOUR_VERSION
-curl -fsSLO "https://github.com/davidvanderklay/conduit/releases/download/${release}/compose.yaml"
-curl -fsSLO "https://github.com/davidvanderklay/conduit/releases/download/${release}/.env.docker.example"
-cp .env.docker.example .env
-# Edit .env and replace every replace-with-* value. Keep its tested
-# CONDUIT_SERVER_VERSION and CONDUIT_WEB_VERSION pins.
-docker compose up -d
-```
-
-Open `http://localhost:8321`. The default first-owner flow requires the private
-`CONDUIT_BOOTSTRAP_TOKEN` from `.env`. The default port binds to localhost; set
-`CONDUIT_BIND_ADDRESS=0.0.0.0` only when deliberate LAN or router exposure is
-wanted. See [Deployment and operations](docs/deployment.md) for reverse proxies,
-backups, bootstrap modes, and upgrades.
-
-## Documentation
-
-Read the [documentation site](https://davidvanderklay.github.io/conduit/docs/)
-for navigation and search, or browse the Markdown guides below.
-
-- [Installation and Stable/Nightly tracks](docs/installation.md)
-- [User and authentication setup](docs/authentication.md)
-- [Deployment and operations](docs/deployment.md)
-- [Desktop, Android, and iOS releases](docs/releases.md)
-- [Updates and track switching](docs/updates.md)
-- [Mobile development and release](docs/mobile-development.md)
-- [Watch parties](docs/watch-parties.md)
-- [Media compatibility](docs/media-compatibility.md)
-- [Development guide](docs/development.md)
-- [Project roadmap](docs/roadmap.md)
-- [Portable profile format](docs/portable-profile-format.md)
-
-## Authentication summary
-
-The first account becomes the instance owner. Local registration closes by
-default after that account is created. The owner can configure Google directly
-or connect a custom OpenID Connect provider from `/admin`.
-
-Users may link OAuth and disable their local password. Before doing that they
-should save recovery codes and verify the OAuth login in a separate browser.
-An operator with shell access can restore local login without enumerating users:
-
-```sh
-pnpm admin:recover
-```
-
-The command prompts for one account email and prints a single-use recovery link
-that expires after ten minutes. See [Authentication](docs/authentication.md)
-for the complete security and recovery model.
-
-## Data and privacy model
-
-Account identities are separate from household profile names. Conduit does not
-request a personal name during local registration. Google login requests only
-OpenID and email identity scopes.
-
-Configured add-on URLs are encrypted in PostgreSQL. OAuth client secrets are
-also encrypted and OAuth tokens are encrypted by Better Auth. Clients fetch
-add-on catalogs, metadata, streams, and subtitles directly; the sync server
-does not proxy add-on or media traffic.
-
-Profile exports protect portable user data, while recovery codes protect
-account access. They solve different problems, and users should keep both.
-
-## Current direction
-
-The mobile clients now cover server selection, local and OAuth sign-in,
-households and profiles, add-on catalogs, search, libraries, watch history,
-continue watching, native stream playback, subtitles, and synchronized watch
-progress. They also retain an encrypted profile snapshot for limited offline
-access to library and history state; media is not downloaded for offline
-playback. See
-[Mobile development and release](docs/mobile-development.md) for the current
-support boundary and packaging path.
-
-Android TV and Google TV now have a very experimental interface in the Android
-app. See [TV setup](docs/installation.md#android-tv-and-google-tv) for installation,
-phone sign-in, and current limits. The next major product targets are mobile
-and TV release hardening; tvOS remains planned. Longer-term work includes
-first-class Jellyfin/Plex integration for unified progress and library workflows. See the
-detailed [Roadmap](docs/roadmap.md).
-
-Conduit is intentionally not becoming a general reader or media inbox. YouTube,
-RSS, audiobooks, and podcast aggregation are outside the current product scope;
-the focus remains a cohesive film and television experience.
-
-## License
-
-The repository's server, web, desktop, and other components remain licensed
-under the MIT License. See [LICENSE](LICENSE).
-
-The Apple mobile application is distributed under the GNU General Public
-License version 3 because its iOS target links MPVKit and its bundled libmpv
-media runtime. The app-specific boundary and source-distribution notice are in
-[`apps/mobile/iosApp/LICENSE`](apps/mobile/iosApp/LICENSE), with the complete
-GPLv3 text in [`apps/mobile/iosApp/LICENSE-GPL-3.0.txt`](apps/mobile/iosApp/LICENSE-GPL-3.0.txt).
-See
-[third-party notices](THIRD_PARTY_NOTICES.md) for the linked media libraries
-and their upstream license files.
+Streamspace is a fork of [Conduit](https://github.com/davidvanderklay/conduit).
+The upstream project and its contributors retain their attribution; this
+repository preserves the upstream notices and third-party license files.
+Server, web, desktop, and most other components are licensed under the MIT
+License in [`LICENSE`](LICENSE). The Apple mobile application has a separate
+GPLv3 license boundary documented in
+[`apps/mobile/iosApp/LICENSE`](apps/mobile/iosApp/LICENSE). See
+[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for dependency notices.

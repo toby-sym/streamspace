@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from "react"
 import {
   Captions,
   Languages,
@@ -268,6 +268,7 @@ function WebPlayer({
   }
   const heading = playerHeading(progressMetadata)
   const shellRef = useRef<HTMLDivElement>(null)
+  const seekRef = useRef<HTMLInputElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const imageSubtitlesRef = useRef<HTMLCanvasElement>(null)
@@ -275,6 +276,7 @@ function WebPlayer({
   // text tracks and hls.js stay on the `<video>` element.
   const mediaRef = useRef<PlaybackMedia | null>(null)
   const engineRef = useRef<WebMediaEngine | null>(null)
+  const retryPosition = useRef<number | undefined>(undefined)
   const [media, setMedia] = useState<PlaybackMedia>()
   const [route, setRoute] = useState<PlaybackRoute>("native")
   // Starts the other route once if the first one fails before playback begins.
@@ -284,12 +286,18 @@ function WebPlayer({
   const [playing, setPlaying] = useState(false)
   const [waiting, setWaiting] = useState(true)
   const [playbackError, setPlaybackError] = useState<string>()
+  const [playbackRetry, setPlaybackRetry] = useState(0)
   const [currentTime, setCurrentTime] = useState(0)
   const [duration, setDuration] = useState(0)
   const [bufferedEnd, setBufferedEnd] = useState(0)
   const [volume, setVolume] = useState(preferences.volume / 100)
   const [muted, setMuted] = useState(false)
   const [trackMenu, setTrackMenu] = useState<TrackMenu>()
+  const trackMenuPanelId = `player-track-menu-${useId()}`
+  const trackMenuTitleId = `${trackMenuPanelId}-title`
+  const trackMenuPanel = useRef<HTMLDivElement>(null)
+  const audioButton = useRef<HTMLButtonElement>(null)
+  const subtitlesButton = useRef<HTMLButtonElement>(null)
   const [subtitles, setSubtitles] = useState<PlayerSubtitle[]>([])
   const [selectedSubtitle, setSelectedSubtitle] = useState("off")
   const [subtitleError, setSubtitleError] = useState<string>()
@@ -332,6 +340,18 @@ function WebPlayer({
   autoRecoveryAttemptRef.current = autoRecoveryAttempt
   onAutoRecoveryStartedRef.current = onAutoRecoveryStarted
   onAutoRecoveryFailedRef.current = onAutoRecoveryFailed
+
+  // Playback overlays the source picker, so move focus into the player and
+  // return it to the chosen source action when playback closes.
+  useEffect(() => {
+    const previouslyFocused = document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : undefined
+    seekRef.current?.focus()
+    return () => {
+      if (previouslyFocused?.isConnected) previouslyFocused.focus()
+    }
+  }, [])
 
   const reportAutoRecoveryFailure = useCallback(() => {
     if (
@@ -416,6 +436,19 @@ function WebPlayer({
     onClose()
   }
 
+  const retryPlayback = () => {
+    const position = mediaRef.current?.currentTime ?? currentTime
+    retryPosition.current = Number.isFinite(position) && position > 0 ? position : undefined
+    resumed.current = false
+    setCurrentTime(position > 0 ? position : 0)
+    setDuration(0)
+    setBufferedEnd(0)
+    setPlaying(false)
+    setWaiting(true)
+    setPlaybackError(undefined)
+    setPlaybackRetry((attempt) => attempt + 1)
+  }
+
   useEffect(() => {
     if (!partySession) return
     const video = media
@@ -476,7 +509,18 @@ function WebPlayer({
     const video = mediaRef.current
     if (resumed.current || !video || !duration || !progress.isSuccess) return
     resumed.current = true
-    if (partySession?.role === "guest" || !progress.data || progress.data.watched) return
+    if (partySession?.role === "guest") return
+    const retryAt = retryPosition.current
+    retryPosition.current = undefined
+    if (retryAt != null) {
+      const position = Math.min(retryAt, Math.max(0, duration - 1))
+      if (position > 0) {
+        video.currentTime = position
+        setCurrentTime(position)
+      }
+      return
+    }
+    if (!progress.data || progress.data.watched) return
     const saved = progress.data.positionMs / 1000
     if (saved > 0 && saved < duration - 5) {
       video.currentTime = saved
@@ -635,7 +679,7 @@ function WebPlayer({
         }
         setWaiting(false)
         reportAutoRecoveryFailure()
-        setPlaybackError(browserPlaybackError(target.error?.code))
+        setPlaybackError(browserPlaybackError(target.error?.code, url, window.location.href))
         break
       }
       case "waiting":
@@ -694,6 +738,10 @@ function WebPlayer({
     // Embedded Matroska subtitles found after probing, which engine playback waits on briefly.
     let embeddedSubtitles: Promise<unknown> = Promise.resolve()
     setWaiting(true)
+    setPlaying(false)
+    setCurrentTime(retryPosition.current ?? 0)
+    setDuration(0)
+    setBufferedEnd(0)
     setPlaybackError(undefined)
     setAudioChoices([])
     manualSubtitleSelection.current = false
@@ -895,6 +943,7 @@ function WebPlayer({
     preferences.readAheadSeconds,
     preferences.volume,
     preferences.webEngine,
+    playbackRetry,
     markAutoRecoveryStarted,
     preferredAudioChoice,
     reportAutoRecoveryFailure,
@@ -1009,8 +1058,30 @@ function WebPlayer({
 
   const selectedAudioChoice = audioChoices.find((choice) => choice.id === selectedAudio)
 
-  const toggleTrackMenu = (menu: TrackMenu) =>
-    setTrackMenu((open) => (open === menu ? undefined : menu))
+  const toggleTrackMenu = (menu: TrackMenu) => {
+    if (trackMenu === menu) {
+      closeTrackMenu(menu)
+    } else {
+      setTrackMenu(menu)
+    }
+  }
+
+  const closeTrackMenu = (menu: TrackMenu | undefined = trackMenu) => {
+    if (menu === "audio") audioButton.current?.focus()
+    if (menu === "subtitles") subtitlesButton.current?.focus()
+    setTrackMenu(undefined)
+  }
+
+  useEffect(() => {
+    if (!trackMenu) return
+    const firstControl = trackMenuPanel.current?.querySelector<HTMLElement>(
+      'button:not([disabled]):not([aria-label^="Close"]), input:not([disabled]), select:not([disabled])',
+    )
+    const closeButton = trackMenuPanel.current?.querySelector<HTMLElement>(
+      'button[aria-label^="Close"]',
+    )
+    ;(firstControl ?? closeButton)?.focus()
+  }, [trackMenu])
 
   const chooseAudio = (choice: AudioChoice) => {
     const video = videoRef.current
@@ -1173,7 +1244,7 @@ function WebPlayer({
     const handleKeyboard = (event: KeyboardEvent) => {
       if (event.key === "Escape" && trackMenu) {
         event.preventDefault()
-        setTrackMenu(undefined)
+        closeTrackMenu(trackMenu)
         return
       }
       const shortcut = playerShortcut(event)
@@ -1234,9 +1305,31 @@ function WebPlayer({
       )}
       {playbackError ? (
         <div className="absolute inset-0 grid place-items-center p-5">
-          <div className="w-full max-w-lg rounded-xl border border-red-950 bg-zinc-950/95 p-6">
-            <p className="font-medium text-red-400">Could not play this stream</p>
+          <div
+            className="w-full max-w-lg rounded-xl border border-red-950 bg-zinc-950/95 p-5 sm:p-6"
+            role="alert"
+            aria-labelledby="playback-error-title"
+          >
+            <p id="playback-error-title" className="font-medium text-red-400">
+              Could not play this stream
+            </p>
             <p className="mt-2 text-sm leading-6 text-zinc-400">{playbackError}</p>
+            <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                className="min-h-10 w-full rounded-lg border border-white/15 px-4 text-sm font-medium text-zinc-200 transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 sm:w-auto"
+                onClick={close}
+              >
+                Choose another source
+              </button>
+              <button
+                type="button"
+                className="min-h-10 w-full rounded-lg bg-amber-300 px-4 text-sm font-semibold text-zinc-950 transition hover:bg-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-200 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950 sm:w-auto"
+                onClick={retryPlayback}
+              >
+                Retry this source
+              </button>
+            </div>
           </div>
         </div>
       ) : (
@@ -1288,9 +1381,10 @@ function WebPlayer({
       />
       <QueueNotice className="absolute left-6 top-16" />
       <PlayerFlash message={flashMessage} />
-      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/95 via-black/60 to-transparent px-4 pb-4 pt-16 opacity-0 transition group-hover:opacity-100 focus-within:opacity-100">
+      <div className="web-player-controls absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/95 via-black/60 to-transparent px-2 pb-2 pt-12 opacity-0 transition group-hover:opacity-100 focus-within:opacity-100 sm:px-4 sm:pb-4 sm:pt-16">
         <input
-          className="web-player-seek mb-3 block w-full cursor-pointer"
+          ref={seekRef}
+          className="web-player-seek mb-3 block h-11 w-full cursor-pointer"
           style={
             {
               "--player-progress": `${
@@ -1307,6 +1401,11 @@ function WebPlayer({
           step={0.1}
           value={Math.min(currentTime, duration || 0)}
           aria-label="Seek"
+          aria-valuetext={
+            duration > 0 && Number.isFinite(duration)
+              ? `${formatTime(currentTime)} of ${formatTime(duration)}`
+              : `${formatTime(currentTime)} elapsed`
+          }
           onChange={(event) => {
             if (partySession?.role === "guest") return
             const position = Number(event.target.value)
@@ -1314,12 +1413,12 @@ function WebPlayer({
             if (partySession?.role === "host") partySession.publishCommand("seek", position)
           }}
         />
-        <div className="flex items-center gap-3">
-          <Control label={playing ? "Pause" : "Play"} onClick={togglePlayback}>
+        <div className="flex min-w-0 items-center gap-1 sm:gap-3">
+          <Control label={playing ? "Pause" : "Play"} touchTarget onClick={togglePlayback}>
             {playing ? <Pause size={21} /> : <Play size={21} />}
           </Control>
           {onNextEpisode && (
-            <Control label={nextControlLabel(upNext)} onClick={playNext}>
+            <Control label={nextControlLabel(upNext)} touchTarget onClick={playNext}>
               <SkipForward size={21} />
             </Control>
           )}
@@ -1346,7 +1445,7 @@ function WebPlayer({
               }
             }}
           />
-          <span className="text-xs tabular-nums text-zinc-300">
+          <span className="hidden whitespace-nowrap text-[10px] tabular-nums text-zinc-300 min-[360px]:inline sm:text-xs">
             {duration > 0
               ? `${formatTime(currentTime)} / ${formatTime(duration)}`
               : "--:--:-- / --:--:--"}
@@ -1358,6 +1457,8 @@ function WebPlayer({
           <Control
             label={`Audio${selectedAudioChoice ? `: ${selectedAudioChoice.display.primary}` : ""}`}
             active={trackMenu === "audio"}
+            buttonRef={audioButton}
+            popupId={trackMenuPanelId}
             onClick={() => toggleTrackMenu("audio")}
           >
             <Languages size={21} />
@@ -1365,6 +1466,8 @@ function WebPlayer({
           <Control
             label={`Subtitles: ${selectedSubtitleLabel}`}
             active={trackMenu === "subtitles"}
+            buttonRef={subtitlesButton}
+            popupId={trackMenuPanelId}
             onClick={() => toggleTrackMenu("subtitles")}
           >
             <Captions size={22} />
@@ -1385,7 +1488,7 @@ function WebPlayer({
         </div>
       </div>
       {/* Shows with the bottom controls; not positioned, so the bar places itself against the shell. */}
-      <div className="opacity-0 transition group-hover:opacity-100 focus-within:opacity-100">
+      <div className="web-player-controls opacity-0 transition group-hover:opacity-100 focus-within:opacity-100">
         <DesktopPlayerChromeTop
           expandedControls={false}
           visible
@@ -1395,7 +1498,7 @@ function WebPlayer({
             <>
               {queue && (
                 <button
-                  className="grid size-10 place-items-center rounded-full text-zinc-200 transition-colors hover:bg-white/15"
+                  className="grid size-10 place-items-center rounded-full text-zinc-200 transition-colors hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
                   type="button"
                   aria-label="Queue"
                   title="Queue"
@@ -1418,15 +1521,19 @@ function WebPlayer({
       {trackMenu && (
         <div
           className="absolute bottom-20 right-4 max-h-[70%] w-[46rem] max-w-[calc(100%-2rem)] overflow-y-auto overscroll-contain rounded-xl border border-white/10 bg-zinc-950 p-2 shadow-2xl"
-          role="menu"
+          ref={trackMenuPanel}
+          id={trackMenuPanelId}
+          role="dialog"
+          aria-labelledby={trackMenuTitleId}
+          tabIndex={-1}
         >
           <div className="flex items-center justify-between px-2 pb-2 pt-1">
-            <h3 className="font-display text-sm font-semibold">
+            <h3 id={trackMenuTitleId} className="font-display text-sm font-semibold">
               {trackMenu === "audio" ? "Audio" : "Subtitles"}
             </h3>
             <button
-              className="rounded-md p-1 text-zinc-400 hover:bg-zinc-800 hover:text-white"
-              onClick={() => setTrackMenu(undefined)}
+              className="grid size-8 place-items-center rounded-md text-zinc-400 hover:bg-zinc-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
+              onClick={() => closeTrackMenu()}
               aria-label={`Close ${trackMenu} menu`}
             >
               <X size={15} />
@@ -1450,8 +1557,9 @@ function WebPlayer({
               onAutoSync={() =>
                 autoSyncSubtitle(
                   fetchVideoRange(url),
-                  subtitles.find((subtitle) => subtitle.key === selectedSubtitle && !subtitle.embedded)
-                    ?.url,
+                  subtitles.find(
+                    (subtitle) => subtitle.key === selectedSubtitle && !subtitle.embedded,
+                  )?.url,
                 )
               }
               onOff={() => chooseSubtitleManually("off")}
@@ -1492,20 +1600,31 @@ function WebPlayer({
 function Control({
   label,
   active,
+  touchTarget = false,
+  buttonRef,
+  popupId,
   onClick,
   children,
 }: {
   label: string
   active?: boolean
+  touchTarget?: boolean
+  buttonRef?: React.RefObject<HTMLButtonElement | null>
+  popupId?: string
   onClick: () => void
   children: React.ReactNode
 }) {
   return (
     <button
-      className={`rounded-lg p-1.5 hover:bg-white/15 hover:text-white ${active ? "text-amber-300" : "text-zinc-200"}`}
+      className={`rounded-lg ${touchTarget ? "grid size-11 place-items-center p-0 sm:size-10" : "p-1 sm:p-1.5"} text-zinc-200 hover:bg-white/15 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${active ? "text-amber-300" : "text-zinc-200"}`}
+      type="button"
       onClick={onClick}
       aria-label={label}
+      aria-haspopup={popupId ? "dialog" : undefined}
+      aria-expanded={popupId ? Boolean(active) : undefined}
+      aria-controls={active ? popupId : undefined}
       title={label}
+      ref={buttonRef}
     >
       {children}
     </button>
@@ -1518,7 +1637,7 @@ function PartyPlayerButton({ onClick, active }: { onClick: () => void; active: b
       type="button"
       aria-label="Watch together"
       title="Watch together"
-      className={`grid size-10 place-items-center rounded-full transition-colors hover:bg-white/15 ${active ? "text-amber-300" : "text-zinc-200"}`}
+      className={`grid size-10 place-items-center rounded-full transition-colors hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${active ? "text-amber-300" : "text-zinc-200"}`}
       onClick={onClick}
     >
       <UsersRound size={21} />

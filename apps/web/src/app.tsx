@@ -1,9 +1,27 @@
 import { API_LEVEL } from "@conduit/updates"
 import { useUpdates } from "./lib/updates"
-import { UpdatesView } from "./components/updates-view"
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react"
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react"
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { ArrowLeft, Check, Film, Globe2, Search, Server, Shield, X, ChevronRight } from "lucide-react"
+import {
+  ArrowLeft,
+  Check,
+  Film,
+  Globe2,
+  Search,
+  Server,
+  Shield,
+  X,
+  ChevronRight,
+} from "lucide-react"
 import {
   api,
   type Bootstrap,
@@ -21,22 +39,30 @@ import {
   testConduitServer,
 } from "./lib/server"
 import { loadCatalog, type CatalogItem } from "./lib/core"
+import { readStreamspaceNavigation, writeStreamspaceNavigation } from "./lib/browser-navigation"
 import { readLastProfileId, rememberLastProfileId } from "./lib/profile-preference"
 import { posterColumnsForWidth, posterCoverClass, posterTitleClass } from "./lib/poster-layout"
 import { arrangeHomeRows, type HomeRow } from "./lib/home-rows"
 import { ProfileSwitcher } from "./components/profile-switcher"
 import { Button } from "./components/ui/button"
 import { Card } from "./components/ui/card"
+import { EmptyState } from "./components/ui/empty-state"
 import { Input } from "./components/ui/input"
 import { MediaDetails, type MetadataBrowseTarget } from "./components/media-details"
 import { SearchView } from "./components/search-view"
 import { AppSidebar, type AppSection } from "./components/app-sidebar"
 import { AddonsView } from "./components/addons-view"
-import { SettingsView, type SettingsPage } from "./components/settings-view"
+import { LazyPageBoundary } from "./components/lazy-page-boundary"
+import type { SettingsPage } from "./components/settings-view"
 import { LibraryView } from "./components/library-view"
 import { CalendarView } from "./components/calendar-view"
 import { PosterWatchStatus, PosterWatchStatusProvider } from "./components/poster-watch-status"
-import { ContinueWatching, ContinueWatchingView, useProgressList } from "./components/progress-view"
+import {
+  ContinueWatching,
+  ContinueWatchingView,
+  ViewingHistoryView,
+  useProgressList,
+} from "./components/progress-view"
 import { applyPreferences, readPreferences } from "./lib/preferences"
 import { isDesktop } from "./lib/desktop"
 import {
@@ -50,9 +76,12 @@ import { DiscoverView, type DiscoverSelection } from "./components/discover-view
 import { VirtualVerticalList } from "./components/virtual-vertical-list"
 import { FullscreenToggle } from "./components/fullscreen-toggle"
 import { BrowsePosterMenu } from "./components/browse-poster-menu"
+import { PosterArtwork } from "./components/poster-artwork"
 import { QueueDrawer, QueueIcon, QueueNotice } from "./components/queue"
 import { useQueueControls } from "./lib/use-queue"
-import { ConduitMark } from "./components/conduit-mark"
+import { StreamspaceMark } from "./components/streamspace-mark"
+import { HomeCatalogFailure } from "./components/home-catalog-failure"
+import { HomeHero } from "./components/home-hero"
 import { clearLegacyProgressOutbox, clearProgressOutbox, flushProgressOutbox } from "./lib/progress"
 import {
   createWatchPartySession,
@@ -66,6 +95,13 @@ import { pageClassName } from "./components/ui/page"
 import { useMediaQuery } from "./lib/use-media-query"
 import { cn } from "./lib/utils"
 
+const UpdatesView = lazy(() =>
+  import("./components/updates-view").then(({ UpdatesView }) => ({ default: UpdatesView })),
+)
+const SettingsView = lazy(() =>
+  import("./components/settings-view").then(({ SettingsView }) => ({ default: SettingsView })),
+)
+
 export function App() {
   const session = authClient.useSession()
   useEffect(() => applyPreferences(readPreferences()), [])
@@ -77,7 +113,21 @@ export function App() {
   }, [session.data?.user, session.error, session.isPending])
 
   if (session.isPending && !isDesktop()) {
-    return <CenteredMessage>Starting conduit…</CenteredMessage>
+    return (
+      <CenteredMessage>
+        <div className="space-y-4">
+          <p role="status">Starting Streamspace…</p>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => void session.refetch()}
+            disabled={session.isRefetching}
+          >
+            {session.isRefetching ? "Checking…" : "Check again"}
+          </Button>
+        </div>
+      </CenteredMessage>
+    )
   }
   if (window.location.pathname === "/recover/admin") {
     return <AdminRecoveryScreen />
@@ -98,6 +148,22 @@ export function App() {
       isOwner={(session.data.user as typeof session.data.user & { role?: string }).role === "owner"}
     />
   )
+}
+
+const appSections: AppSection[] = [
+  "home",
+  "discover",
+  "library",
+  "continue",
+  "history",
+  "calendar",
+  "addons",
+  "settings",
+  "updates",
+]
+
+function isAppSection(section: string | undefined): section is AppSection {
+  return Boolean(section && appSections.includes(section as AppSection))
 }
 
 function AuthScreen() {
@@ -137,7 +203,7 @@ function AuthScreen() {
         ? await authClient.signUp.email({
             email,
             password,
-            name: "conduit account",
+            name: "Streamspace account",
             fetchOptions: bootstrapToken
               ? { headers: { "x-conduit-bootstrap-token": bootstrapToken } }
               : undefined,
@@ -226,19 +292,20 @@ function AuthScreen() {
 
   const oauthEnabled = !recovering && recoveryCodes.length === 0 && authConfig.data?.oidc.enabled
   const switchModeLabel = authConfig.data?.needsOwner
-    ? "Set up this instance"
+    ? "Set up Streamspace"
     : "Create a local account"
 
   return (
     <main className="relative grid min-h-screen place-items-center overflow-hidden px-5 py-10">
       <div className="pointer-events-none absolute inset-0">
-        <div className="absolute left-1/2 top-[-18rem] h-[34rem] w-[34rem] -translate-x-1/2 rounded-full bg-amber-400/[0.07] blur-3xl" />
+        <div className="absolute left-1/2 top-[-18rem] h-[34rem] w-[34rem] -translate-x-1/2 rounded-full bg-sky-400/[0.07] blur-3xl" />
+        <div className="absolute bottom-[-20rem] right-[-12rem] h-[30rem] w-[30rem] rounded-full bg-indigo-500/[0.045] blur-3xl" />
         <div className="absolute inset-0 opacity-[0.025] [background-image:linear-gradient(rgba(255,255,255,.7)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,.7)_1px,transparent_1px)] [background-size:64px_64px]" />
       </div>
       <div className="relative w-full max-w-[27rem]">
         <a href="/" className="mb-8 flex items-center justify-center gap-2.5">
-          <ConduitMark className="size-10 drop-shadow-lg" />
-          <span className="font-display text-xl font-semibold tracking-tight">conduit</span>
+          <StreamspaceMark className="size-10 drop-shadow-lg" />
+          <span className="font-display text-xl font-semibold tracking-tight">Streamspace</span>
         </a>
         <Card className="overflow-hidden border-zinc-800/90 bg-zinc-900/90 shadow-2xl shadow-black/40 backdrop-blur-xl">
           <div className="p-6 sm:p-8">
@@ -248,7 +315,7 @@ function AuthScreen() {
                   ? "Recover your account"
                   : mode === "register"
                     ? authConfig.data?.needsOwner
-                      ? "Set up conduit"
+                      ? "Set up Streamspace"
                       : "Create your account"
                     : "Welcome back"}
               </h1>
@@ -256,7 +323,9 @@ function AuthScreen() {
                 {recovering
                   ? "Enter one of the recovery codes you saved."
                   : mode === "register"
-                    ? "Create a private account for this conduit instance."
+                    ? authConfig.data?.needsOwner
+                      ? "Create the first owner account for this Streamspace server."
+                      : "Create a private account on this Streamspace server."
                     : "Sign in to continue to your household."}
               </p>
             </div>
@@ -592,7 +661,7 @@ function ServerSelector({ onClose }: { onClose: () => void }) {
                 Choose your server
               </h2>
               <p className="mt-2 text-sm leading-6 text-zinc-400">
-                Use conduit&apos;s default service or connect directly to a self-hosted instance.
+                Use this app&apos;s configured server or connect directly to another self-hosted instance.
                 Your choice stays on this device.
               </p>
             </div>
@@ -628,7 +697,7 @@ function ServerSelector({ onClose }: { onClose: () => void }) {
                     autoCapitalize="none"
                     autoCorrect="off"
                     spellCheck={false}
-                    placeholder="https://conduit.example.com"
+                    placeholder="https://streamspace.example.com"
                     value={customUrl}
                     onChange={(event) => setCustomUrl(event.target.value)}
                     required
@@ -702,6 +771,19 @@ function ServerChoice({
   )
 }
 
+function sectionDisplayName(section: AppSection): string {
+  switch (section) {
+    case "continue":
+      return "Continue Watching"
+    case "history":
+      return "History"
+    case "addons":
+      return "Add-ons"
+    default:
+      return section.charAt(0).toUpperCase() + section.slice(1)
+  }
+}
+
 function AuthenticatedApp({
   userId,
   userName,
@@ -717,11 +799,16 @@ function AuthenticatedApp({
     queryKey: bootstrapQueryKey(userId),
     queryFn: () => api<Bootstrap>("/v1/bootstrap"),
   })
+  const initialView = readStreamspaceNavigation().view
   const [activeProfileId, setActiveProfileId] = useState<string | undefined>(readLastProfileId)
-  const [section, setSection] = useState<AppSection>("home")
-  const [searchInput, setSearchInput] = useState("")
+  const [section, setSection] = useState<AppSection>(
+    isAppSection(initialView?.section) ? initialView.section : "home",
+  )
+  const [searchInput, setSearchInput] = useState(initialView?.searchInput ?? "")
+  const addonReturnView = useRef<{ section: AppSection; searchInput: string } | null>(null)
+  const searchHistoryActive = useRef(Boolean(initialView?.searchInput))
   const compactSearchPlaceholder = useMediaQuery("(max-width: 639px)")
-  const [query, setQuery] = useState("")
+  const [query, setQuery] = useState(initialView?.searchInput.trim() ?? "")
   const [discoverSelection, setDiscoverSelection] = useState<DiscoverSelection>({})
   const [watchPartyOpen, setWatchPartyOpen] = useState(false)
   const [watchPartyInviteToken] = useState(() => readWatchPartyInviteToken())
@@ -735,6 +822,7 @@ function AuthenticatedApp({
     () => bootstrap.data?.households.flatMap((household) => household.profiles) ?? [],
     [bootstrap.data],
   )
+  const previousActiveProfileId = useRef<string | undefined>(undefined)
 
   useEffect(() => {
     if (profiles[0] && !profiles.some((profile) => profile.id === activeProfileId)) {
@@ -748,10 +836,35 @@ function AuthenticatedApp({
   }, [searchInput])
 
   useEffect(() => {
+    const restoreView = (event: PopStateEvent) => {
+      const view = readStreamspaceNavigation(event.state).view
+      const nextSection = isAppSection(view?.section) ? view.section : "home"
+      const nextSearch = view?.searchInput ?? ""
+      searchHistoryActive.current = Boolean(nextSearch)
+      setSection(nextSection)
+      setSearchInput(nextSearch)
+      setQuery(nextSearch.trim())
+    }
+    window.addEventListener("popstate", restoreView)
+    return () => window.removeEventListener("popstate", restoreView)
+  }, [])
+
+  useEffect(() => {
+    if (!activeProfileId || !profiles.some((profile) => profile.id === activeProfileId)) return
+    if (previousActiveProfileId.current === undefined) {
+      previousActiveProfileId.current = activeProfileId
+      return
+    }
+    if (previousActiveProfileId.current === activeProfileId) return
+    previousActiveProfileId.current = activeProfileId
+    if (searchHistoryActive.current) {
+      writeStreamspaceNavigation({ view: { section, searchInput: "" } })
+      searchHistoryActive.current = false
+    }
     setSearchInput("")
     setQuery("")
     setDiscoverSelection({})
-  }, [activeProfileId])
+  }, [activeProfileId, profiles, section])
 
   useEffect(() => {
     const flush = () => void flushProgressOutbox(userId)
@@ -852,7 +965,22 @@ function AuthenticatedApp({
   if (bootstrap.isError) {
     return (
       <CenteredMessage>
-        Could not connect to the conduit server: {bootstrap.error.message}
+        <div className="max-w-md space-y-4">
+          <div>
+            <p role="alert" className="font-medium text-zinc-100">
+              Could not connect to the Streamspace server.
+            </p>
+            <p className="mt-2 text-sm">{bootstrap.error.message}</p>
+          </div>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => void bootstrap.refetch()}
+            disabled={bootstrap.isFetching}
+          >
+            {bootstrap.isFetching ? "Trying again…" : "Try again"}
+          </Button>
+        </div>
       </CenteredMessage>
     )
   }
@@ -870,9 +998,55 @@ function AuthenticatedApp({
     queryClient.clear()
   }
   const navigate = (nextSection: AppSection) => {
+    if (nextSection === "addons" && section !== "addons") {
+      addonReturnView.current = { section, searchInput }
+    } else if (nextSection !== "addons") {
+      addonReturnView.current = null
+    }
+    if (readStreamspaceNavigation().title) {
+      writeStreamspaceNavigation({ title: undefined })
+    }
+    writeStreamspaceNavigation({ view: { section: nextSection, searchInput: "" } })
+    searchHistoryActive.current = false
     setSection(nextSection)
     setSearchInput("")
     setQuery("")
+  }
+  const returnFromAddons = () => {
+    const destination = addonReturnView.current ?? { section: "home" as const, searchInput: "" }
+    addonReturnView.current = null
+    writeStreamspaceNavigation({ title: undefined, view: destination })
+    searchHistoryActive.current = Boolean(destination.searchInput)
+    setSection(destination.section)
+    setSearchInput(destination.searchInput)
+    setQuery(destination.searchInput.trim())
+  }
+  const addonReturnLabel = addonReturnView.current
+    ? addonReturnView.current.searchInput
+      ? "Back to Search"
+      : `Back to ${sectionDisplayName(addonReturnView.current.section)}`
+    : "Back to Home"
+  const changeSearchInput = (value: string) => {
+    if (!value && searchHistoryActive.current) {
+      window.history.back()
+      return
+    }
+    if (value) {
+      if (readStreamspaceNavigation().title) {
+        writeStreamspaceNavigation({ title: undefined })
+      }
+      const view = { section, searchInput: value }
+      if (searchHistoryActive.current) {
+        writeStreamspaceNavigation({ view })
+      } else {
+        writeStreamspaceNavigation({ view: { section, searchInput: "" } })
+        writeStreamspaceNavigation({ view }, "push")
+        searchHistoryActive.current = true
+      }
+    } else {
+      writeStreamspaceNavigation({ view: { section, searchInput: "" } })
+    }
+    setSearchInput(value)
   }
   const launchWatchParty = (party: WatchPartySummary, session: WatchPartySession) => {
     storeWatchPartyId(activeProfile.id, party.id)
@@ -924,8 +1098,8 @@ function AuthenticatedApp({
       <header className="app-chrome z-20 shrink-0 border-b border-white/10 bg-zinc-950/70 pl-[14px] pr-3 shadow-lg shadow-black/20 backdrop-blur-2xl sm:pl-[22px] sm:pr-6 lg:pr-6 xl:pr-6 2xl:pr-8">
         <div className="flex h-16 items-center gap-3">
           <div className="flex shrink-0 items-center gap-2 font-display text-lg font-semibold">
-            <ConduitMark className="size-8" />
-            <span className="hidden sm:inline">conduit</span>
+            <StreamspaceMark className="size-8" />
+            <span className="sr-only sm:not-sr-only">Streamspace</span>
           </div>
           <div className="relative mx-auto w-full max-w-xl">
             <Search
@@ -938,13 +1112,13 @@ function AuthenticatedApp({
               aria-label="Search or paste a link"
               placeholder={compactSearchPlaceholder ? "Search" : "Search or paste a link"}
               className="h-10 w-full rounded-xl border border-zinc-800 bg-zinc-900/80 pl-10 pr-10 text-sm text-white outline-none placeholder:text-zinc-500 focus:border-amber-400/70 focus:ring-2 focus:ring-amber-400/15"
-              onChange={(event) => setSearchInput(event.target.value)}
+              onChange={(event) => changeSearchInput(event.target.value)}
             />
             {searchInput && (
               <button
                 className="absolute right-1.5 top-1/2 grid size-7 -translate-y-1/2 place-items-center rounded-lg text-zinc-400 hover:bg-zinc-800 hover:text-white"
                 aria-label="Clear search"
-                onClick={() => setSearchInput("")}
+                onClick={() => changeSearchInput("")}
               >
                 <X size={15} />
               </button>
@@ -1018,6 +1192,8 @@ function AuthenticatedApp({
           householdId={activeHousehold.id}
           section={section}
           onNavigate={navigate}
+          onReturnFromAddons={returnFromAddons}
+          addonReturnLabel={addonReturnLabel}
           onSelectProfile={setActiveProfileId}
           onSignedOut={handleSignedOut}
           queueOpen={queueOpen}
@@ -1035,13 +1211,11 @@ function AuthenticatedApp({
           onMetadataBrowse={(target) => {
             if (scrollViewportRef.current) scrollViewportRef.current.scrollTop = 0
             if (target.kind === "genre") {
-              setSearchInput("")
-              setQuery("")
               setDiscoverSelection({ type: target.mediaType, genre: target.value })
-              setSection("discover")
+              navigate("discover")
               return
             }
-            setSearchInput(target.value)
+            changeSearchInput(target.value)
             setQuery(target.value)
           }}
         />
@@ -1143,10 +1317,25 @@ function HouseholdSetup() {
             })
           }}
         >
-          <Input name="name" placeholder="Household name" required />
-          <Input name="profileName" placeholder="First profile name" required />
+          <div className="space-y-1.5">
+            <label className="block text-sm font-medium text-zinc-300" htmlFor="household-name">
+              Household name
+            </label>
+            <Input id="household-name" name="name" placeholder="Household name" required />
+          </div>
+          <div className="space-y-1.5">
+            <label className="block text-sm font-medium text-zinc-300" htmlFor="first-profile-name">
+              First profile name
+            </label>
+            <Input
+              id="first-profile-name"
+              name="profileName"
+              placeholder="First profile name"
+              required
+            />
+          </div>
           {create.error && <p className="text-sm text-red-400">{create.error.message}</p>}
-          <Button disabled={create.isPending}>
+          <Button className="h-11 w-full" disabled={create.isPending}>
             {create.isPending ? "Creating…" : "Create household"}
           </Button>
         </form>
@@ -1191,6 +1380,8 @@ function ProfileApp({
   householdId,
   section,
   onNavigate,
+  onReturnFromAddons,
+  addonReturnLabel,
   onSelectProfile,
   onSignedOut,
   queueOpen,
@@ -1216,6 +1407,8 @@ function ProfileApp({
   onQueueClose: () => void
   section: AppSection
   onNavigate: (section: AppSection) => void
+  onReturnFromAddons: () => void
+  addonReturnLabel: string
   onSelectProfile: (profileId: string) => void
   onSignedOut: () => void
   searchInput: string
@@ -1230,9 +1423,42 @@ function ProfileApp({
   onWatchPartyMediaClose: () => void
   onMetadataBrowse: (target: MetadataBrowseTarget) => void
 }) {
-  const [selection, setSelection] = useState<MediaSelection>()
+  const [selection, setSelection] = useState<MediaSelection | undefined>(() => {
+    const title = readStreamspaceNavigation().title
+    return title ? { item: title.item, videoId: title.videoId, detailsOnly: true } : undefined
+  })
+  const selectionRef = useRef<MediaSelection | undefined>(selection)
+  const previousProfileId = useRef(profile.id)
   const [settingsPage, setSettingsPage] = useState<SettingsPage>()
   const queue = useQueueControls(profile.id)
+  const selectMedia = (next: MediaSelection) => {
+    selectionRef.current = next
+    setSelection(next)
+    const title = {
+      item: {
+        id: next.item.id,
+        type: next.item.type,
+        name: next.item.name,
+        ...(next.item.poster ? { poster: next.item.poster } : {}),
+        ...(next.item.background ? { background: next.item.background } : {}),
+      },
+      ...(next.videoId ? { videoId: next.videoId } : {}),
+    }
+    if (readStreamspaceNavigation().title) {
+      writeStreamspaceNavigation({ title })
+    } else {
+      writeStreamspaceNavigation({ view: { section, searchInput } })
+      writeStreamspaceNavigation({ title }, "push")
+    }
+  }
+  const closeMedia = () => {
+    if (readStreamspaceNavigation().title) {
+      window.history.back()
+      return
+    }
+    selectionRef.current = undefined
+    setSelection(undefined)
+  }
   // Home shows the party's media itself, unless a title is already open here
   // (a queued handoff), in which case this view keeps hosting the party.
   const partyShownHere = section !== "home" || Boolean(selection)
@@ -1256,8 +1482,23 @@ function ProfileApp({
   })
 
   useEffect(() => {
+    if (previousProfileId.current === profile.id) return
+    previousProfileId.current = profile.id
+    selectionRef.current = undefined
     setSelection(undefined)
+    if (readStreamspaceNavigation().title) writeStreamspaceNavigation({ title: undefined })
   }, [profile.id])
+
+  useEffect(() => {
+    const restoreSelection = (event: PopStateEvent) => {
+      const title = readStreamspaceNavigation(event.state).title
+      const next = title ? { item: title.item, videoId: title.videoId, detailsOnly: true } : undefined
+      selectionRef.current = next
+      setSelection(next)
+    }
+    window.addEventListener("popstate", restoreSelection)
+    return () => window.removeEventListener("popstate", restoreSelection)
+  }, [])
 
   // Each queued open gets a fresh number so the details view remounts even
   // when the next item belongs to the title that is already open.
@@ -1266,7 +1507,7 @@ function ProfileApp({
     // The party's current media would otherwise keep the old title open; the
     // host republishes once the queued item starts.
     if (watchPartyLaunch) onWatchPartyMediaClose()
-    setSelection((current) => ({
+    selectMedia({
       item: {
         id: item.mediaId,
         type: item.mediaType,
@@ -1276,17 +1517,19 @@ function ProfileApp({
         background: item.mediaType === "series" ? undefined : item.artwork,
       },
       videoId: item.videoId,
-      queued: (current?.queued ?? 0) + 1,
-    }))
+      queued: (selectionRef.current?.queued ?? 0) + 1,
+    })
   }
 
   return (
     <PosterWatchStatusProvider profileId={profile.id}>
       {!searchInput && section === "home" && (
         <MediaHome
+          key={profile.id}
           accountId={accountId}
           profile={profile}
           addons={addons.data?.addons ?? []}
+          addonsLoaded={addons.isSuccess}
           onContinueWatching={() => onNavigate("continue")}
           watchPartyLaunch={partyShownHere ? undefined : watchPartyLaunch}
           onWatchPartySessionChange={onWatchPartySessionChange}
@@ -1308,29 +1551,44 @@ function ProfileApp({
           addons={addons.data?.addons ?? []}
           selection={discoverSelection}
           onChange={onDiscoverSelection}
-          onSelect={(item) => setSelection({ item })}
+          onSelect={(item) => selectMedia({ item })}
+          onManageAddons={() => onNavigate("addons")}
         />
       )}
       {!searchInput && section === "library" && (
         <LibraryView
           profileId={profile.id}
+          profileName={profile.name}
           addons={addons.data?.addons ?? []}
           onSelect={(item, progress) =>
-            setSelection({ item, videoId: progress?.videoId, progress })
+            selectMedia({ item, videoId: progress?.videoId, progress })
           }
           onMigrate={() => {
             setSettingsPage("data")
             onNavigate("settings")
           }}
           onBrowse={() => onNavigate("discover")}
+          onManageAddons={() => onNavigate("addons")}
         />
       )}
       {!searchInput && section === "continue" && (
         <ContinueWatchingView
           profileId={profile.id}
+          profileName={profile.name}
           addons={addons.data?.addons ?? []}
+          onBrowse={() => onNavigate("discover")}
           onSelect={(item, videoId, progress, mode) =>
-            setSelection({ item, videoId, progress, detailsOnly: mode === "details" })
+            selectMedia({ item, videoId, progress, detailsOnly: mode === "details" })
+          }
+        />
+      )}
+      {!searchInput && section === "history" && (
+        <ViewingHistoryView
+          profileId={profile.id}
+          profileName={profile.name}
+          onBrowse={() => onNavigate("discover")}
+          onSelect={(item, videoId, progress, mode) =>
+            selectMedia({ item, videoId, progress, detailsOnly: mode === "details" })
           }
         />
       )}
@@ -1338,36 +1596,68 @@ function ProfileApp({
         <CalendarView
           profileId={profile.id}
           addons={addons.data?.addons ?? []}
-          onSelect={(item, videoId) => setSelection({ item, videoId })}
+          onSelect={(item, videoId) => selectMedia({ item, videoId })}
         />
       )}
       {!searchInput && section === "addons" && (
         <AddonsView
           profile={profile}
           addons={addons.data?.addons ?? []}
+          onBack={onReturnFromAddons}
+          backLabel={addonReturnLabel}
           onRefresh={() => addons.refetch()}
+          addonsLoading={addons.isLoading}
+          addonsError={addons.isError}
+          addonsRefreshing={addons.isFetching}
         />
       )}
-      {!searchInput && section === "updates" && <UpdatesView isOwner={isOwner} accountId={accountId} restartBlocked={Boolean(watchPartyLaunch)} />}
+      {!searchInput && section === "updates" && (
+        <LazyPageBoundary pageName="Updates" onReload={() => window.location.reload()}>
+          <Suspense
+            fallback={
+              <CenteredMessage>
+                <p role="status">Loading updates…</p>
+              </CenteredMessage>
+            }
+          >
+            <UpdatesView
+              isOwner={isOwner}
+              accountId={accountId}
+              restartBlocked={Boolean(watchPartyLaunch)}
+            />
+          </Suspense>
+        </LazyPageBoundary>
+      )}
       {!searchInput && section === "settings" && (
-        <SettingsView
-          profile={profile}
-          profiles={profiles}
-          addons={addons.data?.addons}
-          householdId={householdId}
-          onSelectProfile={onSelectProfile}
-          onNavigate={onNavigate}
-          onSignedOut={onSignedOut}
-          initialPage={settingsPage}
-          onPageChange={setSettingsPage}
-        />
+        <LazyPageBoundary pageName="Settings" onReload={() => window.location.reload()}>
+          <Suspense
+            fallback={
+              <CenteredMessage>
+                <p role="status">Loading settings…</p>
+              </CenteredMessage>
+            }
+          >
+            <SettingsView
+              profile={profile}
+              profiles={profiles}
+              addons={addons.data?.addons}
+              householdId={householdId}
+              onSelectProfile={onSelectProfile}
+              onNavigate={onNavigate}
+              onSignedOut={onSignedOut}
+              initialPage={settingsPage}
+              onPageChange={setSettingsPage}
+            />
+          </Suspense>
+        </LazyPageBoundary>
       )}
       {searchInput && (
         <SearchView
           profileId={profile.id}
           addons={addons.data?.addons ?? []}
           query={query}
-          onSelect={(item) => setSelection({ item })}
+          onSelect={(item) => selectMedia({ item })}
+          onManageAddons={() => onNavigate("addons")}
         />
       )}
       {(watchPartyItem ?? selection?.item) && addons.data && (
@@ -1390,7 +1680,7 @@ function ProfileApp({
           onBrowse={onMetadataBrowse}
           onManageAddons={() => onNavigate("addons")}
           onClose={() => {
-            setSelection(undefined)
+            closeMedia()
             if (watchPartyLaunch) onWatchPartyMediaClose()
           }}
           onPlayQueued={playQueued}
@@ -1422,6 +1712,7 @@ function MediaHome({
   accountId,
   profile,
   addons,
+  addonsLoaded,
   onContinueWatching,
   watchPartyLaunch,
   onWatchPartySessionChange,
@@ -1436,6 +1727,7 @@ function MediaHome({
   accountId: string
   profile: Profile
   addons: InstalledAddon[]
+  addonsLoaded: boolean
   onContinueWatching: () => void
   onManageAddons: () => void
   watchPartyLaunch?: WatchPartyLaunch
@@ -1509,9 +1801,18 @@ function MediaHome({
 
   return (
     <main className={pageClassName}>
+      <HomeHero
+        profileName={profile.name}
+        hasProgress={Boolean(continueWatching.data?.length)}
+        hasAddons={addons.length > 0}
+        addonsLoaded={addonsLoaded}
+        onContinueWatching={onContinueWatching}
+        onDiscover={() => onDiscover({})}
+        onManageAddons={onManageAddons}
+      />
       <VirtualVerticalList
         items={feedItems}
-        gap={32}
+        gap={24}
         itemKey={(item) => item.key}
         renderItem={(feedItem) => {
           if (feedItem.kind === "continue") {
@@ -1534,11 +1835,13 @@ function MediaHome({
           }
           if (feedItem.kind === "error") {
             return (
-              <Card className="border-red-900/70 bg-red-950/30 p-4 text-sm text-red-200">
-                {feedItem.errors.length} catalog request
-                {feedItem.errors.length === 1 ? "" : "s"} failed. The first error was:{" "}
-                {feedItem.errors[0]}
-              </Card>
+              <HomeCatalogFailure
+                count={feedItem.errors.length}
+                firstError={feedItem.errors[0] ?? "Catalog request failed."}
+                retrying={catalogs.isFetching}
+                onRetry={() => void catalogs.refetch()}
+                onManageAddons={onManageAddons}
+              />
             )
           }
           const { row } = feedItem
@@ -1566,6 +1869,34 @@ function MediaHome({
           )
         }}
       />
+
+      {feedItems.length === 0 &&
+        addonsLoaded &&
+        continueWatching.isSuccess &&
+        (rows.length === 0 || catalogs.isSuccess) && (
+          <EmptyState
+            className="mt-8"
+            icon={Film}
+            title={addons.length === 0 ? "Set up your first add-on" : "No titles on Home yet"}
+            description={
+              addons.length === 0
+                ? "Add an add-on to browse catalogs and choose a source when you open a title."
+                : "Browse Discover or review your add-ons to find titles for Home."
+            }
+            actions={
+              <>
+                <Button onClick={onManageAddons}>
+                  {addons.length === 0 ? "Add an add-on" : "Manage add-ons"}
+                </Button>
+                {addons.length > 0 && (
+                  <Button variant="secondary" onClick={() => onDiscover({})}>
+                    Browse Discover
+                  </Button>
+                )}
+              </>
+            }
+          />
+        )}
 
       {(watchPartyLaunch?.media || selectedItem) && (
         <MediaDetails
@@ -1646,12 +1977,12 @@ function CatalogShelf({
   const visible = items.slice(0, columns)
   const hasMore = items.length > columns
   return (
-    <section ref={ref}>
+    <section ref={ref} className="border-t border-white/10 pt-5">
       <div className="mb-4 flex items-center justify-between gap-4">
         <h2 className="font-display text-xl font-semibold">{title}</h2>
         {hasMore && (
           <button
-            className="flex items-center gap-0.5 text-sm font-medium text-zinc-400 transition hover:text-white"
+            className="flex items-center gap-0.5 rounded-md px-2 py-1.5 text-sm font-medium text-zinc-300 transition hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 motion-reduce:transition-none"
             onClick={onSeeMore}
           >
             See more
@@ -1667,21 +1998,7 @@ function CatalogShelf({
           <div className="group relative" key={`${item.type}:${item.id}`}>
             <button className="w-full text-left" onClick={() => onSelect(item)}>
               <div className={posterCoverClass}>
-                {item.poster ? (
-                  <img
-                    className="h-full w-full object-cover"
-                    src={item.poster}
-                    alt=""
-                    loading="lazy"
-                    decoding="async"
-                    width={300}
-                    height={450}
-                  />
-                ) : (
-                  <div className="grid h-full place-items-center text-zinc-600">
-                    <Film />
-                  </div>
-                )}
+                <PosterArtwork src={item.poster} />
               </div>
             </button>
             <div className="mt-2 flex items-start gap-1">
@@ -1785,7 +2102,7 @@ function RecoveryCodes({ codes, onContinue }: { codes: string[]; onContinue: () 
     <div>
       <h2 className="font-display text-xl font-semibold">Save your recovery codes</h2>
       <p className="mt-2 text-sm text-zinc-400">
-        Each code can reset your password once. conduit cannot email you a reset link.
+        Each code can reset your password once. Streamspace cannot email you a reset link.
       </p>
       <pre className="mt-4 grid grid-cols-2 gap-2 whitespace-pre-wrap rounded-xl bg-zinc-950 p-4 text-xs text-amber-300">
         {text}
@@ -1832,7 +2149,7 @@ function RecoverySetup() {
       <Card className="w-full max-w-md p-7">
         <h1 className="font-display text-2xl font-semibold">Protect your account</h1>
         <p className="mt-2 text-sm text-zinc-400">
-          conduit does not depend on paid email reset services. Generate ten one-time recovery codes
+          Recovery codes let you regain access without an email reset service. Generate ten one-time codes
           before continuing.
         </p>
         {error && <p className="mt-4 text-sm text-red-400">{error}</p>}
@@ -1971,7 +2288,7 @@ function AdminScreen() {
         body: JSON.stringify(values),
       }),
     onSuccess: async () => {
-      setMessage("Saved. Restart the conduit server to apply authentication changes.")
+      setMessage("Saved. Restart the Streamspace server to apply authentication changes.")
       await settings.refetch()
     },
   })
@@ -1982,7 +2299,7 @@ function AdminScreen() {
       <CenteredMessage>
         This page is only available to the instance owner.{" "}
         <a className="text-amber-300" href="/">
-          Return to conduit
+          Return to Streamspace
         </a>
       </CenteredMessage>
     )
@@ -1991,7 +2308,7 @@ function AdminScreen() {
   return (
     <main className="mx-auto min-h-screen w-full max-w-3xl px-5 py-10">
       <a className="text-sm text-zinc-400 hover:text-white" href="/">
-        ← Back to conduit
+        ← Back to Streamspace
       </a>
       <div className="mt-6 flex items-center gap-3">
         <Shield className="text-amber-400" />
@@ -2112,7 +2429,7 @@ function AdminScreen() {
             </code>
           </div>
           <p className="text-xs leading-5 text-zinc-400">
-            Saving does not activate a provider immediately. Restart the conduit server, then sign
+            Saving does not activate a provider immediately. Restart the Streamspace server, then sign
             out or use a private browser window to see the login button.
           </p>
           {message && <p className="text-sm text-amber-300">{message}</p>}
