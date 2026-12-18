@@ -385,6 +385,134 @@ it("closes an open title and clears its navigation state when switching profiles
   }
 })
 
+it("keeps navigation usable and profile data isolated during a pending add-on retry", async () => {
+  localStorage.clear()
+  window.history.replaceState({}, "", "/")
+  const previousImplementation = appMocks.api.getMockImplementation()
+  let profileOneAddonRequests = 0
+  let resolveProfileOneRetry: ((value: unknown) => void) | undefined
+  const profileOneAddon = {
+    id: "profile-one-addon",
+    manifestId: "profile-one-addon",
+    manifestUrl: "https://fixture.invalid/manifest.json",
+    position: 0,
+    enabled: true,
+    manifest: {
+      id: "profile-one-addon",
+      version: "1",
+      name: "Profile One Add-on",
+      resources: [],
+      types: [],
+      catalogs: [],
+    },
+  }
+  appMocks.api.mockImplementation(async (path: string) => {
+    if (path === "/v1/bootstrap") {
+      return {
+        households: [
+          {
+            id: "household",
+            profiles: [
+              { id: "profile", name: "Viewer", isKids: false },
+              { id: "profile-two", name: "Movie Night", isKids: false },
+            ],
+          },
+        ],
+      }
+    }
+    if (path === "/v1/profiles/profile/addons") {
+      profileOneAddonRequests += 1
+      if (profileOneAddonRequests === 1) throw new Error("Temporary add-on request failure")
+      return new Promise((resolve) => {
+        resolveProfileOneRetry = resolve
+      })
+    }
+    if (path === "/v1/profiles/profile-two/addons") return { addons: [] }
+    if (path.includes("/progress/")) return { items: [] }
+    return { items: [] }
+  })
+
+  const container = document.createElement("div")
+  document.body.append(container)
+  const root = createRoot(container)
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 30))
+  try {
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <App />
+        </QueryClientProvider>,
+      ),
+    )
+    await act(settle)
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-section="addons"]')?.click()
+    })
+    await act(settle)
+
+    expect(container.textContent).toContain("Couldn’t load this profile’s add-ons")
+    const retry = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+      (candidate) => candidate.textContent?.includes("Retry"),
+    )
+    expect(retry).toBeDefined()
+    await act(async () => retry?.click())
+    await act(settle)
+    expect(profileOneAddonRequests).toBe(2)
+    expect(container.querySelector('[role="status"]')?.textContent).toContain(
+      "Loading installed add-ons…",
+    )
+    const pendingSync = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+      (candidate) => candidate.textContent?.includes("Loading…"),
+    )
+    expect(pendingSync?.disabled).toBe(true)
+
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('[aria-label="Switch profile, current profile Viewer"]')
+        ?.click()
+    })
+    const movieNight = [...container.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(
+      (option) => option.textContent?.includes("Movie Night"),
+    )
+    expect(movieNight).toBeDefined()
+    await act(async () => movieNight?.click())
+    await act(settle)
+
+    expect(
+      container.querySelector('[aria-label="Switch profile, current profile Movie Night"]'),
+    ).not.toBeNull()
+    expect(container.textContent).toContain("No add-ons installed yet.")
+    expect(container.textContent).not.toContain("Couldn’t load this profile’s add-ons")
+    expect(container.querySelector('nav[aria-label="Main navigation"]')).not.toBeNull()
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-section="library"]')?.click()
+    })
+    await act(settle)
+    expect(container.querySelector('[data-section="library"]')?.getAttribute("aria-current")).toBe(
+      "page",
+    )
+    expect(container.textContent).toContain("Nothing saved yet")
+
+    await act(async () => {
+      resolveProfileOneRetry?.({ addons: [profileOneAddon] })
+      await settle()
+    })
+    expect(container.textContent).not.toContain("Profile One Add-on")
+    expect(container.querySelector('[data-section="library"]')?.getAttribute("aria-current")).toBe(
+      "page",
+    )
+  } finally {
+    await act(async () => root.unmount())
+    client.clear()
+    container.remove()
+    appMocks.api.mockImplementation(previousImplementation ?? defaultAppApi)
+    window.history.replaceState({}, "", "/")
+    localStorage.clear()
+  }
+})
+
 it("restores the current search and title after a page reload", async () => {
   localStorage.clear()
   window.history.replaceState({}, "", "/")

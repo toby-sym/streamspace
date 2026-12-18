@@ -22,6 +22,9 @@ const session = vi.hoisted(() => ({
 
 const desktop = vi.hoisted(() => ({
   isDesktop: vi.fn(() => true),
+  nativeFullscreen: vi.fn(async () => false),
+  onNativeFullscreenChange: vi.fn(async () => () => undefined),
+  toggleNativeFullscreen: vi.fn(async () => false),
 }))
 
 const serverRequest = vi.hoisted(() =>
@@ -49,6 +52,7 @@ describe("desktop startup", () => {
   let queryClient: QueryClient
 
   beforeEach(() => {
+    desktop.isDesktop.mockReturnValue(true)
     session.current = {
       data: undefined,
       error: null,
@@ -90,6 +94,89 @@ describe("desktop startup", () => {
         ?.disabled,
     ).toBe(true)
     expect(button("Sign in").disabled).toBe(true)
+  })
+
+  it("lets a browser user check again while session startup is still pending", async () => {
+    const refetch = vi.fn()
+    desktop.isDesktop.mockReturnValue(false)
+    session.current = {
+      data: undefined,
+      error: null,
+      isPending: true,
+      isRefetching: false,
+      refetch,
+    }
+
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <App />
+        </QueryClientProvider>,
+      )
+    })
+
+    expect(host.querySelector('[role="status"]')?.textContent).toContain("Starting Streamspace")
+    await act(async () => button("Check again").click())
+    expect(refetch).toHaveBeenCalledOnce()
+  })
+
+  it("recovers from a household bootstrap failure and restores primary navigation", async () => {
+    session.current = {
+      data: { user: { id: "owner", email: "owner@example.test", role: "owner" } },
+      error: null,
+      isPending: false,
+      isRefetching: false,
+      refetch: vi.fn(),
+    }
+    localStorage.clear()
+    window.history.replaceState({}, "", "/")
+    let bootstrapCalls = 0
+    serverRequest.mockImplementation(async (path) => {
+      if (path === "/v1/bootstrap") {
+        bootstrapCalls += 1
+        if (bootstrapCalls === 1) throw new Error("Temporary connection failure")
+        return {
+          households: [
+            {
+              id: "house",
+              profiles: [{ id: "profile", name: "Alex", isKids: false }],
+            },
+          ],
+        }
+      }
+      if (path?.endsWith("/addons")) return { addons: [] }
+      if (path?.includes("/progress/")) return { item: null }
+      return { items: [] }
+    })
+
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 100))
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <App />
+        </QueryClientProvider>,
+      )
+    })
+    await act(settle)
+
+    expect(serverRequest.mock.calls.map(([path]) => path)).toContain("/v1/bootstrap")
+    expect(bootstrapCalls).toBe(1)
+    expect(host.textContent).toContain("Could not connect to the Streamspace server.")
+    await act(async () => {
+      await button("Try again").click()
+    })
+    await act(settle)
+
+    expect(bootstrapCalls).toBe(2)
+    const libraryNav = host.querySelector<HTMLButtonElement>('[data-section="library"]')
+    expect(libraryNav).not.toBeNull()
+    await act(async () => {
+      libraryNav?.click()
+    })
+    await act(settle)
+    expect(libraryNav?.getAttribute("aria-current")).toBe("page")
+    expect(host.textContent).toContain("Nothing saved yet")
+    localStorage.clear()
   })
 
   it("explains owner setup and keeps the setup token masked", async () => {

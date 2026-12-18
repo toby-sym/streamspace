@@ -64,6 +64,21 @@ to add-on installation. The narrow viewport cases set synthetic 320px and
 390px window widths and verify focusability and navigation; they do not
 measure rendered phone geometry.
 
+For session recovery and profile isolation while a request is retrying, run:
+
+```sh
+npm --prefix apps/web run test:session-recovery
+```
+
+This synthetic app-level check covers browser session startup retry, a failed
+household bootstrap recovering into the app shell, and switching profiles
+while the first profile's add-on retry is pending. A focused Home error-state
+test verifies that catalog retry has a pending state and returns to the loaded
+view after a synthetic success. The checks confirm the second profile stays
+empty and primary navigation remains active before and after the pending
+request completes. Responses are mocked; they do not verify a live server or
+browser layout geometry.
+
 These Vitest checks mock network and media APIs. They do not prove third-party
 manifest CORS, browser codec support, actual Streamspace decode/play/seek, or
 that a remote server persists a user's progress. The current runner also intermittently
