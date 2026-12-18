@@ -113,12 +113,6 @@ jobs:
           echo END_GENERATED_LOCK_PATCH
           if [ "$result" -gt 1 ]; then exit "$result"; fi
 
-      - name: Audit production dependencies
-        run: pnpm audit --prod --audit-level high
-
-      - name: Require the patched Vite package in the lockfile
-        run: node --input-type=module -e "const s = JSON.parse(await (await import('node:fs/promises')).readFile('vite-audit-summary.json', 'utf8')); if (!s.viteTargetResolved || !s.viteIntegrity) throw new Error('Vite 8.2.6 package and integrity are not locked');"
-
       - name: Inspect the server production dependency payload
         run: |
           set -euo pipefail
@@ -168,6 +162,12 @@ jobs:
             writeFile(summaryPath, `${JSON.stringify(summary, null, 2)}\n`));
           console.log(`Vite in deployed server package: ${summary.serverDeployViteStatus}`);
           NODE
+
+      - name: Audit production dependencies
+        run: pnpm audit --prod --audit-level high
+
+      - name: Require the patched Vite package in the lockfile
+        run: node --input-type=module -e "const s = JSON.parse(await (await import('node:fs/promises')).readFile('vite-audit-summary.json', 'utf8')); if (!s.viteTargetResolved || !s.viteIntegrity) throw new Error('Vite 8.2.6 package and integrity are not locked');"
 
       - name: Build both runtime images without publishing
         if: steps.resolve.outputs.override_committed == 'true'
