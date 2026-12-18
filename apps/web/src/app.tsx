@@ -1,7 +1,15 @@
 import { API_LEVEL } from "@conduit/updates"
 import { useUpdates } from "./lib/updates"
-import { UpdatesView } from "./components/updates-view"
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react"
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react"
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   ArrowLeft,
@@ -44,7 +52,7 @@ import { MediaDetails, type MetadataBrowseTarget } from "./components/media-deta
 import { SearchView } from "./components/search-view"
 import { AppSidebar, type AppSection } from "./components/app-sidebar"
 import { AddonsView } from "./components/addons-view"
-import { SettingsView, type SettingsPage } from "./components/settings-view"
+import type { SettingsPage } from "./components/settings-view"
 import { LibraryView } from "./components/library-view"
 import { CalendarView } from "./components/calendar-view"
 import { PosterWatchStatus, PosterWatchStatusProvider } from "./components/poster-watch-status"
@@ -85,6 +93,13 @@ import type { WatchPartySessionResponse } from "./lib/watch-party-api"
 import { pageClassName } from "./components/ui/page"
 import { useMediaQuery } from "./lib/use-media-query"
 import { cn } from "./lib/utils"
+
+const UpdatesView = lazy(() =>
+  import("./components/updates-view").then(({ UpdatesView }) => ({ default: UpdatesView })),
+)
+const SettingsView = lazy(() =>
+  import("./components/settings-view").then(({ SettingsView }) => ({ default: SettingsView })),
+)
 
 export function App() {
   const session = authClient.useSession()
@@ -1595,19 +1610,41 @@ function ProfileApp({
           addonsRefreshing={addons.isFetching}
         />
       )}
-      {!searchInput && section === "updates" && <UpdatesView isOwner={isOwner} accountId={accountId} restartBlocked={Boolean(watchPartyLaunch)} />}
+      {!searchInput && section === "updates" && (
+        <Suspense
+          fallback={
+            <CenteredMessage>
+              <p role="status">Loading updates…</p>
+            </CenteredMessage>
+          }
+        >
+          <UpdatesView
+            isOwner={isOwner}
+            accountId={accountId}
+            restartBlocked={Boolean(watchPartyLaunch)}
+          />
+        </Suspense>
+      )}
       {!searchInput && section === "settings" && (
-        <SettingsView
-          profile={profile}
-          profiles={profiles}
-          addons={addons.data?.addons}
-          householdId={householdId}
-          onSelectProfile={onSelectProfile}
-          onNavigate={onNavigate}
-          onSignedOut={onSignedOut}
-          initialPage={settingsPage}
-          onPageChange={setSettingsPage}
-        />
+        <Suspense
+          fallback={
+            <CenteredMessage>
+              <p role="status">Loading settings…</p>
+            </CenteredMessage>
+          }
+        >
+          <SettingsView
+            profile={profile}
+            profiles={profiles}
+            addons={addons.data?.addons}
+            householdId={householdId}
+            onSelectProfile={onSelectProfile}
+            onNavigate={onNavigate}
+            onSignedOut={onSignedOut}
+            initialPage={settingsPage}
+            onPageChange={setSettingsPage}
+          />
+        </Suspense>
       )}
       {searchInput && (
         <SearchView
