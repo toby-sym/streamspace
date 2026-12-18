@@ -19,6 +19,7 @@ import {
   episodeLabel,
   progressForVideo,
   seasonLabel,
+  type SeriesEpisodeRecommendationLabel,
   sortSeasons,
 } from "../lib/metadata"
 import {
@@ -49,6 +50,7 @@ export function EpisodeSelector({
   restoreScrollTop,
   focusVideoId,
   autoPositionVideoId,
+  recommendationLabel,
   disableAutoPositioning = false,
   className = "",
   media,
@@ -68,6 +70,7 @@ export function EpisodeSelector({
   restoreScrollTop?: number
   focusVideoId?: string
   autoPositionVideoId?: string
+  recommendationLabel?: SeriesEpisodeRecommendationLabel
   disableAutoPositioning?: boolean
   className?: string
   media?: WatchActionMedia
@@ -404,6 +407,9 @@ export function EpisodeSelector({
             : state === "in-progress"
               ? `${percent}% watched`
               : "Not watched"
+          const recommendation = video.id === autoPositionVideoId
+            ? recommendationLabel
+            : undefined
           return (
             <div className="group/episode relative" key={video.id}>
               <button
@@ -414,7 +420,7 @@ export function EpisodeSelector({
                 }`}
                 aria-current={current ? "true" : undefined}
                 aria-haspopup={onWatchAction ? "menu" : undefined}
-                aria-label={`${current ? "Currently playing " : "Play "}${episodeLabel(video)}: ${video.title ?? "Untitled episode"}. ${status}`}
+                aria-label={`${current ? "Currently playing " : "Play "}${episodeLabel(video)}: ${video.title ?? "Untitled episode"}. ${status}${recommendation ? `. ${recommendation} episode` : ""}`}
                 onClick={() => onSelect(video)}
                 onContextMenu={(event) => openContextMenu(event, video)}
                 onKeyDown={(event) => openKeyboardContextMenu(event, video)}
@@ -449,6 +455,11 @@ export function EpisodeSelector({
                     {video.title ?? episodeLabel(video)}
                   </p>
                   <p className="mt-1 flex flex-wrap gap-x-2 text-[11px] text-zinc-400">
+                    {recommendation && (
+                      <span className="rounded-full border border-amber-300/25 bg-amber-300/10 px-2 py-0.5 font-semibold text-amber-200">
+                        {recommendation}
+                      </span>
+                    )}
                     {queued && <span className="font-medium text-amber-300">Queued</span>}
                     {state === "in-progress" && <span>{percent}% watched</span>}
                     {video.released && <span>{displayDate(video.released)}</span>}
