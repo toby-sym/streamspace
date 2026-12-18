@@ -57,6 +57,7 @@ export function AddonsView({
       profileId: string
       profileName: string
       manifestUrl: string
+      alreadyInstalled: boolean
     }) => {
       const input = manifestUrl.trim()
       const normalizedUrl = input.startsWith("stremio://")
@@ -78,7 +79,9 @@ export function AddonsView({
       setInstallFeedback({
         profileId: variables.profileId,
         kind: "success",
-        text: `Add-on installed for ${variables.profileName} and listed under Installed.`,
+        text: variables.alreadyInstalled
+          ? `This add-on was already installed for ${variables.profileName}; its manifest was refreshed and it remains under Installed.`
+          : `Add-on installed for ${variables.profileName} and listed under Installed.`,
       })
     },
     onError: (error, variables) => {
@@ -194,8 +197,17 @@ export function AddonsView({
               const form = event.currentTarget
               const manifestUrl = String(new FormData(form).get("manifestUrl"))
               const submittedProfileId = profile.id
+              const submittedUrl = comparableManifestUrl(manifestUrl)
+              const alreadyInstalled =
+                submittedUrl !== undefined &&
+                addons.some((addon) => comparableManifestUrl(addon.manifestUrl) === submittedUrl)
               install.mutate(
-                { profileId: submittedProfileId, profileName: profile.name, manifestUrl },
+                {
+                  profileId: submittedProfileId,
+                  profileName: profile.name,
+                  manifestUrl,
+                  alreadyInstalled,
+                },
                 {
                   onSuccess: () => {
                     if (profile.id === submittedProfileId) form.reset()
@@ -417,6 +429,23 @@ export function AddonsView({
       </Section>
     </ViewShell>
   )
+}
+
+function comparableManifestUrl(value: string): string | undefined {
+  const input = value.trim()
+  const normalizedInput = input.startsWith("stremio://")
+    ? `https://${input.slice("stremio://".length)}`
+    : input
+  try {
+    const url = new URL(normalizedInput)
+    if ((url.protocol !== "http:" && url.protocol !== "https:") || url.username || url.password) {
+      return undefined
+    }
+    url.hash = ""
+    return url.toString()
+  } catch {
+    return undefined
+  }
 }
 
 /** Add-on artwork, contained so wide wordmarks are not cropped; a monogram when there is none. */
