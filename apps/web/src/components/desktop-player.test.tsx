@@ -529,7 +529,7 @@ describe("DesktopPlayer track menus", () => {
     act(() => vi.advanceTimersByTime(1))
     desktop.resetNativeOverlaySurface.mockClear()
 
-    click(button("Next episode: S1 E2"))
+    click(button("Next episode: Episode 2 (S1 E2)"))
     act(() => vi.advanceTimersByTime(1))
     act(() => vi.advanceTimersByTime(1))
 

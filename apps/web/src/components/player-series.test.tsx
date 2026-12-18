@@ -10,6 +10,7 @@ import {
   NEXT_EPISODE_COUNTDOWN,
   NextEpisodePrompt,
   PlayerEpisodeDrawer,
+  nextControlLabel,
   shouldShowNextEpisodePrompt,
 } from "./player-series"
 
@@ -47,6 +48,91 @@ describe("next episode prompt", () => {
     expect(shouldShowNextEpisodePrompt(55, 100, true)).toBe(true)
     expect(shouldShowNextEpisodePrompt(99, 100, false)).toBe(false)
     expect(shouldShowNextEpisodePrompt(100, 100, true)).toBe(false)
+  })
+
+  it("names the upcoming episode in the player skip control", () => {
+    expect(nextControlLabel(episodeUpNext("Example", episode))).toBe(
+      "Next episode: A new beginning (S3 E1)",
+    )
+    expect(nextControlLabel()).toBe("Next episode")
+  })
+
+  it("does not render a next episode prompt when the current episode is final", () => {
+    act(() => {
+      root.render(
+        <NextEpisodePrompt
+          position={99}
+          duration={100}
+          paused={false}
+          autoplay
+          onDismiss={vi.fn()}
+          onWatchNow={vi.fn()}
+        />,
+      )
+    })
+
+    expect(host.querySelector("[aria-label^='Next on']")).toBeNull()
+    expect(host.querySelector("button")).toBeNull()
+  })
+
+  it("cancels the countdown with a touch-sized dismiss control", () => {
+    const dismiss = vi.fn()
+    const watchNow = vi.fn()
+    act(() => {
+      root.render(
+        <NextEpisodePrompt
+          upNext={episodeUpNext("Example", episode)}
+          position={80}
+          duration={100}
+          paused={false}
+          autoplay
+          onDismiss={dismiss}
+          onWatchNow={watchNow}
+        />,
+      )
+    })
+
+    const dismissButton = host.querySelector<HTMLButtonElement>(
+      'button[aria-label="Dismiss next episode"]',
+    )!
+    expect(dismissButton.className).toContain("size-10")
+    expect(dismissButton.className).toContain("focus-visible:ring-2")
+    const dismissTextButton = [...host.querySelectorAll<HTMLButtonElement>("button")].find(
+      (button) => button.textContent === "Dismiss",
+    )!
+    expect(dismissTextButton.className).toContain("min-h-10")
+    act(() => dismissButton.click())
+    act(() => vi.advanceTimersByTime(NEXT_EPISODE_COUNTDOWN * 1000))
+
+    expect(dismiss).toHaveBeenCalledOnce()
+    expect(watchNow).not.toHaveBeenCalled()
+    expect(host.textContent).toBe("")
+  })
+
+  it("allows a manual next-episode action exactly once", () => {
+    const watchNow = vi.fn()
+    act(() => {
+      root.render(
+        <NextEpisodePrompt
+          upNext={episodeUpNext("Example", episode)}
+          position={80}
+          duration={100}
+          paused={false}
+          autoplay={false}
+          onDismiss={vi.fn()}
+          onWatchNow={watchNow}
+        />,
+      )
+    })
+
+    const watchButton = [...host.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
+      button.textContent?.includes("Watch now"),
+    )!
+    expect(watchButton.className).toContain("h-10")
+    act(() => watchButton.click())
+    act(() => watchButton.click())
+
+    expect(watchNow).toHaveBeenCalledOnce()
   })
 
   it("counts down once and transitions when autoplay is enabled", () => {
