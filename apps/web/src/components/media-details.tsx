@@ -53,6 +53,7 @@ import {
   playbackSourceForMediaVideo,
   progressForMediaVideo,
   safeExternalUrl,
+  seriesEpisodeRecommendationLabel,
   selectSeriesVideo,
   sortSeasons,
   trailerUrl,
@@ -311,6 +312,15 @@ export function MediaDetails({
       return undefined
     return selectSeriesVideo(videos, seriesProgress, undefined, undefined, meta.defaultVideoId)
   }, [item.type, meta.defaultVideoId, selectedVideoId, seriesProgress, seriesProgressReady, videos])
+  const seriesSelectorRecommendation = useMemo(() => {
+    if (!seriesSelectorTarget) return undefined
+    return seriesEpisodeRecommendationLabel(
+      seriesProgress,
+      seriesSelectorTarget,
+      item.id,
+      progress.isSuccess,
+    )
+  }, [item.id, progress.isSuccess, seriesProgress, seriesSelectorTarget])
   const activeProgress = savedProgress
   const resumeFrom = resumePositionLabel(activeProgress)
   const streams = useQuery({
@@ -1014,6 +1024,7 @@ export function MediaDetails({
               restoreScrollTop={episodeRailScrollTop.current}
               focusVideoId={seriesReturnVideoId.current}
               autoPositionVideoId={seriesSelectorTarget?.id}
+              recommendationLabel={seriesSelectorRecommendation}
               onSeasonChange={(season) => {
                 episodeRailScrollTop.current = 0
                 seriesReturnVideoId.current = undefined
