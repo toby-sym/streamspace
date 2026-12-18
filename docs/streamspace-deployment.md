@@ -102,10 +102,15 @@ carry this fork-safe definition as its root `compose.yaml` before Coolify is
 configured. No upstream application image, registry, publishing workflow,
 signing target, or update channel is involved.
 
-The retained GitHub Actions workflows run source CI and mobile checks; they do
-not build both Compose images. A passing CI run therefore does not satisfy the
-Docker image gate. On an isolated runner with enough free storage, build both
-images from the exact candidate commit with disposable interpolation values:
+The workflows retained on `release` run source CI and mobile checks; they do
+not build both Compose images. This candidate adds
+`.github/workflows/candidate-image-check.yml`, which is restricted to pushes
+on this exact topic branch in Toby's fork and builds the two images locally on
+an isolated GitHub-hosted runner. It has read-only permissions and uses no
+repository secrets, external cache, registry login, image push, or deployment.
+The Docker image gate passes only if that workflow completes successfully for
+the exact candidate commit. On another isolated runner with enough free
+storage, the equivalent manual build uses disposable interpolation values:
 
 ```sh
 env -u CONDUIT_BOOTSTRAP_TOKEN \
@@ -259,13 +264,14 @@ authentication. Treat an export with add-on URLs as a secret backup.
 ## Release, rollback, and upstream fixes
 
 - The release cleanup removes the inherited publishing and deployment
-  workflows. Only `ci.yml`, `mobile-android.yml`, and `mobile-ios.yml` remain;
-  they use read-only repository permissions and do not publish, sign, or
-  deploy. The repository-level Actions setting remains off unless Toby enables
-  it separately. These workflows do not build the Compose images described in
-  the Docker image gate above.
-- Keep Coolify auto-deploy disabled. No production webhook is prepared or
-  activated. If Toby later chooses automatic deployment, configure a
+  workflows. Only `ci.yml`, `mobile-android.yml`, and `mobile-ios.yml` remain
+  on `release`; they use read-only repository permissions and do not publish,
+  sign, or deploy. The separate candidate image workflow exists only on its
+  topic branch. The repository-level Actions setting was not changed here;
+  this check will run only if Actions is enabled.
+- Keep Coolify auto-deploy disabled. This work has not configured or activated
+  a production webhook; verify the current Coolify state before changing it.
+  If Toby later chooses automatic deployment, configure a
   GitHub-App integration or a manual GitHub **push** webhook only after the
   release branch contains reviewed fork-safe deployment files and the target
   instance/host is verified. Pin the Coolify app to `release`; verify a push to
