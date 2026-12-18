@@ -23,13 +23,30 @@ add-on access or third-party media playback.
 
 ## Project status
 
-- Development continues on `main`; this repository has not published a
-  Streamspace release.
-- The `release` branch still uses upstream Conduit container images and is not
-  a Streamspace deployment target. The source-built
-  [`compose.coolify.yaml`](compose.coolify.yaml) on `main` is still under
-  validation; its full isolated image build and release checks have not passed.
-- This repository does not establish that a production deployment is active.
+- The `release` branch now points to the
+  [verified source-built baseline](https://github.com/toby-sym/streamspace/commit/0c74cca0a152ca1b5469da8720eb636089a6eaf5).
+  Its [GitHub Actions image-build run](https://github.com/toby-sym/streamspace/actions/runs/50277647101)
+  passed Compose validation and built the server and web images for that exact
+  commit. This is a branch promotion, not a GitHub Release or a deployment.
+- The release baseline keeps Conduit's upstream application code and adds the
+  fork's source-built Compose and Docker configuration. Later Streamspace
+  branding and product changes remain on [`main`](https://github.com/toby-sym/streamspace/tree/main)
+  and are not part of this release baseline.
+- No manual deployment or live environment check has been performed. Toby
+  confirmed Coolify auto-deploy is off; the live Coolify resource was not
+  independently inspected.
+
+The highest-priority remaining gaps are:
+
+- The release baseline still uses Conduit's upstream application UI; the
+  Streamspace branding and product work on `main` has not been reviewed or
+  promoted.
+- No deployed-app acceptance has checked first-owner setup, profile continuity,
+  hosted profile-export compatibility, add-on manifest/source listing, or
+  direct browser decode and seek. The image build and synthetic screenshots do
+  not establish those behaviors.
+- The Coolify hostname/TLS route and runtime secrets remain unverified. No live
+  deployment or live environment check has been performed.
 
 ## What it includes
 
