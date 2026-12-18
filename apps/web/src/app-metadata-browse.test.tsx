@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 
-import { act } from "react"
+import { act, type ReactNode } from "react"
 import { createRoot } from "react-dom/client"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { expect, it, vi } from "vitest"
 import { App } from "./app"
-import { loadMeta } from "./lib/core"
+import { loadCatalog, loadMeta } from "./lib/core"
 import { readStreamspaceNavigation, writeStreamspaceNavigation } from "./lib/browser-navigation"
 
 const coreMocks = vi.hoisted(() => ({ loadStreams: vi.fn() }))
@@ -29,6 +29,13 @@ vi.mock("./lib/auth", () => ({
 vi.mock("./lib/api", async () => ({
   ...(await vi.importActual<typeof import("./lib/api")>("./lib/api")),
   api: appMocks.api,
+}))
+
+vi.mock("./components/virtual-vertical-list", () => ({
+  VirtualVerticalList: <T,>({ items, renderItem }: {
+    items: T[]
+    renderItem: (item: T) => ReactNode
+  }) => <div>{items.map((item, index) => <div key={index}>{renderItem(item)}</div>)}</div>,
 }))
 
 async function defaultAppApi(path: string) {
@@ -583,6 +590,195 @@ it("keeps navigation usable and profile data isolated during a pending add-on re
     client.clear()
     container.remove()
     appMocks.api.mockImplementation(previousImplementation ?? defaultAppApi)
+    window.history.replaceState({}, "", "/")
+    localStorage.clear()
+  }
+})
+
+it("switches Home resume, search, and sources to the selected profile while old requests settle", async () => {
+  localStorage.clear()
+  window.history.replaceState({}, "", "/")
+  const previousApiImplementation = appMocks.api.getMockImplementation()
+  const previousCatalogImplementation = vi.mocked(loadCatalog).getMockImplementation()
+  const previousStreamsImplementation = coreMocks.loadStreams.getMockImplementation()
+  let resolveProfileOneSearch: ((items: Array<{ id: string; type: string; name: string }>) => void) | undefined
+  let resolveProfileOneStreams: ((streams: Array<{ name: string; url: string }>) => void) | undefined
+
+  const profileOneAddon = {
+    id: "profile-one-addon",
+    manifestId: "profile-one-addon",
+    manifestUrl: "https://profile-one.fixture.invalid/manifest.json",
+    position: 0,
+    enabled: true,
+    manifest: {
+      id: "profile-one-addon",
+      version: "1",
+      name: "Profile One Add-on",
+      resources: ["catalog", "meta", { name: "stream", types: ["movie"] }],
+      types: ["movie"],
+      catalogs: [
+        { id: "search", type: "movie", extra: [{ name: "search", isRequired: true }] },
+      ],
+    },
+  }
+  const profileTwoAddon = {
+    ...profileOneAddon,
+    id: "profile-two-addon",
+    manifestId: "profile-two-addon",
+    manifestUrl: "https://profile-two.fixture.invalid/manifest.json",
+    manifest: {
+      ...profileOneAddon.manifest,
+      id: "profile-two-addon",
+      name: "Profile Two Add-on",
+    },
+  }
+  const progressFor = (positionMs: number, updatedAt: string) => ({
+    videoId: "shared-title",
+    mediaType: "movie",
+    mediaId: "shared-title",
+    name: "Shared Title",
+    positionMs,
+    durationMs: 120_000,
+    watched: false,
+    updatedAt,
+  })
+  const profileOneProgress = progressFor(90_000, "2026-07-02T00:00:00Z")
+  const profileTwoProgress = progressFor(15_000, "2026-07-01T00:00:00Z")
+
+  appMocks.api.mockImplementation(async (path: string) => {
+    if (path === "/v1/bootstrap") {
+      return {
+        households: [
+          {
+            id: "household",
+            profiles: [
+              { id: "profile", name: "Viewer", isKids: false },
+              { id: "profile-two", name: "Movie Night", isKids: false },
+            ],
+          },
+        ],
+      }
+    }
+    if (path === "/v1/profiles/profile/addons") return { addons: [profileOneAddon] }
+    if (path === "/v1/profiles/profile-two/addons") return { addons: [profileTwoAddon] }
+    const progressMatch = path.match(/^\/v1\/profiles\/([^/]+)\/progress/)
+    if (progressMatch) {
+      return { items: [progressMatch[1] === "profile" ? profileOneProgress : profileTwoProgress] }
+    }
+    return { items: [] }
+  })
+  vi.mocked(loadCatalog).mockImplementation(async (url, type, _id, extras) => {
+    if (extras?.some((extra) => extra.name === "search")) {
+      if (url.includes("profile-one")) {
+        return new Promise((resolve) => {
+          resolveProfileOneSearch = resolve
+        })
+      }
+      return [{ id: "profile-two-result", type, name: "Profile Two Search Result" }]
+    }
+    return []
+  })
+  coreMocks.loadStreams.mockImplementation(async (url: string) => {
+    if (url.includes("profile-one")) {
+      return new Promise((resolve) => {
+        resolveProfileOneStreams = resolve
+      })
+    }
+    return [{ name: "Profile Two Source", url: "https://fixture.invalid/profile-two.mp4" }]
+  })
+
+  const container = document.createElement("div")
+  document.body.append(container)
+  const root = createRoot(container)
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 40))
+  const switchProfile = async (currentName: string, nextName: string) => {
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>(
+        `[aria-label="Switch profile, current profile ${currentName}"]`,
+      )?.click()
+    })
+    const profileOption = [...container.querySelectorAll<HTMLButtonElement>('[role="option"]')]
+      .find((option) => option.textContent?.includes(nextName))
+    expect(profileOption).toBeDefined()
+    await act(async () => profileOption?.click())
+    await act(settle)
+  }
+  const enterSearch = async (value: string) => {
+    const input = container.querySelector<HTMLInputElement>('input[type="search"]')!
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value)
+      input.dispatchEvent(new Event("input", { bubbles: true }))
+      await new Promise((resolve) => setTimeout(resolve, 400))
+    })
+    await act(settle)
+  }
+
+  try {
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <App />
+        </QueryClientProvider>,
+      ),
+    )
+    await act(settle)
+    const resume = container.querySelector<HTMLButtonElement>(
+      '[aria-label="Resume Shared Title"]',
+    )
+    expect(resume).toBeDefined()
+    await act(async () => resume?.click())
+    await act(settle)
+    expect(resolveProfileOneStreams).toBeDefined()
+    expect(container.querySelector('[aria-label="Resume from 1:30"]')).not.toBeNull()
+
+    await switchProfile("Viewer", "Movie Night")
+
+    expect(
+      container.querySelector('[aria-label="Switch profile, current profile Movie Night"]'),
+    ).not.toBeNull()
+    expect(container.querySelector('[role="dialog"]')).toBeNull()
+    expect(container.querySelector('[aria-label="Resume Shared Title"]')).toBeDefined()
+    expect(container.textContent).not.toContain("Profile One Add-on")
+
+    const profileTwoResume = container.querySelector<HTMLButtonElement>(
+      '[aria-label="Resume Shared Title"]',
+    )
+    await act(async () => profileTwoResume?.click())
+    await act(settle)
+    expect(container.querySelector('[aria-label="Resume from 0:15"]')).not.toBeNull()
+    expect(container.textContent).toContain("Profile Two Source")
+
+    await act(async () => {
+      resolveProfileOneStreams?.([
+        { name: "Profile One Source", url: "https://fixture.invalid/profile-one.mp4" },
+      ])
+      await settle()
+    })
+    expect(container.textContent).not.toContain("Profile One Source")
+    expect(container.textContent).toContain("Profile Two Source")
+
+    await switchProfile("Movie Night", "Viewer")
+    await enterSearch("profile needle")
+    expect(resolveProfileOneSearch).toBeDefined()
+    await switchProfile("Viewer", "Movie Night")
+    await enterSearch("profile needle")
+    expect(container.textContent).toContain("Profile Two Search Result")
+    await act(async () => {
+      resolveProfileOneSearch?.([
+        { id: "profile-one-result", type: "movie", name: "Profile One Search Result" },
+      ])
+      await settle()
+    })
+    expect(container.textContent).toContain("Profile Two Search Result")
+    expect(container.textContent).not.toContain("Profile One Search Result")
+  } finally {
+    await act(async () => root.unmount())
+    client.clear()
+    container.remove()
+    appMocks.api.mockImplementation(previousApiImplementation ?? defaultAppApi)
+    vi.mocked(loadCatalog).mockImplementation(previousCatalogImplementation!)
+    coreMocks.loadStreams.mockImplementation(previousStreamsImplementation!)
     window.history.replaceState({}, "", "/")
     localStorage.clear()
   }
