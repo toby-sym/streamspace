@@ -298,7 +298,11 @@ let shuttingDown = false
 async function shutdown() {
   if (shuttingDown) return
   shuttingDown = true
-  await Promise.all(servers.map((server) => new Promise((resolve) => server.close(resolve))))
+  const closed = Promise.all(
+    servers.map((server) => new Promise((resolve) => server.close(resolve))),
+  )
+  servers.forEach((server) => server.closeAllConnections())
+  await closed
   rmSync(tempDir, { recursive: true, force: true })
   process.exit(0)
 }
