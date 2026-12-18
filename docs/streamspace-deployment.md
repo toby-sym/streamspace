@@ -201,34 +201,81 @@ target host is verified and approved:
    Coolify host in the Compose project directory, using the release root file:
 
    ```sh
+   set +x
    docker compose -f compose.yaml ps
-   docker compose -f compose.yaml exec -T postgres pg_isready -U conduit -d conduit
-   docker compose -f compose.yaml exec -T server wget --quiet --tries=1 --spider http://127.0.0.1:3000/health
-   docker compose -f compose.yaml exec -T web wget --quiet --tries=1 --spider http://127.0.0.1:8080/health
-   curl --fail --show-error --silent "${CONDUIT_URL}/health"
+   docker compose -f compose.yaml exec -T postgres sh -ec 'pg_isready -q -U conduit -d conduit && echo "database accepts connections"'
+   docker compose -f compose.yaml exec -T server sh -ec \
+     'body=$(wget -q -O - http://127.0.0.1:3000/health 2>/dev/null) &&
+      test "$body" = "{\"status\":\"ok\"}" &&
+      echo "server API health OK"'
+   docker compose -f compose.yaml exec -T web sh -ec \
+     'body=$(wget -q -O - http://127.0.0.1:8080/health 2>/dev/null) &&
+      test "$body" = "{\"status\":\"ok\"}" &&
+      echo "web proxy reaches API"'
+   : "${CONDUIT_URL:?Set the non-secret public origin in this shell}"
+   if public_health=$(curl --silent --fail --max-time 10 \
+     "${CONDUIT_URL%/}/health" 2>/dev/null) &&
+     [ "$public_health" = '{"status":"ok"}' ]; then
+     echo "public route reaches API"
+   else
+     echo "public /health check failed; check DNS, TLS, and Coolify/Tunnel host routing" >&2
+     exit 1
+   fi
    ```
 
    Set `CONDUIT_URL` in the shell to the same non-secret public origin used in
-   Coolify before running the final `curl` command.
+   Coolify before running the final check. Do not enable shell tracing (`set
+   -x`) or verbose HTTP output; the checks print only generic results and never
+   echo the public origin.
 
-   PostgreSQL and server have Compose healthchecks; `web` does not. The `web`
-   command checks the Nginx `/health` proxy, and the final command checks the
-   public HTTPS route. The server route returns `{"status":"ok"}` but does
-   not itself query PostgreSQL. Check the server startup logs for migration and
-   database errors as well; the server image runs migrations before starting
-   the API.
+   Expect `postgres` and `server` to become `healthy` in `compose ps`; `web`
+   has no Compose healthcheck and should be `running`. PostgreSQL's check proves
+   that it accepts connections. The direct server check verifies the existing
+   API `/health` response. The web check compares that same response through
+   Nginx, so an HTML fallback, wrong upstream, or proxy error cannot pass as a
+   healthy web/API route. The public check makes the same comparison through
+   HTTPS, Coolify, and the Tunnel. These checks do not query PostgreSQL from the
+   API. The server image runs migrations before starting; if PostgreSQL is
+   ready but the server is not, inspect the private server startup log for
+   migration or database connection errors.
+
+   After signing in with a test account, a successful same-origin
+   `/v1/bootstrap` request and loaded profile view verifies authenticated API
+   access plus the household/profile database reads. In browser developer tools,
+   inspect the request status only; its response contains account and profile
+   data. Do not copy response bodies, cookies, authorization headers, HAR files,
+   or full request URLs into logs or chat. If container health passes but
+   bootstrap fails, distinguish session/cookie or forwarded-scheme failures
+   from server/database errors using the status and private server logs.
 
 5. Open the HTTPS site and create Toby's owner account using the setup token.
    After successful registration, set `CONDUIT_BOOTSTRAP_MODE=manual`, remove
    the token from Coolify, and redeploy. The Compose file passes an empty value
    when the secret is unset; confirm it is blank at runtime and the owner can
    still sign in.
-6. Complete the day-one acceptance checks through the actual browser URL:
-   account recovery, profile creation and switching, add-on install, manifest
-   and catalog requests, source selection, direct browser playback, seeking,
-   and saved watch progress after reload. Confirm browser Network shows media
-   requests going to the selected source host rather than the app host. Do not
-   use a personal add-on URL as a fixture.
+6. Verify application, add-on, and media readiness separately through the
+   actual browser URL:
+   - **Application/account:** complete account recovery, profile creation and
+     switching, and confirm the authenticated bootstrap/profile view loads.
+     Use a disposable test account/profile for checks that change account data.
+     This exercises the API and database reads; `/health` alone does not.
+   - **Add-on:** install a legal synthetic or otherwise authorized manifest,
+     on the disposable test profile, then verify manifest install, catalog
+     listing, and source listing as separate steps. A healthy app does not
+     establish that an add-on is reachable or compatible. If a step fails,
+     inspect the request outcome and browser console error class for CORS,
+     mixed content, or manifest/resource errors; do not copy URLs or response
+     bodies. Do not use a personal add-on URL as a fixture.
+   - **Media:** select a listed source and confirm the media element decodes,
+     playback advances, seeking works, and watch progress survives reload.
+     In Network, inspect status, content type, and byte-range response (`206`)
+     where used; confirm the request destination is the selected source host,
+     not the app/API host. Do not copy or log the full media URL, query string,
+     request headers, or cookies. If source listing succeeds but a media
+     request fails, diagnose that media request separately. If it succeeds but
+     playback fails, check browser codec/container support and CORS or
+     mixed-content errors. Keep media direct; do not proxy it through Coolify
+     or the Tunnel.
 
 ## Later updates
 
