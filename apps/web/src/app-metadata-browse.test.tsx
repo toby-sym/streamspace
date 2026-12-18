@@ -142,6 +142,9 @@ it.each([320, 390])(
       await settle()
 
       expect(container.textContent).toContain("Set up your first add-on")
+      expect(container.querySelector('[role="status"]')?.textContent).toContain(
+        "Set up your first add-on",
+      )
       const addAddon = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
         (button) => button.textContent?.trim() === "Add an add-on",
       )

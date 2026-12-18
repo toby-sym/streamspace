@@ -41,11 +41,16 @@ describe("AppSidebar", () => {
       const button = nav.querySelector<HTMLButtonElement>(`[data-section="${section}"]`)
       expect(button).not.toBeNull()
       expect(button?.className).toContain("size-11")
-      expect(
-        [...(button?.querySelectorAll("span") ?? [])].find((span) =>
-          span.className.includes("md:hidden"),
-        )?.textContent,
-      ).toBe(label)
+      const visibleLabel = [...(button?.querySelectorAll("span") ?? [])].find((span) =>
+        span.className.includes("md:hidden"),
+      )
+      expect(visibleLabel?.textContent).toBe(label)
+      expect(visibleLabel?.className).toContain("text-[10px]")
+      const tooltip = [...(button?.querySelectorAll("span") ?? [])].find((span) =>
+        span.className.includes("pointer-events-none"),
+      )
+      expect(tooltip?.className).toContain("hidden")
+      expect(tooltip?.className).toContain("md:block")
     }
     expect(nav.querySelector('[data-section="library"]')?.getAttribute("aria-current")).toBe("page")
   })

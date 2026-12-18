@@ -1,5 +1,6 @@
 import { Button } from "./ui/button"
 import { Card } from "./ui/card"
+import { catalogFailureMessage } from "../lib/addon-diagnostics"
 
 export function HomeCatalogFailure({
   count,
@@ -27,9 +28,17 @@ export function HomeCatalogFailure({
           <summary className="cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-300">
             Show first error
           </summary>
-          <p className="mt-2 max-w-xl break-words">{firstError}</p>
+          <p className="mt-2 max-w-xl break-words">{catalogFailureMessage(firstError)}</p>
         </details>
-        <Button size="sm" variant="secondary" disabled={retrying} onClick={onRetry}>
+        <Button
+          size="sm"
+          variant="secondary"
+          aria-disabled={retrying}
+          className={retrying ? "cursor-wait opacity-70" : undefined}
+          onClick={() => {
+            if (!retrying) onRetry()
+          }}
+        >
           {retrying ? "Retrying…" : "Retry catalogs"}
         </Button>
         <Button size="sm" variant="secondary" onClick={onManageAddons}>
