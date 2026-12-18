@@ -23,6 +23,7 @@ import { Card } from "./ui/card"
 import { PageHeader, pageClassName } from "./ui/page"
 import { Select } from "./ui/select"
 import { EmptyState } from "./ui/empty-state"
+import { PosterArtwork } from "./poster-artwork"
 
 type Filter = "all" | "movie" | "series"
 
@@ -253,21 +254,7 @@ export function LibraryView({
                     aria-label={`View ${catalogItem.name}`}
                     onClick={() => onSelect(catalogItem, resume)}
                   >
-                    {catalogItem.poster ? (
-                      <img
-                        className="h-full w-full object-cover"
-                        src={catalogItem.poster}
-                        alt=""
-                        loading="lazy"
-                        decoding="async"
-                        width={300}
-                        height={450}
-                      />
-                    ) : (
-                      <div className="grid h-full place-items-center text-zinc-600">
-                        <Film />
-                      </div>
-                    )}
+                    <PosterArtwork src={catalogItem.poster} />
                   </button>
                   {percent > 0 && (
                     <span className="pointer-events-none absolute inset-x-0 bottom-0 h-1 bg-zinc-700/90">

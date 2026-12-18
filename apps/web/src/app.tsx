@@ -67,6 +67,7 @@ import { DiscoverView, type DiscoverSelection } from "./components/discover-view
 import { VirtualVerticalList } from "./components/virtual-vertical-list"
 import { FullscreenToggle } from "./components/fullscreen-toggle"
 import { BrowsePosterMenu } from "./components/browse-poster-menu"
+import { PosterArtwork } from "./components/poster-artwork"
 import { QueueDrawer, QueueIcon, QueueNotice } from "./components/queue"
 import { useQueueControls } from "./lib/use-queue"
 import { StreamspaceMark } from "./components/streamspace-mark"
@@ -1886,21 +1887,7 @@ function CatalogShelf({
           <div className="group relative" key={`${item.type}:${item.id}`}>
             <button className="w-full text-left" onClick={() => onSelect(item)}>
               <div className={posterCoverClass}>
-                {item.poster ? (
-                  <img
-                    className="h-full w-full object-cover"
-                    src={item.poster}
-                    alt=""
-                    loading="lazy"
-                    decoding="async"
-                    width={300}
-                    height={450}
-                  />
-                ) : (
-                  <div className="grid h-full place-items-center text-zinc-600">
-                    <Film />
-                  </div>
-                )}
+                <PosterArtwork src={item.poster} />
               </div>
             </button>
             <div className="mt-2 flex items-start gap-1">

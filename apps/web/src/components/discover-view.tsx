@@ -15,6 +15,7 @@ import { Select } from "./ui/select"
 import { EmptyState } from "./ui/empty-state"
 import { Button } from "./ui/button"
 import { catalogItemDetailsLabel, mediaTypeLabel } from "../lib/catalog-title"
+import { PosterArtwork } from "./poster-artwork"
 
 export interface DiscoverSelection {
   addonId?: string
@@ -240,21 +241,7 @@ export function DiscoverView({
                     onClick={() => onSelect(item)}
                   >
                     <div className={posterCoverClass}>
-                      {item.poster ? (
-                        <img
-                          className="h-full w-full object-cover"
-                          src={item.poster}
-                          alt=""
-                          loading="lazy"
-                          decoding="async"
-                          width={300}
-                          height={450}
-                        />
-                      ) : (
-                        <div className="grid h-full place-items-center text-zinc-600">
-                          <Film />
-                        </div>
-                      )}
+                      <PosterArtwork src={item.poster} />
                     </div>
                   </button>
                   <div className="mt-2 flex items-start gap-1">
