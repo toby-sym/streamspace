@@ -29,7 +29,7 @@ export function BrowsePosterMenu({
   const library = useLibraryToggle(profileId, item)
   const queue = useQueueControls(profileId)
   const metadata = useQuery({
-    queryKey: ["poster-status-meta", item.type, item.id, addons.map((addon) => addon.id)],
+    queryKey: ["meta", item.type, item.id, addons.map((addon) => addon.id)],
     enabled: item.type === "series" && progress.length > 0,
     queryFn: () => firstMetadata(addons, item),
   })
