@@ -97,12 +97,15 @@ export function ContinueWatching({
   const entries = useContinueWatchingEntries(items, addons, watchedProgress)
   if (entries.length === 0) return null
   return (
-    <section>
+    <section className="border-t-2 border-amber-400/50 pt-4">
       <div className="mb-4 flex items-center justify-between gap-4">
-        <h2 className="font-display text-xl font-semibold">Continue Watching</h2>
+        <div className="min-w-0">
+          <h2 className="font-display text-xl font-semibold">Continue Watching</h2>
+          <p className="mt-1 text-xs text-zinc-400">Pick up where you left off in this profile.</p>
+        </div>
         {entries.length > 0 && (
           <button
-            className="text-xs font-semibold text-zinc-400 transition hover:text-amber-300"
+            className="shrink-0 rounded-md px-2 py-1.5 text-xs font-semibold text-zinc-300 transition hover:text-amber-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 motion-reduce:transition-none"
             onClick={onSeeMore}
           >
             See all
