@@ -381,7 +381,7 @@ body {
 .web-player-seek {
   appearance: none;
   -webkit-appearance: none;
-  height: 16px;
+  height: 44px;
   background: transparent;
 }
 
