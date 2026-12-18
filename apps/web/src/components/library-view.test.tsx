@@ -12,9 +12,21 @@ import { LibraryView } from "./library-view"
 ).IS_REACT_ACT_ENVIRONMENT = true
 
 const mocks = vi.hoisted(() => ({
-  api: vi.fn<(path: string) => Promise<{ items: WatchProgress[] }>>(),
+  api: vi.fn<(path: string, init?: RequestInit) => Promise<unknown>>(),
 }))
 vi.mock("../lib/api", async (original) => ({ ...(await original<object>()), api: mocks.api }))
+vi.mock("../lib/core", async (original) => ({
+  ...(await original<object>()),
+  coreValue: (action: { type?: string; items?: unknown[] }) =>
+    action.type === "orderLibrary" ? (action.items ?? []).map((_item, index) => index) : null,
+}))
+vi.mock("./virtual-poster-grid", () => ({
+  VirtualPosterGrid: ({ items, renderItem }: {
+    items: unknown[]
+    renderItem: (item: never) => ReactNode
+  }) => <div>{items.map((item, index) => <span key={index}>{renderItem(item as never)}</span>)}</div>,
+}))
+vi.mock("./poster-watch-status", () => ({ PosterWatchStatus: () => null }))
 
 describe("LibraryView", () => {
   let root: Root
@@ -108,5 +120,71 @@ describe("LibraryView", () => {
 
     expect(host.querySelector('[role="alert"]')).toBeNull()
     expect(host.textContent).toContain("Nothing saved yet")
+  })
+
+  it("lets a phone user retry a failed remove from the Library actions menu", async () => {
+    const savedItem = {
+      id: "fixture-movie",
+      type: "movie" as const,
+      name: "Fixture Movie",
+      createdAt: "2026-12-18T00:00:00.000Z",
+      updatedAt: "2026-12-18T00:00:00.000Z",
+    }
+    let removed = false
+    let deleteAttempts = 0
+    let rejectFirstDelete: (error: Error) => void = () => undefined
+    mocks.api.mockImplementation(async (path, init = {}) => {
+      if (path.endsWith("/library") && init.method !== "DELETE") {
+        return { items: removed ? [] : [savedItem] }
+      }
+      if (path.endsWith("/queue")) return { items: [] }
+      if (path.endsWith("/progress?view=status&limit=1000")) return { items: [] }
+      if (path.endsWith("/library/movie/fixture-movie") && init.method === "DELETE") {
+        deleteAttempts++
+        if (deleteAttempts === 1) {
+          return new Promise((_resolve, reject) => {
+            rejectFirstDelete = reject
+          })
+        }
+        removed = true
+        return undefined
+      }
+      throw new Error(`Unexpected fixture request: ${path}`)
+    })
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 320 })
+    await render(
+      <LibraryView profileId="profile-one" addons={[]} onSelect={() => undefined} />,
+    )
+
+    const actions = [...host.querySelectorAll("button")].find(
+      (button) => button.getAttribute("aria-label") === "Actions for Fixture Movie",
+    )
+    expect(actions).toBeTruthy()
+    await act(async () => actions?.click())
+    const remove = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
+      (button) => button.textContent?.includes("Remove from library"),
+    )
+    expect(remove).toBeTruthy()
+    await act(async () => remove?.click())
+    expect(host.textContent).toContain("Removing from library…")
+    expect(host.textContent).toContain("Fixture Movie")
+    await act(async () => {
+      rejectFirstDelete(new Error("private profile endpoint detail"))
+      await new Promise((resolve) => setTimeout(resolve, 30))
+    })
+
+    const alert = host.querySelector('[role="alert"]')
+    expect(alert?.textContent).toContain("Couldn't update the library.")
+    expect(alert?.textContent).toContain("Try again")
+    expect(alert?.textContent).not.toContain("private profile endpoint")
+    const retry = alert?.querySelector("button")
+    await act(async () => {
+      retry?.click()
+      await new Promise((resolve) => setTimeout(resolve, 60))
+    })
+
+    expect(deleteAttempts).toBe(2)
+    expect(host.textContent).toContain("Nothing saved yet")
+    expect(host.querySelector('[role="alert"]')).toBeNull()
   })
 })
