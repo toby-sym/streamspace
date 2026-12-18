@@ -71,6 +71,7 @@ import { PosterArtwork } from "./components/poster-artwork"
 import { QueueDrawer, QueueIcon, QueueNotice } from "./components/queue"
 import { useQueueControls } from "./lib/use-queue"
 import { StreamspaceMark } from "./components/streamspace-mark"
+import { HomeCatalogFailure } from "./components/home-catalog-failure"
 import { clearLegacyProgressOutbox, clearProgressOutbox, flushProgressOutbox } from "./lib/progress"
 import {
   createWatchPartySession,
@@ -95,7 +96,21 @@ export function App() {
   }, [session.data?.user, session.error, session.isPending])
 
   if (session.isPending && !isDesktop()) {
-    return <CenteredMessage>Starting Streamspace…</CenteredMessage>
+    return (
+      <CenteredMessage>
+        <div className="space-y-4">
+          <p role="status">Starting Streamspace…</p>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => void session.refetch()}
+            disabled={session.isRefetching}
+          >
+            {session.isRefetching ? "Checking…" : "Check again"}
+          </Button>
+        </div>
+      </CenteredMessage>
+    )
   }
   if (window.location.pathname === "/recover/admin") {
     return <AdminRecoveryScreen />
@@ -919,7 +934,22 @@ function AuthenticatedApp({
   if (bootstrap.isError) {
     return (
       <CenteredMessage>
-        Could not connect to the Streamspace server: {bootstrap.error.message}
+        <div className="max-w-md space-y-4">
+          <div>
+            <p role="alert" className="font-medium text-zinc-100">
+              Could not connect to the Streamspace server.
+            </p>
+            <p className="mt-2 text-sm">{bootstrap.error.message}</p>
+          </div>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => void bootstrap.refetch()}
+            disabled={bootstrap.isFetching}
+          >
+            {bootstrap.isFetching ? "Trying again…" : "Try again"}
+          </Button>
+        </div>
       </CenteredMessage>
     )
   }
@@ -1711,26 +1741,13 @@ function MediaHome({
           }
           if (feedItem.kind === "error") {
             return (
-              <Card
-                role="status"
-                className="flex flex-wrap items-center justify-between gap-3 border-red-900/70 bg-red-950/30 p-3 text-sm text-red-200"
-              >
-                <span>
-                  {feedItem.errors.length} catalog request
-                  {feedItem.errors.length === 1 ? "" : "s"} couldn&apos;t load.
-                </span>
-                <div className="flex flex-wrap items-center gap-3">
-                  <details className="text-xs text-red-100/80">
-                    <summary className="cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-300">
-                      Show first error
-                    </summary>
-                    <p className="mt-2 max-w-xl break-words">{feedItem.errors[0]}</p>
-                  </details>
-                  <Button size="sm" variant="secondary" onClick={onManageAddons}>
-                    Manage add-ons
-                  </Button>
-                </div>
-              </Card>
+              <HomeCatalogFailure
+                count={feedItem.errors.length}
+                firstError={feedItem.errors[0] ?? "Catalog request failed."}
+                retrying={catalogs.isFetching}
+                onRetry={() => void catalogs.refetch()}
+                onManageAddons={onManageAddons}
+              />
             )
           }
           const { row } = feedItem
