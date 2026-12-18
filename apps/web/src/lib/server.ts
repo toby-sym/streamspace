@@ -18,13 +18,13 @@ export const DEFAULT_SERVER_URL = runtimeDefaultServerUrl()
 
 export function normalizeServerUrl(value: string): string {
   const input = value.trim()
-  if (!input) throw new Error("Enter your conduit server address.")
+  if (!input) throw new Error("Enter your server address.")
 
   let url: URL
   try {
     url = new URL(input)
   } catch {
-    throw new Error("Enter a complete URL, such as https://conduit.example.com.")
+    throw new Error("Enter a complete URL, such as https://streamspace.example.com.")
   }
 
   if (url.protocol !== "http:" && url.protocol !== "https:") {
@@ -92,7 +92,7 @@ export async function testConduitServer(
 
   const body = (await response.json().catch(() => null)) as { status?: unknown } | null
   if (body?.status !== "ok") {
-    throw new Error("This does not appear to be a conduit server.")
+    throw new Error("This server is not compatible with Streamspace.")
   }
   return normalized
 }

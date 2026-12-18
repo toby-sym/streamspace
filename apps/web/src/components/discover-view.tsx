@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef } from "react"
 import { useInfiniteQuery } from "@tanstack/react-query"
 import { Compass, Film, LoaderCircle } from "lucide-react"
 import type { InstalledAddon } from "../lib/api"
+import { catalogFailureMessage } from "../lib/addon-diagnostics"
 import { loadCatalog, type CatalogItem } from "../lib/core"
+import { ADDON_REQUEST_TIMEOUT_MS, withTimeout } from "../lib/async-timeout"
 import { genreFilterOptions } from "../lib/discover"
 import { posterCoverClass, posterTitleClass } from "../lib/poster-layout"
 import { Card } from "./ui/card"
@@ -12,7 +14,9 @@ import { VirtualPosterGrid } from "./virtual-poster-grid"
 import { PageHeader, pageClassName } from "./ui/page"
 import { Select } from "./ui/select"
 import { EmptyState } from "./ui/empty-state"
-import { mediaTypeLabel } from "../lib/catalog-title"
+import { Button } from "./ui/button"
+import { catalogItemDetailsLabel, mediaTypeLabel } from "../lib/catalog-title"
+import { PosterArtwork } from "./poster-artwork"
 
 export interface DiscoverSelection {
   addonId?: string
@@ -27,12 +31,14 @@ export function DiscoverView({
   selection,
   onChange,
   onSelect,
+  onManageAddons,
 }: {
   profileId: string
   addons: InstalledAddon[]
   selection: DiscoverSelection
   onChange: (selection: DiscoverSelection) => void
   onSelect: (item: CatalogItem) => void
+  onManageAddons?: () => void
 }) {
   const catalogs = useMemo(
     () =>
@@ -68,6 +74,19 @@ export function DiscoverView({
     : genreExtra?.isRequired
       ? genres[0]
       : undefined
+  const hasAlternativeGenre = genreExtra
+    ? genreExtra.isRequired
+      ? genres.some((candidate) => candidate !== genre)
+      : Boolean(genre) || genres.length > 0
+    : false
+  const alternativeFilters = [
+    ...(typeCatalogs.length > 1 ? ["catalog"] : []),
+    ...(types.length > 1 ? ["media type"] : []),
+    ...(hasAlternativeGenre ? ["genre"] : []),
+  ]
+  const emptyCatalogDescription = alternativeFilters.length
+    ? `The add-on responded, but returned no titles. Try a different ${choiceList(alternativeFilters)} using the controls above.`
+    : `The add-on responded, but returned no titles. This is the only enabled catalog for ${mediaTypeLabel(type)}. Manage add-ons to enable or install another catalog.`
 
   useEffect(() => {
     if (!selected) return
@@ -91,10 +110,14 @@ export function DiscoverView({
     enabled: Boolean(selected),
     initialPageParam: 0,
     queryFn: ({ pageParam }) =>
-      loadCatalog(selected!.addon.manifestUrl, selected!.catalog.type, selected!.catalog.id, [
-        ...(genre ? [{ name: "genre", value: genre }] : []),
-        ...(pageParam > 0 ? [{ name: "skip", value: String(pageParam) }] : []),
-      ]),
+      withTimeout(
+        loadCatalog(selected!.addon.manifestUrl, selected!.catalog.type, selected!.catalog.id, [
+          ...(genre ? [{ name: "genre", value: genre }] : []),
+          ...(pageParam > 0 ? [{ name: "skip", value: String(pageParam) }] : []),
+        ]),
+        ADDON_REQUEST_TIMEOUT_MS,
+        "add-on catalog timed out",
+      ),
     getNextPageParam: (lastPage, pages) => {
       if (lastPage.length === 0) return undefined
       const previousIds = new Set(
@@ -155,20 +178,21 @@ export function DiscoverView({
             `${catalog.name ?? formatLabel(catalog.id)} · ${addon.manifest.name}`,
           ])}
         />
-        <Select
-          label="Genre"
-          value={genre ?? ""}
-          disabled={!genreExtra}
-          onChange={(nextGenre) =>
-            onChange({
-              type,
-              addonId: selected?.addon.id,
-              catalogId: selected?.catalog.id,
-              genre: nextGenre || undefined,
-            })
-          }
-          options={genreFilterOptions(genreExtra)}
-        />
+        {genreExtra && (
+          <Select
+            label="Genre"
+            value={genre ?? ""}
+            onChange={(nextGenre) =>
+              onChange({
+                type,
+                addonId: selected?.addon.id,
+                catalogId: selected?.catalog.id,
+                genre: nextGenre || undefined,
+              })
+            }
+            options={genreFilterOptions(genreExtra)}
+          />
+        )}
       </div>
 
       <section className="mt-9">
@@ -178,15 +202,58 @@ export function DiscoverView({
           </div>
         )}
         {results.isError && (
-          <Card className="border-red-900/70 bg-red-950/30 p-5 text-sm text-red-200">
-            {results.error.message}
+          <Card
+            role="alert"
+            className="border-amber-400/25 bg-amber-400/5 p-5 text-sm text-amber-100"
+          >
+            <h2 className="font-semibold">Catalog unavailable</h2>
+            <p className="mt-1 leading-5">{catalogFailureMessage(results.error)}</p>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <Button
+                type="button"
+                aria-disabled={results.isFetching}
+                className={results.isFetching ? "cursor-wait opacity-70" : undefined}
+                onClick={() => {
+                  if (!results.isFetching) void results.refetch()
+                }}
+              >
+                {results.isFetching ? "Retrying…" : "Try again"}
+              </Button>
+              {onManageAddons && (
+                <Button type="button" variant="secondary" onClick={onManageAddons}>
+                  Manage add-ons
+                </Button>
+              )}
+            </div>
           </Card>
         )}
-        {!selected && (
-          <EmptyState icon={Compass} title="No catalogs yet" description="Install an add-on with catalogs to start discovering." />
+        {!selected && !results.isError && (
+          <EmptyState
+            icon={Compass}
+            title="No catalogs yet"
+            description="Discover uses catalogs from enabled add-ons. Enable an installed catalog add-on or install one to start browsing."
+            actions={
+              onManageAddons && (
+                <Button type="button" onClick={onManageAddons}>
+                  Manage add-ons
+                </Button>
+              )
+            }
+          />
         )}
-        {results.data && items.length === 0 && !results.isFetching && (
-          <EmptyState icon={Film} title="No titles" description="This catalog returned no titles." />
+        {results.data && items.length === 0 && !results.isFetching && !results.isError && (
+          <EmptyState
+            icon={Film}
+            title="No titles in this catalog"
+            description={emptyCatalogDescription}
+            actions={
+              alternativeFilters.length === 0 && onManageAddons ? (
+                <Button type="button" onClick={onManageAddons}>
+                  Manage add-ons
+                </Button>
+              ) : undefined
+            }
+          />
         )}
         {items.length > 0 && (
           <>
@@ -195,27 +262,22 @@ export function DiscoverView({
               itemKey={(item) => `${item.type}:${item.id}`}
               renderItem={(item) => (
                 <>
-                  <button className="w-full text-left" onClick={() => onSelect(item)}>
+                  <button
+                    className="w-full rounded-xl text-left outline-none"
+                    type="button"
+                    aria-label={catalogItemDetailsLabel(item.name)}
+                    onClick={() => onSelect(item)}
+                  >
                     <div className={posterCoverClass}>
-                      {item.poster ? (
-                        <img
-                          className="h-full w-full object-cover"
-                          src={item.poster}
-                          alt=""
-                          loading="lazy"
-                          decoding="async"
-                          width={300}
-                          height={450}
-                        />
-                      ) : (
-                        <div className="grid h-full place-items-center text-zinc-600">
-                          <Film />
-                        </div>
-                      )}
+                      <PosterArtwork src={item.poster} />
                     </div>
                   </button>
                   <div className="mt-2 flex items-start gap-1">
-                    <button className="min-w-0 flex-1 text-left" onClick={() => onSelect(item)}>
+                    <button
+                      className="min-w-0 flex-1 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                      type="button"
+                      onClick={() => onSelect(item)}
+                    >
                       <p className={posterTitleClass}>{item.name}</p>
                     </button>
                     <BrowsePosterMenu
@@ -249,9 +311,13 @@ export function DiscoverView({
   )
 }
 
-
 function formatLabel(value: string) {
   return value.replaceAll("-", " ").replace(/\b\w/g, (character) => character.toUpperCase())
+}
+
+function choiceList(choices: string[]) {
+  if (choices.length < 2) return choices[0] ?? "option"
+  return `${choices.slice(0, -1).join(", ")}, or ${choices.at(-1)}`
 }
 
 function deduplicate(items: CatalogItem[]): CatalogItem[] {

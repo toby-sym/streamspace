@@ -37,6 +37,7 @@ import {
   type Profile,
 } from "../lib/api"
 import { API_URL, authClient } from "../lib/auth"
+import { CLIENT_BUILD_VERSION } from "../lib/build-info"
 import { isDesktop, prepareNativeTextSave } from "../lib/desktop"
 import {
   connectApiKey,
@@ -153,7 +154,7 @@ const settingsEntries: SettingsEntry[] = [
   {
     id: "about",
     group: "About",
-    title: "About conduit",
+    title: "About Streamspace",
     description: "Project, privacy, and licenses",
     keywords: "contributors supporters attribution version",
     icon: BadgeInfo,
@@ -629,13 +630,13 @@ function AppearanceSettings({ preferences, update }: PreferencePageProps) {
         <SettingRow
           icon={Palette}
           title="Theme"
-          description="Choose how conduit follows your desktop appearance"
+          description="Choose how Streamspace follows your desktop appearance"
         >
           <Select
             value={preferences.theme}
             onChange={(value) => update("theme", value as DevicePreferences["theme"])}
             options={[
-              ["dark", "conduit dark"],
+              ["dark", "Streamspace dark"],
               ["system", "System default"],
             ]}
           />
@@ -659,7 +660,7 @@ function AppearanceSettings({ preferences, update }: PreferencePageProps) {
         <SettingRow
           icon={Eye}
           title="App language"
-          description="conduit currently follows your system language"
+          description="Streamspace currently follows your system language"
         >
           <span className="text-sm text-zinc-400">System default</span>
         </SettingRow>
@@ -1049,7 +1050,7 @@ function IntegrationsSettings({ profile }: { profile: Profile }) {
         <InfoAction
           icon={Link2}
           title="Stremio add-ons"
-          description="conduit uses the add-ons installed for your active profile directly."
+          description="Streamspace uses the add-ons installed for your active profile directly."
         />
       </Section>
     </div>
@@ -1260,14 +1261,21 @@ function AboutSettings() {
       <Section title="About">
         <InfoAction
           icon={Heart}
-          title="Supporters & contributors"
-          description="conduit is open source and built by its community."
+          title="Streamspace project"
+          description="A self-hosted media space built on the Conduit project."
+          href="https://github.com/toby-sym/streamspace"
+        />
+        <Divider />
+        <InfoAction
+          icon={Heart}
+          title="Original project & attribution"
+          description="Streamspace is a fork of Conduit by David van der Klay."
           href="https://github.com/davidvanderklay/conduit"
         />
         <Divider />
         <InfoAction
           icon={ShieldCheck}
-          title="Privacy policy"
+          title="Privacy & data model"
           description="Your account, profile, library, and viewing data stay on the server you choose."
           href="https://github.com/davidvanderklay/conduit#data-and-privacy-model"
         />
@@ -1275,14 +1283,22 @@ function AboutSettings() {
         <InfoAction
           icon={BadgeInfo}
           title="Licenses & attribution"
-          description="conduit is MIT licensed and includes open-source software listed in THIRD_PARTY_NOTICES.md."
-          href="https://github.com/davidvanderklay/conduit/blob/main/THIRD_PARTY_NOTICES.md"
+          description="Streamspace retains Conduit's MIT license in the source repository."
+          href="https://github.com/toby-sym/streamspace/blob/main/LICENSE"
+        />
+        <Divider />
+        <InfoAction
+          icon={BadgeInfo}
+          title="Third-party notices"
+          description="Review notices for the open-source software included with Streamspace."
+          href="https://github.com/toby-sym/streamspace/blob/main/THIRD_PARTY_NOTICES.md"
         />
       </Section>
       <Section title="Application">
         <div className="grid gap-4 p-5 text-sm sm:grid-cols-2">
-          <Stat label="Application" value="conduit" />
+          <Stat label="Application" value="Streamspace" />
           <Stat label="Client" value={isDesktop() ? "Desktop" : "Web"} />
+          <Stat label="Version" value={CLIENT_BUILD_VERSION} />
         </div>
       </Section>
     </div>
@@ -1539,17 +1555,22 @@ function DataSettings({
       <Section title="Migrate" description="Bring a Stremio account or Nuvio profile into this profile.">
         <MigrateSettings profile={profile} onBackup={exportProfile} />
       </Section>
-      <Section title="Export" description="Move this profile between conduit servers.">
+      <Section
+        title="Export"
+        description="Move this profile between compatible Conduit and Streamspace servers."
+      >
         <div className="p-5">
           <p className="text-sm leading-6 text-zinc-400">
-            Exports include the profile, library, watch history, add-on order, and device
-            preferences.
+            Exports include the profile name and kids setting, library, watch progress and history,
+            saved playback-source details, add-on snapshots and order, and device preferences.
+            Saved source keys can contain stream URLs, so store every export securely.
           </p>
           <label className="mt-4 flex max-w-2xl cursor-pointer items-center justify-between gap-6 text-sm text-zinc-200">
             <span>
               Include add-on URLs
               <span className="mt-1 block text-xs text-amber-300">
-                URLs can contain credentials. Store this file securely.
+                Manifest URLs may contain credentials. Saved source keys can contain stream URLs
+                even when this is off.
               </span>
             </span>
             <input
@@ -1580,15 +1601,24 @@ function DataSettings({
           </Button>
         </div>
       </Section>
-      <Section title="Import" description="Preview changes before applying them.">
+      <Section
+        title="Import"
+        description="Choose a target profile, preview the file, and review how its data will change."
+      >
         <div className="p-5">
+          <p className="mb-4 max-w-3xl text-sm leading-6 text-zinc-400">
+            Merge adds and updates matching entries from the archive while keeping unrelated
+            destination data. Replace clears this profile&apos;s library, history, and add-ons first.
+            Both update the target profile&apos;s name and kids setting; accounts and other profiles
+            stay separate.
+          </p>
           <label className="flex max-w-3xl cursor-pointer items-center gap-4 rounded-xl border border-dashed border-zinc-700 bg-zinc-950/50 p-4 transition hover:border-amber-400/50 hover:bg-amber-400/[.03]">
             <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-zinc-800 text-zinc-300">
               <Upload size={19} />
             </span>
             <span className="min-w-0 flex-1">
               <span className="block text-sm font-medium text-zinc-200">
-                {importFilename || "Choose a conduit export"}
+                {importFilename || "Choose a compatible profile export"}
               </span>
               <span className="mt-1 block text-xs text-zinc-400">
                 JSON files up to 10 MiB · changes are previewed first

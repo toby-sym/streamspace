@@ -184,6 +184,14 @@ must be running and your user must be able to access it. They do not use your
 development database. Web tests require the generated `packages/core/pkg`
 output from `pnpm core:build`.
 
+For a short add-on, source retry, profile, progress, and browser-navigation
+check, use the [local web smoke path](local-smoke.md). It includes a
+loopback-only add-on and generated playback fixture without adding media or
+browser automation dependencies to the test suite.
+
+For large catalog rendering, lazy poster loading, and missing-artwork checks,
+see [Large catalog grid checks](large-catalog-grid.md).
+
 The full repository commands below also include desktop/native Rust checks
 and tests. They require the desktop dependencies; root task commands use a
 POSIX shell, so use Nix or a suitable Linux/WSL environment for those commands

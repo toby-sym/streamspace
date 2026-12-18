@@ -197,6 +197,30 @@ export function progressForVideo(
     .sort((a, b) => timestamp(b.updatedAt) - timestamp(a.updatedAt))[0]
 }
 
+export type SeriesEpisodeRecommendationLabel = "Resume" | "Next up" | "Start here"
+
+/** Describes why the selected episode is the useful starting point in a series list. */
+export function seriesEpisodeRecommendationLabel(
+  progress: WatchProgress[],
+  target: Video,
+  mediaId: string,
+  historyLoaded: boolean,
+): SeriesEpisodeRecommendationLabel | undefined {
+  const targetProgress = progressForVideo(progress, target, mediaId)
+  if (targetProgress && !targetProgress.watched && targetProgress.positionMs >= 1_000) {
+    return "Resume"
+  }
+
+  const hasHistory = progress.some(
+    (entry) =>
+      entry.mediaType === "series" &&
+      entry.mediaId === mediaId &&
+      (entry.watched || entry.positionMs >= 1_000),
+  )
+  if (hasHistory) return targetProgress?.watched ? undefined : "Next up"
+  return historyLoaded ? "Start here" : undefined
+}
+
 /** Finds the progress row for a media item, including episode-coordinate aliases. */
 export function progressForMediaVideo(
   progress: WatchProgress[],

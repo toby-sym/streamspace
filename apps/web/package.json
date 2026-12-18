@@ -7,9 +7,17 @@
     "build": "pnpm --filter @conduit/updates build && tsc -b && vp build",
     "check": "pnpm --filter @conduit/updates build && tsc -b --pretty false",
     "dev": "vp dev",
-    "test": "vitest run src"
+    "test": "vitest run src",
+    "test:pre-release": "vitest run src/app-startup.test.tsx src/app-metadata-browse.test.tsx src/app-library-return.test.tsx src/components/addons-view.test.tsx src/components/discover-view.test.tsx src/components/profile-switcher.test.tsx src/components/library-view.test.tsx src/components/progress-view.test.tsx src/components/home-catalog-failure.test.tsx src/components/media-details-source-lifecycle.test.tsx src/components/progress-continuity.test.tsx src/components/player.test.tsx src/components/player-series.test.tsx src/components/subtitle-picker.test.tsx src/components/desktop-player.test.tsx src/lib/progress.test.ts src/lib/search.test.ts",
+    "test:smoke": "vitest run src/app-metadata-browse.test.tsx src/components/addons-view.test.tsx src/components/discover-view.test.tsx src/components/profile-switcher.test.tsx src/lib/progress.test.ts src/lib/search.test.ts",
+    "test:first-run-regression": "vitest run src/app-startup.test.tsx src/app-metadata-browse.test.tsx src/components/library-view.test.tsx",
+    "test:session-recovery": "vitest run src/app-startup.test.tsx src/app-metadata-browse.test.tsx src/components/home-catalog-failure.test.tsx",
+    "test:streaming-regression": "vitest run src/components/media-details-source-lifecycle.test.tsx src/app-metadata-browse.test.tsx src/components/player.test.tsx src/components/player-series.test.tsx",
+    "test:progress-continuity": "vitest run src/lib/progress.test.ts src/components/progress-continuity.test.tsx",
+    "test:player-recovery": "vitest run src/components/player.test.tsx -t 'offers same-source retry and a separate route back to the source list'"
   },
   "dependencies": {
+    "@conduit/updates": "workspace:*",
     "@fontsource-variable/inter": "5.3.0",
     "@mediabunny/ac3": "1.66.5",
     "@tanstack/react-query": "5.108.4",
@@ -23,8 +31,7 @@
     "mediabunny": "1.66.5",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "tailwind-merge": "3.7.1",
-    "@conduit/updates": "workspace:*"
+    "tailwind-merge": "3.7.1"
   },
   "devDependencies": {
     "@tailwindcss/vite": "4.3.5",

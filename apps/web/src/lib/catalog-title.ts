@@ -6,6 +6,11 @@ export function mediaTypeLabel(type: string): string {
   return normalized ? normalized.replace(/^[a-z]/, (letter) => letter.toUpperCase()) : "Catalog"
 }
 
+/** Accessible name shared by poster buttons in catalog browsing and search results. */
+export function catalogItemDetailsLabel(name: string): string {
+  return `Open ${name} details`
+}
+
 export function formatCatalogTitle(title: string, type: string): string {
   const trimmed = title.trim()
   const label = mediaTypeLabel(type)

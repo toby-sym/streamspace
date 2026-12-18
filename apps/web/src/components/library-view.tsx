@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { AlertCircle, Check, Film, Info, LoaderCircle, Play, Trash2 } from "lucide-react"
 import { api, type InstalledAddon, type LibraryItem, type WatchProgress } from "../lib/api"
@@ -11,6 +11,7 @@ import { completionEpisodeIds, seriesWatchVideos } from "../lib/watch-status"
 import { mediaForWatchActions, setEpisodeWatched, setVideosWatched } from "../lib/watch-actions"
 import { PosterWatchStatus } from "./poster-watch-status"
 import { PosterActionMenu } from "./poster-action-menu"
+import { LibraryMutationFeedback } from "./library-mutation-feedback"
 import { queueMenuActions } from "./queue"
 import { queueItemFor } from "../lib/queue"
 import { useQueueControls } from "../lib/use-queue"
@@ -22,6 +23,7 @@ import { Card } from "./ui/card"
 import { PageHeader, pageClassName } from "./ui/page"
 import { Select } from "./ui/select"
 import { EmptyState } from "./ui/empty-state"
+import { PosterArtwork } from "./poster-artwork"
 
 type Filter = "all" | "movie" | "series"
 
@@ -35,21 +37,32 @@ const PAGE_SIZE = 48
 
 export function LibraryView({
   profileId,
+  profileName,
   addons,
   onSelect,
   onMigrate,
   onBrowse,
+  onManageAddons,
 }: {
   profileId: string
+  profileName?: string
   addons: InstalledAddon[]
   onSelect: (item: CatalogItem, progress?: WatchProgress) => void
   onMigrate?: () => void
   /** Offered from the empty library so there is always a next step. */
   onBrowse?: () => void
+  /** Opens add-on setup directly from the empty library. */
+  onManageAddons?: () => void
 }) {
   const [filter, setFilter] = useState<Filter>("all")
   const [sort, setSort] = useState<LibrarySort>("last-watched")
   const [page, setPage] = useState(0)
+  const libraryControlsRef = useRef<HTMLDivElement>(null)
+  const focusLibraryFilters = useCallback(() => {
+    libraryControlsRef.current
+      ?.querySelector<HTMLSelectElement>('select[aria-label="Media type"]')
+      ?.focus()
+  }, [])
   const library = useLibrary(profileId)
   const progress = useQuery({
     queryKey: ["progress", profileId, "status"],
@@ -143,12 +156,23 @@ export function LibraryView({
       resolveLibraryItems(pageItems, addons, statusMetadataByMedia),
   })
   const items = resolved.data ?? []
+  const hasError = library.isError || resolved.isError || progress.isError || statusMetadata.isError
+  const retrying = library.isFetching || resolved.isFetching || progress.isFetching || statusMetadata.isFetching
+  const retryFailedQueries = () => {
+    if (library.isError) void library.refetch()
+    if (resolved.isError) void resolved.refetch()
+    if (progress.isError) void progress.refetch()
+    if (statusMetadata.isError) void statusMetadata.refetch()
+  }
 
   return (
     <main className={pageClassName}>
-      <PageHeader title="Library" description="Movies and series saved to this profile." />
+      <PageHeader
+        title="Library"
+        description={profileName ? `Saved movies and series for ${profileName}.` : "Movies and series saved to this profile."}
+      />
 
-      <div className="flex flex-wrap gap-3">
+      <div ref={libraryControlsRef} className="flex flex-wrap gap-3">
         <Select
           label="Media type"
           value={filter}
@@ -157,7 +181,10 @@ export function LibraryView({
             ["movie", "Movies"],
             ["series", "Series"],
           ]}
-          onChange={(value) => setFilter(value as Filter)}
+          onChange={(value) => {
+            setFilter(value as Filter)
+            resetLibraryScroll()
+          }}
         />
         <Select
           label="Sort library"
@@ -169,22 +196,30 @@ export function LibraryView({
             ["watched", "By watched"],
             ["not-watched", "By not watched"],
           ]}
-          onChange={(value) => setSort(value as LibrarySort)}
+          onChange={(value) => {
+            setSort(value as LibrarySort)
+            resetLibraryScroll()
+          }}
         />
       </div>
 
       {(library.isLoading || resolved.isLoading || progress.isLoading || statusMetadata.isLoading) && (
-        <div className="flex items-center justify-center gap-3 py-24 text-zinc-400">
+        <div role="status" aria-live="polite" className="flex items-center justify-center gap-3 py-24 text-zinc-400">
           <LoaderCircle className="animate-spin text-amber-400" /> Loading your library…
         </div>
       )}
-      {(library.isError || resolved.isError || progress.isError || statusMetadata.isError) && (
-        <Card className="mt-8 border-red-900/70 bg-red-950/30 p-5 text-red-200">
-          <AlertCircle className="mr-2 inline" size={18} />
-          {library.error?.message ?? resolved.error?.message ?? statusMetadata.error?.message}
+      {hasError && (
+        <Card role="alert" className="mt-8 flex flex-wrap items-center justify-between gap-4 border-red-900/70 bg-red-950/30 p-5 text-red-200">
+          <span className="flex min-w-0 items-center gap-2">
+            <AlertCircle className="shrink-0" size={18} />
+            Couldn&apos;t load this profile&apos;s library.
+          </span>
+          <Button variant="secondary" onClick={retryFailedQueries} disabled={retrying}>
+            {retrying ? "Trying again…" : "Try again"}
+          </Button>
         </Card>
       )}
-      {orderingReady && resolved.data && items.length === 0 && (
+      {!hasError && orderingReady && resolved.data && items.length === 0 && (
         <EmptyState
           className="mt-6"
           icon={Film}
@@ -196,6 +231,11 @@ export function LibraryView({
             !library.data?.items.length && (
               <>
                 {onBrowse && <Button onClick={onBrowse}>Browse titles</Button>}
+                {onManageAddons && (
+                  <Button variant="secondary" onClick={onManageAddons}>
+                    Add an add-on
+                  </Button>
+                )}
                 {onMigrate && (
                   <Button variant="secondary" onClick={onMigrate}>
                     Import from Stremio or Nuvio
@@ -206,7 +246,7 @@ export function LibraryView({
           }
         />
       )}
-      {items.length > 0 && (
+      {!hasError && items.length > 0 && (
         <div className="mt-9">
           <VirtualPosterGrid
             items={items}
@@ -226,21 +266,7 @@ export function LibraryView({
                     aria-label={`View ${catalogItem.name}`}
                     onClick={() => onSelect(catalogItem, resume)}
                   >
-                    {catalogItem.poster ? (
-                      <img
-                        className="h-full w-full object-cover"
-                        src={catalogItem.poster}
-                        alt=""
-                        loading="lazy"
-                        decoding="async"
-                        width={300}
-                        height={450}
-                      />
-                    ) : (
-                      <div className="grid h-full place-items-center text-zinc-600">
-                        <Film />
-                      </div>
-                    )}
+                    <PosterArtwork src={catalogItem.poster} />
                   </button>
                   {percent > 0 && (
                     <span className="pointer-events-none absolute inset-x-0 bottom-0 h-1 bg-zinc-700/90">
@@ -273,6 +299,7 @@ export function LibraryView({
                     item={catalogItem}
                     progress={progress.data ?? []}
                     onSelect={() => onSelect(catalogItem, resume)}
+                    onRemoveSuccess={focusLibraryFilters}
                   />
                 </div>
                 <div className="pointer-events-none absolute right-2 top-2">
@@ -294,16 +321,23 @@ export function LibraryView({
   )
 }
 
+function resetLibraryScroll() {
+  const viewport = document.getElementById("app-scroll-viewport")
+  if (viewport) viewport.scrollTop = 0
+}
+
 function LibraryPosterMenu({
   profileId,
   item,
   progress,
   onSelect,
+  onRemoveSuccess,
 }: {
   profileId: string
   item: CatalogItem | MetaItem
   progress: WatchProgress[]
   onSelect: () => void
+  onRemoveSuccess: () => void
 }) {
   const library = useLibraryToggle(profileId, item)
   const queue = useQueueControls(profileId)
@@ -318,6 +352,9 @@ function LibraryPosterMenu({
         mediaProgress.some((entry) => entry.videoId === video.id && entry.watched),
       )
     : mediaProgress.some((entry) => entry.videoId === item.id && entry.watched)
+  useEffect(() => {
+    if (library.succeeded) onRemoveSuccess()
+  }, [library.succeeded, onRemoveSuccess])
   const watched = useMutation({
     mutationFn: () => item.type === "series"
       ? setVideosWatched(profileId, mediaForWatchActions(item), seriesVideos, mediaProgress, !complete)
@@ -331,31 +368,41 @@ function LibraryPosterMenu({
     onSettled: () => queryClient.invalidateQueries({ queryKey: ["progress", profileId] }),
   })
   return (
-    <PosterActionMenu
-      title={item.name}
-      actions={[
-        { label: "Play", icon: <Play size={16} />, onSelect },
-        { label: "Details", icon: <Info size={16} />, onSelect },
-        {
-          label: item.type === "series"
-            ? seriesVideos.length === 0
-              ? "Series episodes unavailable"
-              : complete ? "Mark series unwatched" : "Mark series watched"
-            : complete ? "Mark unwatched" : "Mark watched",
-          icon: <Check size={16} />,
-          onSelect: () => watched.mutate(),
-          disabled: watched.isPending || (item.type === "series" && seriesVideos.length === 0),
-        },
-        ...queueMenuActions(queue, queueItemFor(item)),
-        {
-          label: "Remove from library",
-          icon: <Trash2 size={16} />,
-          onSelect: () => library.toggle(),
-          destructive: true,
-          disabled: library.loading,
-        },
-      ]}
-    />
+    <div className="relative inline-flex">
+      <PosterActionMenu
+        title={item.name}
+        restoreFocusOnSelect
+        actions={[
+          { label: "Play", icon: <Play size={16} />, onSelect },
+          { label: "Details", icon: <Info size={16} />, onSelect },
+          {
+            label: item.type === "series"
+              ? seriesVideos.length === 0
+                ? "Series episodes unavailable"
+                : complete ? "Mark series unwatched" : "Mark series watched"
+              : complete ? "Mark unwatched" : "Mark watched",
+            icon: <Check size={16} />,
+            onSelect: () => watched.mutate(),
+            disabled: watched.isPending || (item.type === "series" && seriesVideos.length === 0),
+          },
+          ...queueMenuActions(queue, queueItemFor(item)),
+          {
+            label: "Remove from library",
+            icon: <Trash2 size={16} />,
+            onSelect: () => library.toggle(),
+            destructive: true,
+            disabled: library.loading,
+          },
+        ]}
+      />
+      <LibraryMutationFeedback
+        pending={library.pending}
+        succeeded={library.succeeded}
+        action={library.action}
+        error={library.error}
+        onRetry={library.toggle}
+      />
+    </div>
   )
 }
 

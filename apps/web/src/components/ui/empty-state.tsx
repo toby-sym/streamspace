@@ -35,8 +35,12 @@ export function EmptyState({
     </div>
   )
   return framed ? (
-    <Card className={cn("grid place-items-center px-6 py-14", className)}>{body}</Card>
+    <Card role="status" className={cn("grid place-items-center px-6 py-14", className)}>
+      {body}
+    </Card>
   ) : (
-    <div className={cn("grid place-items-center px-6 py-14", className)}>{body}</div>
+    <div role="status" className={cn("grid place-items-center px-6 py-14", className)}>
+      {body}
+    </div>
   )
 }

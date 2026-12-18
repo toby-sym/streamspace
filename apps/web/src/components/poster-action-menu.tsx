@@ -13,9 +13,11 @@ export interface PosterAction {
 export function PosterActionMenu({
   title,
   actions,
+  restoreFocusOnSelect = false,
 }: {
   title: string
   actions: PosterAction[]
+  restoreFocusOnSelect?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const [menuPosition, setMenuPosition] = useState({ top: 8, left: 8 })
@@ -114,6 +116,9 @@ export function PosterActionMenu({
                 event.stopPropagation()
                 setOpen(false)
                 action.onSelect()
+                if (restoreFocusOnSelect) {
+                  root.current?.querySelector<HTMLButtonElement>("button[aria-haspopup='menu']")?.focus()
+                }
               }}
             >
               {action.icon}
