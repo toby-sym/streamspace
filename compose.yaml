@@ -32,6 +32,7 @@ services:
       CONDUIT_BOOTSTRAP_MODE: ${CONDUIT_BOOTSTRAP_MODE:-setup-token}
       # The server requires a non-empty token only in setup-token mode.
       CONDUIT_BOOTSTRAP_TOKEN: ${CONDUIT_BOOTSTRAP_TOKEN:-}
+      CONDUIT_UPDATE_TRACK: "stable"
       CONDUIT_UPDATE_CHECKS: "false"
       TRUST_PROXY: "true"
       TRAKT_CLIENT_ID: ${TRAKT_CLIENT_ID:-}
