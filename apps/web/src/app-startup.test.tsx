@@ -209,7 +209,7 @@ describe("desktop startup", () => {
     await act(async () => new Promise((resolve) => setTimeout(resolve, 25)))
 
     expect(host.textContent).toContain("Welcome back")
-    const setup = button("Set up this instance")
+    const setup = button("Set up Streamspace")
     setup.focus()
     expect(document.activeElement).toBe(setup)
     await act(async () => setup.click())
