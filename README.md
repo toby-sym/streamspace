@@ -1,6 +1,6 @@
 # Streamspace
 
-Streamspace is Toby Symons's self-hosted film and television library, built as
+Streamspace is a self-hosted film and television library, built as
 a personal fork of [Conduit](https://github.com/davidvanderklay/conduit). Browse
 catalogs from Stremio-compatible add-ons, keep profile-specific libraries and
 watch progress, and choose a source when you play a title.
