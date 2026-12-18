@@ -556,7 +556,7 @@ it("keeps navigation usable and profile data isolated during a pending add-on re
     expect(
       container.querySelector('[aria-label="Switch profile, current profile Movie Night"]'),
     ).not.toBeNull()
-    expect(container.textContent).toContain("No add-ons installed yet.")
+    expect(container.textContent).toContain("No add-ons installed for Movie Night.")
     expect(container.textContent).not.toContain("Couldn’t load this profile’s add-ons")
     expect(container.querySelector('nav[aria-label="Main navigation"]')).not.toBeNull()
 
