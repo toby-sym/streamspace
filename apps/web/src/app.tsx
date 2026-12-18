@@ -1470,6 +1470,7 @@ function ProfileApp({
     <PosterWatchStatusProvider profileId={profile.id}>
       {!searchInput && section === "home" && (
         <MediaHome
+          key={profile.id}
           accountId={accountId}
           profile={profile}
           addons={addons.data?.addons ?? []}
