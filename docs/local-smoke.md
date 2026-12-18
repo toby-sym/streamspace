@@ -38,6 +38,18 @@ progress-outbox recovery. The Continue Watching view's existing tests are
 outside this short command; the manual procedure below checks resume and
 profile separation in the app.
 
+For the first-run owner, household, Home, and Library flows, run:
+
+```sh
+npm --prefix apps/web run test:first-run-regression
+```
+
+It checks the sign-in waiting state, owner setup guidance and masked token
+field, labeled household setup fields, and the empty Home and Library routes
+to add-on installation. The narrow viewport cases set synthetic 320px and
+390px window widths and verify focusability and navigation; they do not
+measure rendered phone geometry.
+
 These Vitest checks mock network and media APIs. They do not prove third-party
 manifest CORS, browser codec support, actual Streamspace decode/play/seek, or
 that a remote server persists a user's progress. The current runner also intermittently

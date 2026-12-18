@@ -3,7 +3,17 @@ import { useUpdates } from "./lib/updates"
 import { UpdatesView } from "./components/updates-view"
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react"
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { ArrowLeft, Check, Film, Globe2, Search, Server, Shield, X, ChevronRight } from "lucide-react"
+import {
+  ArrowLeft,
+  Check,
+  Film,
+  Globe2,
+  Search,
+  Server,
+  Shield,
+  X,
+  ChevronRight,
+} from "lucide-react"
 import {
   api,
   type Bootstrap,
@@ -28,6 +38,7 @@ import { arrangeHomeRows, type HomeRow } from "./lib/home-rows"
 import { ProfileSwitcher } from "./components/profile-switcher"
 import { Button } from "./components/ui/button"
 import { Card } from "./components/ui/card"
+import { EmptyState } from "./components/ui/empty-state"
 import { Input } from "./components/ui/input"
 import { MediaDetails, type MetadataBrowseTarget } from "./components/media-details"
 import { SearchView } from "./components/search-view"
@@ -279,7 +290,9 @@ function AuthScreen() {
                 {recovering
                   ? "Enter one of the recovery codes you saved."
                   : mode === "register"
-                    ? "Create a private account on this Streamspace server."
+                    ? authConfig.data?.needsOwner
+                      ? "Create the first owner account for this Streamspace server."
+                      : "Create a private account on this Streamspace server."
                     : "Sign in to continue to your household."}
               </p>
             </div>
@@ -1221,10 +1234,25 @@ function HouseholdSetup() {
             })
           }}
         >
-          <Input name="name" placeholder="Household name" required />
-          <Input name="profileName" placeholder="First profile name" required />
+          <div className="space-y-1.5">
+            <label className="block text-sm font-medium text-zinc-300" htmlFor="household-name">
+              Household name
+            </label>
+            <Input id="household-name" name="name" placeholder="Household name" required />
+          </div>
+          <div className="space-y-1.5">
+            <label className="block text-sm font-medium text-zinc-300" htmlFor="first-profile-name">
+              First profile name
+            </label>
+            <Input
+              id="first-profile-name"
+              name="profileName"
+              placeholder="First profile name"
+              required
+            />
+          </div>
           {create.error && <p className="text-sm text-red-400">{create.error.message}</p>}
-          <Button disabled={create.isPending}>
+          <Button className="h-11 w-full" disabled={create.isPending}>
             {create.isPending ? "Creating…" : "Create household"}
           </Button>
         </form>
@@ -1413,6 +1441,7 @@ function ProfileApp({
           accountId={accountId}
           profile={profile}
           addons={addons.data?.addons ?? []}
+          addonsLoaded={addons.isSuccess}
           onContinueWatching={() => onNavigate("continue")}
           watchPartyLaunch={partyShownHere ? undefined : watchPartyLaunch}
           onWatchPartySessionChange={onWatchPartySessionChange}
@@ -1451,6 +1480,7 @@ function ProfileApp({
             onNavigate("settings")
           }}
           onBrowse={() => onNavigate("discover")}
+          onManageAddons={() => onNavigate("addons")}
         />
       )}
       {!searchInput && section === "continue" && (
@@ -1566,6 +1596,7 @@ function MediaHome({
   accountId,
   profile,
   addons,
+  addonsLoaded,
   onContinueWatching,
   watchPartyLaunch,
   onWatchPartySessionChange,
@@ -1580,6 +1611,7 @@ function MediaHome({
   accountId: string
   profile: Profile
   addons: InstalledAddon[]
+  addonsLoaded: boolean
   onContinueWatching: () => void
   onManageAddons: () => void
   watchPartyLaunch?: WatchPartyLaunch
@@ -1725,6 +1757,34 @@ function MediaHome({
           )
         }}
       />
+
+      {feedItems.length === 0 &&
+        addonsLoaded &&
+        continueWatching.isSuccess &&
+        (rows.length === 0 || catalogs.isSuccess) && (
+          <EmptyState
+            className="mt-8"
+            icon={Film}
+            title={addons.length === 0 ? "Set up your first add-on" : "No titles on Home yet"}
+            description={
+              addons.length === 0
+                ? "Add an add-on to browse catalogs and choose a source when you open a title."
+                : "Browse Discover or review your add-ons to find titles for Home."
+            }
+            actions={
+              <>
+                <Button onClick={onManageAddons}>
+                  {addons.length === 0 ? "Add an add-on" : "Manage add-ons"}
+                </Button>
+                {addons.length > 0 && (
+                  <Button variant="secondary" onClick={() => onDiscover({})}>
+                    Browse Discover
+                  </Button>
+                )}
+              </>
+            }
+          />
+        )}
 
       {(watchPartyLaunch?.media || selectedItem) && (
         <MediaDetails

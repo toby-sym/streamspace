@@ -40,6 +40,7 @@ export function LibraryView({
   onSelect,
   onMigrate,
   onBrowse,
+  onManageAddons,
 }: {
   profileId: string
   profileName?: string
@@ -48,6 +49,8 @@ export function LibraryView({
   onMigrate?: () => void
   /** Offered from the empty library so there is always a next step. */
   onBrowse?: () => void
+  /** Opens add-on setup directly from the empty library. */
+  onManageAddons?: () => void
 }) {
   const [filter, setFilter] = useState<Filter>("all")
   const [sort, setSort] = useState<LibrarySort>("last-watched")
@@ -214,6 +217,11 @@ export function LibraryView({
             !library.data?.items.length && (
               <>
                 {onBrowse && <Button onClick={onBrowse}>Browse titles</Button>}
+                {onManageAddons && (
+                  <Button variant="secondary" onClick={onManageAddons}>
+                    Add an add-on
+                  </Button>
+                )}
                 {onMigrate && (
                   <Button variant="secondary" onClick={onMigrate}>
                     Import from Stremio or Nuvio
