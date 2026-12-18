@@ -24,6 +24,9 @@ dependencies.
    It runs each focused test file once: app startup and navigation; add-on,
    catalog, search and library states; profile switching; progress and Continue
    Watching; source lookup, player controls, tracks, and episode-end behavior.
+   The Library return test uses a long synthetic result set at 320px and
+   1280px, and checks that opening a title then using browser Back preserves
+   the selected media filter, list scroll position, and keyboard focus.
    It includes the existing `player.test.tsx` and `progress-view.test.tsx`
    suites, which have intermittently failed collection in this runner with
    `Cannot read properties of undefined (reading 'config')`. Record that as a
@@ -43,6 +46,8 @@ dependencies.
 The combined Vitest run uses mocked API and media responses. It cannot prove
 third-party manifest CORS, browser codec support, actual decode/play/seek,
 remote persistence, or the media request's network destination.
+The Library width cases also use synthetic scroll dimensions; they do not
+measure real browser layout.
 
 ### Targeted commands
 
