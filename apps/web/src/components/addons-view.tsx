@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { useIsMutating, useMutation, useQueryClient } from "@tanstack/react-query"
-import { ArrowDown, ArrowUp, Plus, RefreshCw, Trash2 } from "lucide-react"
+import { ArrowDown, ArrowLeft, ArrowUp, Plus, RefreshCw, Trash2 } from "lucide-react"
 import { api, type InstalledAddon, type Profile } from "../lib/api"
 import { addonChangeFailureMessage, addonManifestFailureMessage } from "../lib/addon-diagnostics"
 import { declaredAddonCapabilities } from "../lib/addon-capabilities"
@@ -18,6 +18,8 @@ export function AddonsView({
   profile,
   addons,
   onRefresh,
+  onBack,
+  backLabel = "Back to Home",
   addonsLoading = false,
   addonsError = false,
   addonsRefreshing = false,
@@ -25,6 +27,8 @@ export function AddonsView({
   profile: Profile
   addons: InstalledAddon[]
   onRefresh: () => void | Promise<unknown>
+  onBack?: () => void
+  backLabel?: string
   addonsLoading?: boolean
   addonsError?: boolean
   addonsRefreshing?: boolean
@@ -186,6 +190,18 @@ export function AddonsView({
     <ViewShell
       title="Add-ons"
       description={`Changes apply to ${profile.name}'s profile only.`}
+      actions={
+        onBack ? (
+          <Button
+            type="button"
+            variant="ghost"
+            className="h-11 shrink-0 sm:h-10"
+            onClick={onBack}
+          >
+            <ArrowLeft size={16} /> {backLabel}
+          </Button>
+        ) : undefined
+      }
     >
       <Section title="Install from manifest" description={ADDON_INSTALL_GUIDANCE}>
         <div className="p-5">
@@ -473,15 +489,17 @@ function AddonLogo({ name, logo }: { name: string; logo?: string }) {
 export function ViewShell({
   title,
   description,
+  actions,
   children,
 }: {
   title: string
   description: string
+  actions?: React.ReactNode
   children: React.ReactNode
 }) {
   return (
     <main className={pageClassName}>
-      <PageHeader title={title} description={description} />
+      <PageHeader title={title} description={description} actions={actions} />
       {children}
     </main>
   )
