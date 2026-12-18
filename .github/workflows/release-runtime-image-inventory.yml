@@ -1,0 +1,161 @@
+name: Streamspace release runtime image inventory
+
+on:
+  push:
+    branches:
+      - defect/release-runtime-image-inventory
+    paths:
+      - .github/workflows/release-runtime-image-inventory.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-runtime-image-inventory-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  inventory:
+    if: >-
+      github.event_name == 'push' &&
+      github.repository == 'toby-sym/streamspace' &&
+      github.ref == 'refs/heads/defect/release-runtime-image-inventory'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      # These fixed public placeholders are used only for Compose interpolation.
+      POSTGRES_PASSWORD: compose-preflight-only
+      BETTER_AUTH_SECRET: compose-preflight-only
+      ADDON_ENCRYPTION_KEY: 0000000000000000000000000000000000000000000000000000000000000000
+      CONDUIT_URL: https://streamspace.example.invalid
+      CONDUIT_BOOTSTRAP_MODE: manual
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Verify release-only tree and Compose inputs
+        env:
+          BASE_RELEASE_SHA: 0c74cca0a152ca1b5469da8720eb636089a6eaf5
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = "$BASE_RELEASE_SHA"
+          changed_files="$(git diff --name-only "$BASE_RELEASE_SHA"...HEAD)"
+          test "$changed_files" = ".github/workflows/release-runtime-image-inventory.yml"
+
+          # Validate manual setup with no token and setup-token mode with a disposable token.
+          env -u CONDUIT_BOOTSTRAP_TOKEN docker compose --env-file /dev/null -f compose.yaml config --quiet
+          env CONDUIT_BOOTSTRAP_MODE=setup-token CONDUIT_BOOTSTRAP_TOKEN=compose-preflight-only docker compose --env-file /dev/null -f compose.yaml config --quiet
+
+          docker compose --env-file /dev/null -f compose.yaml config --format json |
+            python3 -c 'import json,sys; s=json.load(sys.stdin)["services"]; assert s["postgres"].get("image")=="postgres:17-alpine"; assert s["server"]["build"]["target"]=="server"; assert s["web"]["build"]["target"]=="web-coolify"; assert all(not s[n].get("ports") for n in ("postgres","server","web")); assert all(not s[n].get("image") for n in ("server","web")); print("Compose targets validated; services have no published ports or external app images")'
+
+      - name: Build both release Compose images locally
+        id: build
+        run: |
+          set -euo pipefail
+          docker compose --project-name streamspace-release-runtime-inventory --env-file /dev/null -f compose.yaml build --pull --no-cache server web
+
+          server_image=streamspace-release-runtime-inventory-server
+          web_image=streamspace-release-runtime-inventory-web
+          server_id="$(docker image inspect --format '{{.Id}}' "$server_image")"
+          web_id="$(docker image inspect --format '{{.Id}}' "$web_image")"
+          echo "server_image=$server_image" >> "$GITHUB_OUTPUT"
+          echo "server_id=$server_id" >> "$GITHUB_OUTPUT"
+          echo "web_image=$web_image" >> "$GITHUB_OUTPUT"
+          echo "web_id=$web_id" >> "$GITHUB_OUTPUT"
+
+      - name: Record final image startup metadata
+        env:
+          SERVER_IMAGE: ${{ steps.build.outputs.server_image }}
+          WEB_IMAGE: ${{ steps.build.outputs.web_image }}
+          SERVER_ID: ${{ steps.build.outputs.server_id }}
+          WEB_ID: ${{ steps.build.outputs.web_id }}
+        run: |
+          set -euo pipefail
+          docker image inspect "$SERVER_IMAGE" "$WEB_IMAGE" |
+            python3 -c 'import json,sys; images=json.load(sys.stdin); fields=("Entrypoint","Cmd","ExposedPorts","User","WorkingDir"); [print(json.dumps({"tags":image.get("RepoTags"),"id":image.get("Id"),"metadata":{key:image["Config"].get(key) for key in fields},"releaseLabels":{key:value for key,value in (image["Config"].get("Labels") or {}).items() if key.startswith("org.opencontainers.image.")}},sort_keys=True)) for image in images]'
+          {
+            echo "### Runtime image inventory"
+            echo
+            printf '%s\n' "- Release baseline: 0c74cca0a152ca1b5469da8720eb636089a6eaf5"
+            printf '%s\n' "- Workflow checkout: $GITHUB_SHA"
+            printf '%s\n' "- Server image: $SERVER_ID"
+            printf '%s\n' "- Web image: $WEB_ID"
+            echo "- Images were built locally only; no service was started and no port was published."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Inspect Vite packages in the final server image
+        env:
+          SERVER_IMAGE: ${{ steps.build.outputs.server_image }}
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/inspect-server.cjs" <<'NODE'
+          const fs = require("node:fs");
+          const path = require("node:path");
+          const roots = ["/app/node_modules", "/usr/local/lib/node_modules"];
+          const visited = new Set();
+          const packages = new Map();
+          function walk(directory, depth = 0) {
+            if (depth > 48) return;
+            let real;
+            try { real = fs.realpathSync(directory); } catch { return; }
+            if (visited.has(real)) return;
+            visited.add(real);
+            let entries;
+            try { entries = fs.readdirSync(directory, { withFileTypes: true }); } catch { return; }
+            for (const entry of entries) {
+              const candidate = path.join(directory, entry.name);
+              if (entry.name === "vite") {
+                try {
+                  const metadata = JSON.parse(fs.readFileSync(path.join(candidate, "package.json"), "utf8"));
+                  if (metadata.name === "vite") packages.set(metadata.version, candidate);
+                } catch {}
+              }
+              try {
+                if (entry.isDirectory() || (entry.isSymbolicLink() && fs.statSync(candidate).isDirectory())) {
+                  walk(candidate, depth + 1);
+                }
+              } catch {}
+            }
+          }
+          for (const root of roots) walk(root);
+          const report = { checkedRoots: roots.filter(root => fs.existsSync(root)), vitePackages: [...packages].map(([version, location]) => ({ version, location })) };
+          console.log(JSON.stringify(report));
+          NODE
+          docker run --rm --network none --read-only --entrypoint node "$SERVER_IMAGE" - < "$RUNNER_TEMP/inspect-server.cjs" | tee "$RUNNER_TEMP/server-vite-inventory.json"
+          printf '%s\n' "Server package scan: $(cat "$RUNNER_TEMP/server-vite-inventory.json")" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Inspect the final web image for runtime package metadata
+        env:
+          WEB_IMAGE: ${{ steps.build.outputs.web_image }}
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/inspect-web.sh" <<'WEB'
+          set -eu
+          test -f /usr/share/nginx/html/index.html
+          if command -v node >/dev/null 2>&1; then
+            echo "Node executable present in web image"
+          else
+            echo "No Node executable in web image"
+          fi
+          vite_manifests="$(find / -path /proc -prune -o -path /sys -prune -o -type f -name package.json -print 2>/dev/null | while IFS= read -r manifest; do grep -q '"name"[[:space:]]*:[[:space:]]*"vite"' "$manifest" && echo "$manifest"; done)"
+          if [ -n "$vite_manifests" ]; then
+            printf "Vite package manifests found:\n%s\n" "$vite_manifests"
+          else
+            echo "No Vite package.json found in web image"
+          fi
+          for directory in /app/node_modules /node_modules /usr/share/nginx/html/node_modules; do
+            if [ -e "$directory" ]; then
+              echo "Unexpected Node module tree: $directory"
+              exit 1
+            fi
+          done
+          echo "Web image contains the static Nginx document root"
+          WEB
+          docker run --rm --network none --read-only --entrypoint /bin/sh "$WEB_IMAGE" -s < "$RUNNER_TEMP/inspect-web.sh" | tee "$RUNNER_TEMP/web-vite-inventory.txt"
+          printf '%s\n' "Web package scan: $(tr '\n' ' ' < "$RUNNER_TEMP/web-vite-inventory.txt")" >> "$GITHUB_STEP_SUMMARY"
