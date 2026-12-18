@@ -45,7 +45,7 @@ jobs:
           if git show HEAD:pnpm-lock.yaml | grep -Fq '^  vite@8.2.6:'; then
             echo "lock_committed=true" >> "$GITHUB_OUTPUT"
           else
-            pnpm update --lockfile-only --recursive --depth Infinity vite@8.2.6
+            pnpm --filter @conduit/server update --lockfile-only --depth Infinity vite@8.2.6
             echo "lock_committed=false" >> "$GITHUB_OUTPUT"
           fi
           git diff --exit-code HEAD -- package.json apps/*/package.json pnpm-workspace.yaml
@@ -80,7 +80,7 @@ jobs:
           const summary = {
             commit: process.env.GITHUB_SHA,
             pnpm: execFileSync('pnpm', ['--version'], { encoding: 'utf8' }).trim(),
-            update: 'pnpm update --lockfile-only --recursive --depth Infinity vite@8.2.6',
+            update: 'pnpm --filter @conduit/server update --lockfile-only --depth Infinity vite@8.2.6',
             viteVersion: target ? '8.2.6' : null,
             viteIntegrity: target?.integrity ?? null,
             viteTargetResolved: Boolean(target),
