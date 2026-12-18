@@ -5,7 +5,6 @@ const apiOrigin = "http://127.0.0.1:3004"
 const manifestOrigin = "http://127.0.0.1:3005"
 const profileId = "00000000-0000-4000-8000-000000000001"
 const userId = "00000000-0000-4000-8000-000000000002"
-const createdAt = new Date().toISOString()
 
 const manifest = {
   id: "streamspace.local-manifest-smoke",
