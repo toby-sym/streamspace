@@ -57,6 +57,8 @@ nav:
   - Contribute:
       - Start here: contributing.md
       - Development: development.md
+      - Local Streamspace smoke: local-smoke.md
+      - Large catalog grid checks: large-catalog-grid.md
       - Mobile and TV: mobile-development.md
       - Releases: releases.md
       - Roadmap: roadmap.md
