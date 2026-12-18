@@ -674,6 +674,7 @@ export function MediaDetails({
   const selectStreamAddon = (addonId?: string) => {
     streamLookupSequence.current += 1
     setStreamAddonId(addonId)
+    setStreamResolutionError(undefined)
     setSourceLookupSummary(undefined)
     writePreferences({ ...readPreferences(), lastStreamAddonId: addonId })
   }
@@ -759,6 +760,7 @@ export function MediaDetails({
 
   const openEpisodeSources = (video: Video) => {
     episodeTransition.current += 1
+    streamLookupSequence.current += 1
     cancelPendingAutoResume()
     setStreamResolutionError(undefined)
     setPlaying(undefined)
@@ -1023,6 +1025,7 @@ export function MediaDetails({
               }}
               onSelect={(video) => {
                 cancelPendingAutoResume()
+                streamLookupSequence.current += 1
                 seriesReturnVideoId.current = video.id
                 setSelectedVideoId(video.id)
               }}
@@ -1062,11 +1065,13 @@ export function MediaDetails({
               }}
               onPlay={(stream) => {
                 cancelPendingAutoResume()
+                streamLookupSequence.current += 1
                 setStreamResolutionError(undefined)
                 setSourceLookupSummary(undefined)
                 setPlaying(stream)
               }}
               onOpenExternally={(url) => {
+                const requestSequence = ++streamLookupSequence.current
                 setStreamResolutionError(undefined)
                 void openInExternalPlayer(
                   url,
@@ -1078,13 +1083,16 @@ export function MediaDetails({
                     season: selectedVideo?.season,
                     episode: selectedVideo?.episode,
                   }),
-                ).catch(() =>
-                  setStreamResolutionError("No external player could open this source."),
-                )
+                ).catch(() => {
+                  if (requestSequence === streamLookupSequence.current) {
+                    setStreamResolutionError("No external player could open this source.")
+                  }
+                })
               }}
               onBackToSeries={
                 episodeMode && selectedVideo
                   ? () => {
+                      streamLookupSequence.current += 1
                       setSelectedSeason(selectedVideo.season ?? 1)
                       seriesReturnVideoId.current = selectedVideo.id
                       setSelectedVideoId(undefined)

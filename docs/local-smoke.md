@@ -45,6 +45,19 @@ fails to collect the broader `player.test.tsx` and `progress-view.test.tsx`
 files with `Cannot read properties of undefined (reading 'config')`; those
 existing suites remain in the full web test command and are not disabled.
 
+For the source-picker and player lifecycle matrix, run:
+
+```sh
+npm --prefix apps/web run test:streaming-regression
+```
+
+This focused command checks add-on source failure and retry, stale source
+responses across episode changes, recovery from stale external-player errors,
+profile switching while a title is open, and the existing player and series
+playback regressions. Its responses are synthetic; use the local fixture steps
+below for a real browser and media decode check when the local app and database
+are available.
+
 ## Real browser playback check
 
 The fixture helper generates a 30-second color-and-tone MP4 in the system temp

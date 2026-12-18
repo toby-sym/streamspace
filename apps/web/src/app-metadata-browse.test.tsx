@@ -32,7 +32,10 @@ vi.mock("./lib/api", async () => ({
         households: [
           {
             id: "household",
-            profiles: [{ id: "profile", name: "Viewer", isKids: false }],
+            profiles: [
+              { id: "profile", name: "Viewer", isKids: false },
+              { id: "profile-two", name: "Movie Night", isKids: false },
+            ],
           },
         ],
       }
@@ -216,6 +219,75 @@ it("unwinds title and search with browser Back and keeps keyboard focus in title
     })
     expect(input.value).toBe("")
     expect(container.textContent).not.toContain("Results for “Original show”")
+  } finally {
+    await act(async () => root.unmount())
+    client.clear()
+    container.remove()
+    window.history.replaceState({}, "", "/")
+    localStorage.clear()
+  }
+})
+
+it("closes an open title and clears its navigation state when switching profiles", async () => {
+  localStorage.clear()
+  window.history.replaceState({}, "", "/")
+  const container = document.createElement("div")
+  document.body.append(container)
+  const root = createRoot(container)
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const settle = () =>
+    act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30))
+    })
+  const click = async (selector: string) => {
+    const button = container.querySelector<HTMLButtonElement>(selector)
+    expect(button, selector).toBeTruthy()
+    await act(async () => button!.click())
+    await settle()
+  }
+
+  try {
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <App />
+        </QueryClientProvider>,
+      ),
+    )
+    await settle()
+    const input = container.querySelector<HTMLInputElement>('input[type="search"]')!
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        input,
+        "Original show",
+      )
+      input.dispatchEvent(new Event("input", { bubbles: true }))
+      await new Promise((resolve) => setTimeout(resolve, 400))
+    })
+    await settle()
+    const result = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === "Original show",
+    )
+    expect(result).toBeDefined()
+    await act(async () => result!.click())
+    await settle()
+    expect(readStreamspaceNavigation().title?.item.id).toBe("show")
+
+    await click('[aria-label="Switch profile, current profile Viewer"]')
+    const nextProfile = [...container.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(
+      (button) => button.textContent?.includes("Movie Night"),
+    )
+    expect(nextProfile).toBeDefined()
+    await act(async () => nextProfile!.click())
+    await settle()
+
+    expect(
+      container.querySelector('[role="dialog"][aria-label="Original show details"]'),
+    ).toBeNull()
+    expect(
+      container.querySelector('[aria-label="Switch profile, current profile Movie Night"]'),
+    ).not.toBeNull()
+    expect(readStreamspaceNavigation().title).toBeUndefined()
   } finally {
     await act(async () => root.unmount())
     client.clear()
