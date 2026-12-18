@@ -185,6 +185,27 @@ describe("AddonsView", () => {
     expect(mocks.api).not.toHaveBeenCalled()
   })
 
+  it("explains an invalid manifest without echoing the local URL", async () => {
+    mocks.loadManifest.mockRejectedValueOnce(new Error("empty manifest version"))
+
+    await render({ installedAddons: [] })
+    const form = host.querySelector("form")
+    const input = host.querySelector<HTMLInputElement>('[name="manifestUrl"]')
+    if (!form || !input) throw new Error("Could not find manifest form")
+    input.value = "http://fixture.invalid/invalid-manifest.json?fixture=local"
+
+    await act(async () => {
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }))
+    })
+    await settle()
+
+    const alert = host.querySelector<HTMLElement>('[role="alert"]')
+    expect(alert?.textContent).toContain("not a valid Stremio-compatible manifest")
+    expect(alert?.textContent).not.toContain("fixture.invalid")
+    expect(alert?.textContent).not.toContain("fixture=local")
+    expect(mocks.api).not.toHaveBeenCalled()
+  })
+
   it("normalizes and installs a Stremio URL, then confirms success", async () => {
     mocks.loadManifest.mockResolvedValueOnce(addons[0]!.manifest)
     mocks.api.mockResolvedValueOnce(undefined)
@@ -214,6 +235,63 @@ describe("AddonsView", () => {
     )
     expect(host.querySelector("output")?.textContent).toContain("Add-on installed")
     expect(input.value).toBe("")
+  })
+
+  it("identifies an already installed manifest when it is refreshed", async () => {
+    mocks.loadManifest.mockResolvedValueOnce(addons[0]!.manifest)
+    mocks.api.mockResolvedValueOnce(undefined)
+
+    await render()
+    const form = host.querySelector("form")
+    const input = host.querySelector<HTMLInputElement>('[name="manifestUrl"]')
+    if (!form || !input) throw new Error("Could not find manifest form")
+    input.value = "stremio://addon.example/manifest.json#ignored-fragment"
+
+    await act(async () => {
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }))
+    })
+    await settle()
+
+    const feedback = host.querySelector("output")?.textContent ?? ""
+    expect(feedback).toContain("already installed for Alex")
+    expect(feedback).toContain("manifest was refreshed")
+    expect(feedback).not.toContain("addon.example")
+    expect(host.querySelectorAll('[aria-label="Manifest-declared capabilities"]')).toHaveLength(1)
+    expect(mocks.loadManifest).toHaveBeenCalledWith(
+      "https://addon.example/manifest.json#ignored-fragment",
+    )
+  })
+
+  it("keeps a failed transient manifest install retryable", async () => {
+    mocks.loadManifest
+      .mockRejectedValueOnce(new Error("add-on returned HTTP 503"))
+      .mockResolvedValueOnce(addons[0]!.manifest)
+    mocks.api.mockResolvedValueOnce(undefined)
+
+    await render({ installedAddons: [] })
+    const form = host.querySelector("form")
+    const input = host.querySelector<HTMLInputElement>('[name="manifestUrl"]')
+    if (!form || !input) throw new Error("Could not find manifest form")
+    input.value = "http://fixture.invalid/transient-manifest.json"
+
+    await act(async () => {
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }))
+    })
+    await settle()
+
+    const alert = host.querySelector<HTMLElement>('[role="alert"]')
+    expect(alert?.textContent).toContain("HTTP 503")
+    expect(alert?.textContent).not.toContain("fixture.invalid")
+    expect(mocks.api).not.toHaveBeenCalled()
+
+    await act(async () => {
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }))
+    })
+    await settle()
+
+    expect(host.querySelector("output")?.textContent).toContain("Add-on installed")
+    expect(mocks.loadManifest).toHaveBeenCalledTimes(2)
+    expect(mocks.api).toHaveBeenCalledTimes(1)
   })
 
   it("explains generic add-on and direct browser source requirements", async () => {
