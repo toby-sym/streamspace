@@ -1511,6 +1511,7 @@ function ProfileApp({
           addons={addons.data?.addons ?? []}
           query={query}
           onSelect={(item) => selectMedia({ item })}
+          onManageAddons={() => onNavigate("addons")}
         />
       )}
       {(watchPartyItem ?? selection?.item) && addons.data && (

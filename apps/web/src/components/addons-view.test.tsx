@@ -202,9 +202,9 @@ describe("AddonsView", () => {
   it("explains generic add-on and direct browser source requirements", async () => {
     await render()
 
-    expect(host.textContent).toContain("Stremio-compatible manifest URL")
-    expect(host.textContent).toContain("HTTPS, CORS, and supported codecs affect browser playback")
-    expect(host.textContent).toContain("byte-range support affects seeking")
+    expect(host.textContent).toContain("Stremio-compatible HTTPS manifest")
+    expect(host.textContent).toContain("Browser playback needs CORS access and supported codecs")
+    expect(host.textContent).toContain("byte-range support enables seeking")
     expect(host.textContent).not.toContain("Pengu")
   })
 

@@ -1,6 +1,7 @@
-import { useMemo } from "react"
+import { useMemo, type ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { AlertCircle, Film, LoaderCircle, Search } from "lucide-react"
+import { Button } from "./ui/button"
 import type { InstalledAddon } from "../lib/api"
 import type { CatalogItem } from "../lib/core"
 import { posterCoverClass, posterGridClass, posterTitleClass } from "../lib/poster-layout"
@@ -17,11 +18,13 @@ export function SearchView({
   addons,
   query,
   onSelect,
+  onManageAddons,
 }: {
   profileId: string
   addons: InstalledAddon[]
   query: string
   onSelect: (item: CatalogItem) => void
+  onManageAddons?: () => void
 }) {
   const capableCount = searchableCatalogs(addons).length
   const search = useQuery({
@@ -34,11 +37,17 @@ export function SearchView({
   return (
     <main className={pageClassName}>
       <PageHeader
-        title={<>Results for “{query}”</>}
+        title={query ? <>Results for “{query}”</> : "Search"}
         description={
           search.data
             ? `${search.data.results.length} ${search.data.results.length === 1 ? "title" : "titles"} from your add-ons`
-            : "Searching your add-ons…"
+            : !query
+              ? "Search catalogs from your enabled add-ons."
+              : capableCount === 0
+                ? "Add an enabled add-on with catalog search to search titles."
+                : search.isFetching
+                  ? "Searching your add-ons…"
+                  : "Search results will appear here."
         }
         actions={
           search.data?.failedSources ? (
@@ -56,6 +65,19 @@ export function SearchView({
           <SearchMessage
             title="No searchable add-ons"
             message="Install or enable an add-on that exposes a catalog with search support."
+            actions={
+              onManageAddons && (
+                <Button type="button" onClick={onManageAddons}>
+                  Manage add-ons
+                </Button>
+              )
+            }
+          />
+        )}
+        {capableCount > 0 && !query && (
+          <SearchMessage
+            title="Enter a title to search"
+            message="Search catalogs from your enabled add-ons."
           />
         )}
         {search.isFetching && !search.data && (
@@ -74,6 +96,25 @@ export function SearchView({
               search.data.failedSources
                 ? `${search.data.failedSources} source${search.data.failedSources === 1 ? "" : "s"} could not be reached.`
                 : "Try another title or spelling."
+            }
+            actions={
+              search.data.failedSources > 0 && (
+                <>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={search.isFetching}
+                    onClick={() => void search.refetch()}
+                  >
+                    {search.isFetching ? "Retrying…" : "Try again"}
+                  </Button>
+                  {onManageAddons && (
+                    <Button type="button" onClick={onManageAddons}>
+                      Manage add-ons
+                    </Button>
+                  )}
+                </>
+              )
             }
           />
         )}
@@ -167,10 +208,12 @@ function SearchMessage({
   title,
   message,
   error = false,
+  actions,
 }: {
   title: string
   message: string
   error?: boolean
+  actions?: ReactNode
 }) {
   return (
     <EmptyState
@@ -178,6 +221,7 @@ function SearchMessage({
       iconClassName={error ? "text-red-400" : undefined}
       title={title}
       description={message}
+      actions={actions}
     />
   )
 }
