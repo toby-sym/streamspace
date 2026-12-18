@@ -34,7 +34,7 @@ jobs:
         with:
           node-version: 22
 
-      - name: Resolve the affected Vitest peer to patched Vite
+      - name: Update the flagged Vite package to the patched release
         id: resolve
         shell: bash
         run: |
@@ -42,27 +42,13 @@ jobs:
           test "$(pnpm --version)" = "10.14.0"
           cp pnpm-lock.yaml /tmp/streamspace-original-pnpm-lock.yaml
 
-          if grep -Fqx '  "vite@8.2.4": "npm:vite@8.2.6"' pnpm-workspace.yaml; then
-            echo "override_committed=true" >> "$GITHUB_OUTPUT"
+          if git show HEAD:pnpm-lock.yaml | grep -Fq '^  vite@8.2.6:'; then
+            echo "lock_committed=true" >> "$GITHUB_OUTPUT"
           else
-            if grep -Fq '"vite@8.2.4"' pnpm-workspace.yaml; then
-              echo "An unexpected vite@8.2.4 override is already present." >&2
-              exit 1
-            fi
-            node --input-type=module <<'NODE'
-          import { readFile, writeFile } from 'node:fs/promises';
-
-          const path = 'pnpm-workspace.yaml';
-          const source = await readFile(path, 'utf8');
-          const lines = source.split('\n');
-          const index = lines.findIndex((line) => line.trim() === 'overrides:');
-          if (index < 0) throw new Error('Root overrides section was not found');
-          lines.splice(index + 1, 0, '  "vite@8.2.4": "npm:vite@8.2.6"');
-          await writeFile(path, lines.join('\n'));
-          NODE
-            pnpm install --lockfile-only --ignore-scripts
-            echo "override_committed=false" >> "$GITHUB_OUTPUT"
+            pnpm update --lockfile-only --recursive --depth Infinity vite@8.2.6
+            echo "lock_committed=false" >> "$GITHUB_OUTPUT"
           fi
+          git diff --exit-code HEAD -- package.json apps/*/package.json pnpm-workspace.yaml
 
       - name: Install the resolved lockfile without lifecycle scripts
         run: pnpm install --frozen-lockfile --ignore-scripts
@@ -94,7 +80,7 @@ jobs:
           const summary = {
             commit: process.env.GITHUB_SHA,
             pnpm: execFileSync('pnpm', ['--version'], { encoding: 'utf8' }).trim(),
-            override: 'vite@8.2.4 -> npm:vite@8.2.6',
+            update: 'pnpm update --lockfile-only --recursive --depth Infinity vite@8.2.6',
             viteVersion: target ? '8.2.6' : null,
             viteIntegrity: target?.integrity ?? null,
             viteTargetResolved: Boolean(target),
@@ -106,7 +92,7 @@ jobs:
           NODE
 
       - name: Show generated lockfile patch for review
-        if: steps.resolve.outputs.override_committed == 'false'
+        if: steps.resolve.outputs.lock_committed == 'false'
         run: |
           set +e
           echo BEGIN_GENERATED_LOCK_PATCH
@@ -172,7 +158,7 @@ jobs:
           NODE
 
       - name: Build both runtime images without publishing
-        if: steps.resolve.outputs.override_committed == 'true'
+        if: steps.resolve.outputs.lock_committed == 'true'
         run: |
           set -euo pipefail
           docker build --target server \
