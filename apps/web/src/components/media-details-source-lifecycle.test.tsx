@@ -4,7 +4,7 @@ import { act } from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { InstalledAddon } from "../lib/api"
+import type { InstalledAddon, WatchProgress } from "../lib/api"
 import type { MetaItem, Stream, Video } from "../lib/core"
 import { MediaDetails } from "./media-details"
 
@@ -23,8 +23,11 @@ vi.mock("../lib/api", async (original) => ({
 
 vi.mock("../lib/core", async (original) => ({
   ...(await original<object>()),
-  coreValue: (action: { type?: string }) =>
-    action.type === "supportsResource" || action.type === "isPlayableStreamUrl",
+  coreValue: (action: { type?: string }) => {
+    if (action.type === "supportsResource" || action.type === "isPlayableStreamUrl") return true
+    if (action.type === "selectSavedStream" || action.type === "selectSingleStream") return null
+    return false
+  },
   loadMeta: mocks.loadMeta,
   loadStreams: mocks.loadStreams,
 }))
@@ -155,7 +158,14 @@ describe("MediaDetails source lifecycle", () => {
     mocks.queue.set.mockReset()
   })
 
-  async function render(addons = [addon("addon-a"), addon("addon-b")]) {
+  async function render(
+    addons = [addon("addon-a"), addon("addon-b")],
+    options: {
+      autoResumeOnOpen?: boolean
+      initialVideoId?: string
+      initialProgress?: WatchProgress
+    } = {},
+  ) {
     await act(async () => {
       root.render(
         <QueryClientProvider client={client}>
@@ -163,7 +173,9 @@ describe("MediaDetails source lifecycle", () => {
             item={item}
             addons={addons}
             profileId="fixture-profile"
-            autoResumeOnOpen={false}
+            initialVideoId={options.initialVideoId}
+            initialProgress={options.initialProgress}
+            autoResumeOnOpen={options.autoResumeOnOpen ?? false}
             onClose={() => undefined}
             onPlayQueued={() => undefined}
           />
@@ -324,5 +336,60 @@ describe("MediaDetails source lifecycle", () => {
     expect(warning).toContain("Responses from reachable add-ons remain visible")
     expect(host.textContent).not.toContain("fixture.invalid")
     expect(host.textContent).not.toContain("private")
+  })
+
+  it("keeps a Continue Watching episode and position when its saved source is unavailable", async () => {
+    localStorage.setItem(
+      "conduit.device-preferences.v1",
+      JSON.stringify({ autoSelectSavedStreams: true }),
+    )
+    mocks.loadStreams.mockImplementation(async (url: string, _type: string, videoId: string) => {
+      const addonId = url.includes("addon-b.") ? "addon-b" : "addon-c"
+      return [stream(addonId, videoId)]
+    })
+    const savedProgress: WatchProgress = {
+      videoId: "episode-2",
+      mediaType: "series",
+      mediaId: "fixture-series",
+      name: "Fixture Series",
+      videoTitle: "Episode Two",
+      season: 1,
+      episode: 2,
+      positionMs: 456_000,
+      durationMs: 1_800_000,
+      watched: false,
+      updatedAt: "2026-12-18T08:00:00.000Z",
+      playbackSource: {
+        addonId: "addon-a",
+        sourceKey: "url:https://media.fixture.invalid/addon-a/episode-2.mp4",
+        kind: "url",
+      },
+    }
+
+    await render([addon("addon-b"), addon("addon-c")], {
+      autoResumeOnOpen: true,
+      initialVideoId: "episode-2",
+      initialProgress: savedProgress,
+    })
+
+    expect(host.textContent).toContain("Saved source unavailable. Choose another source below.")
+    expect(host.querySelector('[aria-label="Resume from 7:36"]')).not.toBeNull()
+    expect(host.textContent).toContain("Episode Two")
+    expect(host.textContent).toContain("Source ADDON-B episode-2")
+    expect(host.textContent).toContain("Source ADDON-C episode-2")
+    expect(host.querySelector('[aria-label="Play Source ADDON-B episode-2"]')).not.toBeNull()
+    expect(host.querySelector('[aria-label="Play Source ADDON-C episode-2"]')).not.toBeNull()
+    expect(host.querySelector("video")).toBeNull()
+    expect(mocks.loadStreams).toHaveBeenCalledWith(
+      "https://addon-b.fixture.invalid/manifest.json",
+      "series",
+      "episode-2",
+    )
+    expect(mocks.loadStreams).toHaveBeenCalledWith(
+      "https://addon-c.fixture.invalid/manifest.json",
+      "series",
+      "episode-2",
+    )
+    expect(host.textContent).not.toContain("addon-a/episode-2.mp4")
   })
 })
