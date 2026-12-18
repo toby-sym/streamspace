@@ -128,6 +128,7 @@ describe("MediaDetails source lifecycle", () => {
   let client: QueryClient
 
   beforeEach(() => {
+    localStorage.clear()
     host = document.createElement("div")
     document.body.append(host)
     root = createRoot(host)
@@ -283,5 +284,26 @@ describe("MediaDetails source lifecycle", () => {
 
     expect(host.textContent).toContain("Source ADDON-A episode-1")
     expect(host.querySelector('[role="alert"]')).toBeNull()
+  })
+
+  it("labels reachable sources and distinguishes a failed add-on in mixed results", async () => {
+    mocks.loadStreams.mockImplementation(async (url: string, _type: string, videoId: string) => {
+      if (url.startsWith("https://addon-b.")) {
+        throw new Error("Failed to fetch https://addon-b.fixture.invalid/manifest.json?auth=private")
+      }
+      return [stream("addon-a", videoId)]
+    })
+
+    await render()
+    await click('[data-select-episode="episode-1"]')
+
+    expect(host.textContent).toContain("Source ADDON-A episode-1")
+    expect(host.querySelector("[data-source-provider]")?.textContent).toContain("Add-on ADDON-A")
+    expect(host.querySelector('[aria-label="Play Source ADDON-A episode-1"]')).not.toBeNull()
+    const warning = host.querySelector('[role="alert"]')?.textContent ?? ""
+    expect(warning).toContain("add-on could not be reached for this source request")
+    expect(warning).toContain("Responses from reachable add-ons remain visible")
+    expect(host.textContent).not.toContain("fixture.invalid")
+    expect(host.textContent).not.toContain("private")
   })
 })
