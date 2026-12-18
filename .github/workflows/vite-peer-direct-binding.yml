@@ -68,3 +68,6 @@ jobs:
       - name: Build updates and run server tests
         if: always() && steps.install.outcome == 'success' && steps.peer.outcome == 'success'
         run: pnpm --filter @conduit/updates build && pnpm --filter @conduit/server test
+      - name: Run web tests with the patched peer context
+        if: always() && steps.install.outcome == 'success' && steps.peer.outcome == 'success'
+        run: pnpm --filter @conduit/web test
