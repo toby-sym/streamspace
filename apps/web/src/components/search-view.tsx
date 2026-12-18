@@ -1,6 +1,6 @@
 import { useMemo, type ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { AlertCircle, Film, LoaderCircle, Search } from "lucide-react"
+import { AlertCircle, LoaderCircle, Search } from "lucide-react"
 import { Button } from "./ui/button"
 import type { InstalledAddon } from "../lib/api"
 import type { CatalogItem } from "../lib/core"
@@ -12,6 +12,7 @@ import { PosterWatchStatus } from "./poster-watch-status"
 import { PageHeader, pageClassName } from "./ui/page"
 import { EmptyState } from "./ui/empty-state"
 import { mediaTypeLabel } from "../lib/catalog-title"
+import { PosterArtwork } from "./poster-artwork"
 
 export function SearchView({
   profileId,
@@ -136,21 +137,7 @@ export function SearchView({
                       onClick={() => onSelect(item)}
                     >
                       <div className={posterCoverClass}>
-                        {item.poster ? (
-                          <img
-                            className="h-full w-full object-cover"
-                            src={item.poster}
-                            alt=""
-                            loading="lazy"
-                            decoding="async"
-                            width={300}
-                            height={450}
-                          />
-                        ) : (
-                          <div className="grid h-full place-items-center text-zinc-600">
-                            <Film />
-                          </div>
-                        )}
+                        <PosterArtwork src={item.poster} />
                       </div>
                     </button>
                     <div className="mt-2 flex items-start gap-1">
