@@ -127,7 +127,9 @@ jobs:
           const report = { checkedRoots: roots.filter(root => fs.existsSync(root)), vitePackages: [...packages].map(([version, location]) => ({ version, location })) };
           console.log(JSON.stringify(report));
           NODE
-          docker run --rm --network none --read-only --entrypoint node "$SERVER_IMAGE" - < "$RUNNER_TEMP/inspect-server.cjs" | tee "$RUNNER_TEMP/server-vite-inventory.json"
+          docker run -i --rm --network none --read-only --entrypoint node "$SERVER_IMAGE" - < "$RUNNER_TEMP/inspect-server.cjs" | tee "$RUNNER_TEMP/server-vite-inventory.json"
+          test -s "$RUNNER_TEMP/server-vite-inventory.json"
+          python3 -c 'import json,sys; report=json.load(open(sys.argv[1])); assert "/app/node_modules" in report["checkedRoots"]; print("Server image package inventory executed")' "$RUNNER_TEMP/server-vite-inventory.json"
           printf '%s\n' "Server package scan: $(cat "$RUNNER_TEMP/server-vite-inventory.json")" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Inspect the final web image for runtime package metadata
@@ -157,5 +159,6 @@ jobs:
           done
           echo "Web image contains the static Nginx document root"
           WEB
-          docker run --rm --network none --read-only --entrypoint /bin/sh "$WEB_IMAGE" -s < "$RUNNER_TEMP/inspect-web.sh" | tee "$RUNNER_TEMP/web-vite-inventory.txt"
+          docker run -i --rm --network none --read-only --entrypoint /bin/sh "$WEB_IMAGE" -s < "$RUNNER_TEMP/inspect-web.sh" | tee "$RUNNER_TEMP/web-vite-inventory.txt"
+          test -s "$RUNNER_TEMP/web-vite-inventory.txt"
           printf '%s\n' "Web package scan: $(tr '\n' ' ' < "$RUNNER_TEMP/web-vite-inventory.txt")" >> "$GITHUB_STEP_SUMMARY"
