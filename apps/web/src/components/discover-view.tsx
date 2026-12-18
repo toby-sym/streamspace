@@ -198,8 +198,11 @@ export function DiscoverView({
             <div className="mt-4 flex flex-wrap gap-2">
               <Button
                 type="button"
-                disabled={results.isFetching}
-                onClick={() => void results.refetch()}
+                aria-disabled={results.isFetching}
+                className={results.isFetching ? "cursor-wait opacity-70" : undefined}
+                onClick={() => {
+                  if (!results.isFetching) void results.refetch()
+                }}
               >
                 {results.isFetching ? "Retrying…" : "Try again"}
               </Button>
