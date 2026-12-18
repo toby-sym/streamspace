@@ -59,8 +59,8 @@ values in Git, build arguments, screenshots, webhook URLs, or chat.
 | `POSTGRES_PASSWORD` | Stable 64-character hex password; changing it requires coordinated database password rotation. |
 | `BETTER_AUTH_SECRET` | Stable random session/signing secret. Back it up with the database. |
 | `ADDON_ENCRYPTION_KEY` | Stable 64-character hex key. Losing it can make encrypted add-on credentials unreadable. |
-| `CONDUIT_BOOTSTRAP_TOKEN` | Private, one-time owner setup token. Use it only while creating the first owner. |
-| `CONDUIT_BOOTSTRAP_MODE` | Starts as `setup-token`; after owner setup switch to `manual` and remove the bootstrap token from the runtime environment. |
+| `CONDUIT_BOOTSTRAP_TOKEN` | Private, one-time owner setup token. The application requires a non-empty value only in `setup-token` mode. Compose supplies an empty value when it is unset. |
+| `CONDUIT_BOOTSTRAP_MODE` | Starts as `setup-token` with the token configured. After owner setup switch to `manual` and remove the bootstrap token from the runtime environment. |
 | `STREAMSPACE_RELEASE_VERSION` | Optional display/version value; use the exact release version when one exists. |
 | `TRAKT_CLIENT_ID`, `TRAKT_CLIENT_SECRET`, `SIMKL_CLIENT_ID` | Optional integration credentials; omit until needed. |
 
@@ -76,8 +76,35 @@ openssl rand -base64 32  # CONDUIT_BOOTSTRAP_TOKEN
 
 Do not rotate the database password or either application secret during a
 routine redeploy. Set `CONDUIT_BOOTSTRAP_MODE=manual` after first-owner setup
-and remove `CONDUIT_BOOTSTRAP_TOKEN` from Coolify. The Compose file disables
-upstream update checks while the fork has no Streamspace-owned update feed.
+and remove `CONDUIT_BOOTSTRAP_TOKEN` from Coolify. Compose then resolves the
+manual-mode configuration with the token unset, and the server accepts that
+configuration. In `setup-token` mode, Compose still resolves the empty default,
+but the server rejects startup when the token is missing or blank. The server
+performs this validation before opening its database connection; keep that
+application check intact. Manual mode continues to disable public first-owner
+registration. The Compose file disables upstream update checks while the fork
+has no Streamspace-owned update feed.
+
+To verify only Compose interpolation, use disposable values and do not print
+the resolved configuration:
+
+```sh
+for mode in manual setup-token; do
+  env -u CONDUIT_BOOTSTRAP_TOKEN \
+    POSTGRES_PASSWORD=compose-preflight-only \
+    BETTER_AUTH_SECRET=compose-preflight-only \
+    ADDON_ENCRYPTION_KEY=0000000000000000000000000000000000000000000000000000000000000000 \
+    CONDUIT_URL=https://streamspace.example.invalid \
+    CONDUIT_BOOTSTRAP_MODE="$mode" \
+    docker compose --env-file /dev/null -f compose.yaml config --quiet
+done
+```
+
+This checks Compose expansion, not server startup. The server's existing
+`loadConfig` validation runs before database initialization; `config.test.ts`
+keeps the setup-token missing-token rejection covered. A missing token is
+expected to let Compose resolve in either mode, then be rejected by the server
+only in `setup-token` mode.
 
 ## Build and first-owner setup
 
