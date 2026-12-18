@@ -38,6 +38,13 @@ vi.mock("./components/virtual-vertical-list", () => ({
   }) => <div>{items.map((item, index) => <div key={index}>{renderItem(item)}</div>)}</div>,
 }))
 
+vi.mock("./components/virtual-poster-grid", () => ({
+  VirtualPosterGrid: ({ items, renderItem }: {
+    items: unknown[]
+    renderItem: (item: never) => ReactNode
+  }) => <div>{items.map((item, index) => <div key={index}>{renderItem(item as never)}</div>)}</div>,
+}))
+
 async function defaultAppApi(path: string) {
   if (path === "/v1/bootstrap")
     return {
@@ -81,32 +88,39 @@ async function defaultAppApi(path: string) {
 
 appMocks.api.mockImplementation(defaultAppApi)
 
-vi.mock("./lib/core", async () => ({
-  ...(await vi.importActual<typeof import("./lib/core")>("./lib/core")),
-  loadCatalog: vi.fn(async (url, type, _id, extras) => {
-    if (url.includes("slow")) throw new TypeError("Failed to fetch")
-    if (type === "movie") {
-      return extras?.[0]?.value === "retry fixture"
-        ? [{ id: "retry-film", type: "movie", name: "Retry Fixture Movie" }]
-        : []
-    }
-    return [
-      {
-        id: extras?.[0]?.value === "Example Actor" ? "related-show" : "show",
-        type: "series",
-        name: extras?.[0]?.value === "Example Actor" ? "Actor's other show" : "Original show",
-      },
-    ]
-  }),
-  loadMeta: vi.fn(async (_url, type, id) => ({
-    id,
-    type,
-    name: id === "retry-film" ? "Retry Fixture Movie" : "Original show",
-    ...(id === "show" ? { cast: ["Example Actor"] } : {}),
-    videos: [],
-  })),
-  loadStreams: coreMocks.loadStreams,
-}))
+vi.mock("./lib/core", async () => {
+  const actual = await vi.importActual<typeof import("./lib/core")>("./lib/core")
+  return {
+    ...actual,
+    coreValue: (action: { type?: string; items?: unknown[] }) => {
+      if (action.type === "orderLibrary") return (action.items ?? []).map((_item, index) => index)
+      return actual.coreValue(action)
+    },
+    loadCatalog: vi.fn(async (url, type, _id, extras) => {
+      if (url.includes("slow")) throw new TypeError("Failed to fetch")
+      if (type === "movie") {
+        return extras?.[0]?.value === "retry fixture"
+          ? [{ id: "retry-film", type: "movie", name: "Retry Fixture Movie" }]
+          : []
+      }
+      return [
+        {
+          id: extras?.[0]?.value === "Example Actor" ? "related-show" : "show",
+          type: "series",
+          name: extras?.[0]?.value === "Example Actor" ? "Actor's other show" : "Original show",
+        },
+      ]
+    }),
+    loadMeta: vi.fn(async (_url, type, id) => ({
+      id,
+      type,
+      name: id === "retry-film" ? "Retry Fixture Movie" : "Original show",
+      ...(id === "show" ? { cast: ["Example Actor"] } : {}),
+      videos: [],
+    })),
+    loadStreams: coreMocks.loadStreams,
+  }
+})
 
 it.each([320, 390])(
   "guides first-run Home and Library to add-on installation at %i px",
@@ -439,6 +453,220 @@ it("shows actor results immediately after opening a title from search and clicki
     await act(async () => root.unmount())
     client.clear()
     container.remove()
+    localStorage.clear()
+  }
+})
+
+it("carries a saved movie into the active profile Library and removes it with recoverable focus", async () => {
+  const originalWidth = window.innerWidth
+  const previousApiImplementation = appMocks.api.getMockImplementation()
+  const previousCatalogImplementation = vi.mocked(loadCatalog).getMockImplementation()
+  const previousMetaImplementation = vi.mocked(loadMeta).getMockImplementation()
+  Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 })
+  localStorage.clear()
+  window.history.replaceState({}, "", "/")
+
+  const movie = { id: "library-fixture", type: "movie" as const, name: "Library Fixture Movie" }
+  const savedItem = {
+    ...movie,
+    createdAt: "2026-12-18T00:00:00.000Z",
+    updatedAt: "2026-12-18T00:00:00.000Z",
+  }
+  const savedByProfile: Record<string, typeof savedItem[]> = {
+    profile: [],
+    "profile-two": [],
+  }
+  const addon = {
+    id: "fixture-catalog",
+    manifestId: "fixture-catalog",
+    manifestUrl: "https://fixture.invalid/manifest.json",
+    position: 0,
+    enabled: true,
+    manifest: {
+      id: "fixture-catalog",
+      version: "1",
+      name: "Fixture Catalog",
+      resources: ["catalog", "meta"],
+      types: ["movie"],
+      catalogs: [{
+        id: "movies",
+        type: "movie",
+        name: "Movies",
+        extra: [{ name: "search", isRequired: true }],
+      }],
+    },
+  }
+  let saveAttempts = 0
+  let removeAttempts = 0
+  let rejectFirstSave: ((error: Error) => void) | undefined
+  let rejectFirstRemove: ((error: Error) => void) | undefined
+  appMocks.api.mockImplementation(async (path: string, init: RequestInit = {}) => {
+    if (path === "/v1/bootstrap") {
+      return {
+        households: [{
+          id: "fixture-household",
+          profiles: [
+            { id: "profile", name: "Viewer", isKids: false },
+            { id: "profile-two", name: "Second profile", isKids: false },
+          ],
+        }],
+      }
+    }
+    const addonsMatch = path.match(/^\/v1\/profiles\/([^/]+)\/addons$/)
+    if (addonsMatch) return { addons: [addon] }
+    const libraryMatch = path.match(/^\/v1\/profiles\/([^/]+)\/library$/)
+    if (libraryMatch) {
+      return { items: savedByProfile[libraryMatch[1]!] ?? [] }
+    }
+    const mutationMatch = path.match(/^\/v1\/profiles\/([^/]+)\/library\/movie\/library-fixture$/)
+    if (mutationMatch && init.method === "PUT") {
+      saveAttempts++
+      if (saveAttempts === 1) {
+        return new Promise((_resolve, reject) => { rejectFirstSave = reject })
+      }
+      savedByProfile[mutationMatch[1]!] = [savedItem]
+      return { item: savedItem }
+    }
+    if (mutationMatch && init.method === "DELETE") {
+      removeAttempts++
+      if (removeAttempts === 1) {
+        return new Promise((_resolve, reject) => { rejectFirstRemove = reject })
+      }
+      savedByProfile[mutationMatch[1]!] = []
+      return undefined
+    }
+    if (path.includes("/progress?view=status")) return { items: [] }
+    if (path.includes("/progress/")) return { item: null }
+    if (path.endsWith("/queue")) return { items: [] }
+    return { items: [] }
+  })
+  vi.mocked(loadCatalog).mockImplementation(async (_url, type) =>
+    type === "movie" ? [movie] : [],
+  )
+  vi.mocked(loadMeta).mockImplementation(async (_url, _type, id) => ({
+    ...movie,
+    id,
+    videos: [],
+  }))
+
+  const container = document.createElement("div")
+  document.body.append(container)
+  const root = createRoot(container)
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const settle = (delay = 40) => act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, delay))
+  })
+  const click = async (element: HTMLElement) => {
+    await act(async () => element.click())
+    await settle()
+  }
+
+  try {
+    await act(async () => root.render(
+      <QueryClientProvider client={client}><App /></QueryClientProvider>,
+    ))
+    await settle()
+    const search = container.querySelector<HTMLInputElement>('input[type="search"]')!
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        search,
+        "library fixture",
+      )
+      search.dispatchEvent(new Event("input", { bubbles: true }))
+      await new Promise((resolve) => setTimeout(resolve, 400))
+    })
+    await settle()
+    const result = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+      (button) => button.textContent?.trim() === movie.name,
+    )
+    expect(result).toBeDefined()
+    await click(result!)
+
+    const add = container.querySelector<HTMLButtonElement>(
+      `[aria-label="Add ${movie.name} to library"]`,
+    )
+    expect(add).toBeDefined()
+    await act(async () => add!.click())
+    await settle()
+    expect(container.textContent).toContain("Adding to library…")
+    rejectFirstSave?.(new Error("private profile endpoint detail"))
+    await settle()
+    const saveAlert = container.querySelector('[role="alert"]')
+    expect(saveAlert?.textContent).toContain("Couldn't update the library.")
+    expect(saveAlert?.textContent).not.toContain("private profile endpoint")
+    await click(saveAlert!.querySelector("button")!)
+    expect(saveAttempts).toBe(2)
+    expect(savedByProfile.profile).toHaveLength(1)
+    expect(container.textContent).toContain("Added to library")
+
+    const detailsBack = container.querySelector<HTMLButtonElement>(
+      '[role="dialog"] button[aria-label="Back"]',
+    )
+    expect(detailsBack).toBeDefined()
+    await click(detailsBack!)
+    await click(container.querySelector<HTMLButtonElement>('[data-section="library"]')!)
+    expect(container.textContent).toContain(movie.name)
+    const profileTrigger = container.querySelector<HTMLButtonElement>(
+      '[aria-label="Switch profile, current profile Viewer"]',
+    )!
+    await click(profileTrigger)
+    const secondProfile = [...container.querySelectorAll<HTMLButtonElement>('[role="option"]')]
+      .find((button) => button.textContent?.includes("Second profile"))!
+    await click(secondProfile)
+    expect(container.textContent).toContain("Nothing saved yet")
+    expect(savedByProfile["profile-two"]).toHaveLength(0)
+
+    await click(container.querySelector<HTMLButtonElement>(
+      '[aria-label="Switch profile, current profile Second profile"]',
+    )!)
+    const viewerProfile = [...container.querySelectorAll<HTMLButtonElement>('[role="option"]')]
+      .find((button) => button.textContent?.includes("Viewer"))!
+    await click(viewerProfile)
+    await settle(150)
+    expect(container.textContent).toContain(movie.name)
+
+    const filter = container.querySelector<HTMLSelectElement>('select[aria-label="Media type"]')!
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(filter, "movie")
+    await act(async () => filter.dispatchEvent(new Event("change", { bubbles: true })))
+    expect(filter.value).toBe("movie")
+    const actions = container.querySelector<HTMLButtonElement>(
+      `[aria-label="Actions for ${movie.name}"]`,
+    )!
+    await click(actions)
+    const remove = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
+      .find((button) => button.textContent?.includes("Remove from library"))!
+    remove.focus()
+    await act(async () => remove.click())
+    await settle()
+    expect(container.textContent).toContain("Removing from library…")
+    expect(document.activeElement).toBe(actions)
+    rejectFirstRemove?.(new Error("private profile endpoint detail"))
+    await settle()
+    const removeAlert = container.querySelector('[role="alert"]')
+    expect(removeAlert?.textContent).toContain("Try again")
+    expect(removeAlert?.textContent).not.toContain("private profile endpoint")
+    expect(filter.value).toBe("movie")
+    expect(document.activeElement).toBe(actions)
+    await click(removeAlert!.querySelector("button")!)
+    expect(removeAttempts).toBe(2)
+    expect(savedByProfile.profile).toHaveLength(0)
+    expect(container.textContent).toContain("Nothing saved yet")
+    expect(filter.value).toBe("movie")
+    expect(document.activeElement).toBe(filter)
+  } finally {
+    await act(async () => root.unmount())
+    client.clear()
+    container.remove()
+    appMocks.api.mockImplementation(previousApiImplementation ?? defaultAppApi)
+    vi.mocked(loadCatalog).mockImplementation(previousCatalogImplementation ?? (async () => []))
+    vi.mocked(loadMeta).mockImplementation(previousMetaImplementation ?? (async (_url, type, id) => ({
+      id,
+      type,
+      name: id === "retry-film" ? "Retry Fixture Movie" : "Original show",
+      videos: [],
+    })))
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: originalWidth })
+    window.history.replaceState({}, "", "/")
     localStorage.clear()
   }
 })
