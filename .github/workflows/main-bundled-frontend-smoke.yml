@@ -21,9 +21,6 @@ jobs:
       contents: read
     env:
       COMPOSE_PROJECT_NAME: streamspace-main-bundled-frontend-smoke
-      POSTGRES_PASSWORD: compose-preflight-only
-      BETTER_AUTH_SECRET: compose-preflight-only
-      ADDON_ENCRYPTION_KEY: 0000000000000000000000000000000000000000000000000000000000000000
       CONDUIT_URL: https://streamspace.example.invalid
       CONDUIT_BOOTSTRAP_MODE: manual
     steps:
@@ -39,6 +36,15 @@ jobs:
           docker compose version
           docker buildx inspect default | sed -n '1,24p'
 
+      - name: Generate masked disposable runtime credentials
+        run: |
+          set -euo pipefail
+          for key in POSTGRES_PASSWORD BETTER_AUTH_SECRET ADDON_ENCRYPTION_KEY; do
+            value="$(openssl rand -hex 32)"
+            printf '::add-mask::%s\n' "$value"
+            printf '%s=%s\n' "$key" "$value" >> "$GITHUB_ENV"
+          done
+
       - name: Validate main Coolify Compose topology
         run: |
           set -euo pipefail
@@ -50,7 +56,7 @@ jobs:
         run: docker compose --env-file /dev/null -f compose.coolify.yaml build --pull --no-cache server web
 
       - name: Start the isolated stack and wait for service health
-        run: docker compose --env-file /dev/null -f compose.coolify.yaml up --detach --wait --wait-timeout 180 postgres server web
+        run: docker compose --env-file /dev/null -f compose.coolify.yaml up --detach --wait --wait-timeout 360 postgres server web
 
       - name: Smoke test private API and web entry point
         run: |
@@ -61,6 +67,23 @@ jobs:
             wget --quiet --tries=1 --spider http://127.0.0.1:8080/
           docker compose --env-file /dev/null -f compose.coolify.yaml exec -T web \
             wget --quiet --tries=1 --spider http://127.0.0.1:8080/health
+
+      - name: Report sanitized startup diagnostics
+        if: failure()
+        run: |
+          set -euo pipefail
+          docker compose --env-file /dev/null -f compose.coolify.yaml logs --no-color --tail=80 server postgres |
+            python3 -c '
+          import os, re, sys
+          text = sys.stdin.read()
+          for key in ("POSTGRES_PASSWORD", "BETTER_AUTH_SECRET", "ADDON_ENCRYPTION_KEY"):
+              value = os.environ.get(key)
+              if value:
+                  text = text.replace(value, "[redacted]")
+          text = re.sub(r"https?://\S+", "[url]", text)
+          lines = text.splitlines()
+          keep = [line for line in lines if re.search(r"error|fatal|exception|warn|migration|database|health|listening", line, re.I)]
+          print("\n".join(keep[-40:]))'
 
       - name: Remove the disposable stack and database volume
         if: always()
