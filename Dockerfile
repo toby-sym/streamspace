@@ -1,5 +1,3 @@
-# syntax=docker/dockerfile:1
-
 FROM node:26-alpine AS dependencies
 WORKDIR /app
 RUN npm install --global pnpm@10.14.0

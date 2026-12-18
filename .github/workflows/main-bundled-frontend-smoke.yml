@@ -1,0 +1,67 @@
+name: Main bundled frontend smoke
+
+on:
+  push:
+    branches:
+      - defect/main-bundled-frontend-smoke
+
+permissions:
+  contents: read
+
+concurrency:
+  group: main-bundled-frontend-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    if: github.repository == 'toby-sym/streamspace' && github.event_name == 'push' && github.ref == 'refs/heads/defect/main-bundled-frontend-smoke'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    env:
+      COMPOSE_PROJECT_NAME: streamspace-main-bundled-frontend-smoke
+      POSTGRES_PASSWORD: compose-preflight-only
+      BETTER_AUTH_SECRET: compose-preflight-only
+      ADDON_ENCRYPTION_KEY: 0000000000000000000000000000000000000000000000000000000000000000
+      CONDUIT_URL: https://streamspace.example.invalid
+      CONDUIT_BOOTSTRAP_MODE: manual
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Record isolated builder versions
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          docker version --format 'Engine={{.Server.Version}} OS={{.Server.Os}} Architecture={{.Server.Arch}}'
+          docker compose version
+          docker buildx inspect default | sed -n '1,24p'
+
+      - name: Validate main Coolify Compose topology
+        run: |
+          set -euo pipefail
+          docker compose --env-file /dev/null -f compose.coolify.yaml config --quiet
+          docker compose --env-file /dev/null -f compose.coolify.yaml config --format json |
+            python3 -c 'import json,sys; d=json.load(sys.stdin); s=d["services"]; assert set(s)=={"postgres","server","web"}; assert s["postgres"].get("image")=="postgres:17-alpine"; assert s["server"]["build"]["target"]=="server"; assert s["web"]["build"]["target"]=="web-coolify"; assert all(not s[n].get("ports") for n in s); assert all(not s[n].get("image") for n in ("server","web")); assert s["server"]["expose"]==["3000"] and s["web"]["expose"]==["8080"]; assert "streamspace-postgres" in d["volumes"]; print("main Coolify Compose topology validated")'
+
+      - name: Build both main images with normal Compose parallelism
+        run: docker compose --env-file /dev/null -f compose.coolify.yaml build --pull --no-cache server web
+
+      - name: Start the isolated stack and wait for service health
+        run: docker compose --env-file /dev/null -f compose.coolify.yaml up --detach --wait --wait-timeout 180 postgres server web
+
+      - name: Smoke test private API and web entry point
+        run: |
+          set -euo pipefail
+          docker compose --env-file /dev/null -f compose.coolify.yaml exec -T server \
+            wget --quiet --tries=1 --spider http://127.0.0.1:3000/health
+          docker compose --env-file /dev/null -f compose.coolify.yaml exec -T web \
+            wget --quiet --tries=1 --spider http://127.0.0.1:8080/
+          docker compose --env-file /dev/null -f compose.coolify.yaml exec -T web \
+            wget --quiet --tries=1 --spider http://127.0.0.1:8080/health
+
+      - name: Remove the disposable stack and database volume
+        if: always()
+        run: docker compose --env-file /dev/null -f compose.coolify.yaml down --volumes --remove-orphans
