@@ -57,6 +57,7 @@ jobs:
           await writeFile(path, lines.join('\n'));
           NODE
             pnpm install --lockfile-only --force --ignore-scripts
+            pnpm --filter @conduit/server update --lockfile-only --depth Infinity vite@8.2.6
             echo "override_committed=false" >> "$GITHUB_OUTPUT"
           fi
           git diff --exit-code HEAD -- package.json apps/*/package.json
