@@ -211,6 +211,25 @@ describe("MediaDetails source lifecycle", () => {
     expect(host.querySelector('[role="alert"]')).toBeNull()
   })
 
+  it("keeps long episode details reachable in a contained vertical scroll pane", async () => {
+    const longTitle =
+      "An intentionally long synthetic episode title that must remain reachable on a phone"
+    mocks.loadMeta.mockResolvedValue({
+      ...metadata,
+      name: "A deliberately long synthetic series name for narrow layouts",
+      videos: [{ ...videos[0], title: longTitle }],
+    })
+
+    await render()
+    await click('[data-select-episode="episode-1"]')
+
+    const detailsPane = host.querySelector('[role="dialog"] main > div')
+    expect(detailsPane?.classList.contains("overflow-y-auto")).toBe(true)
+    expect(detailsPane?.classList.contains("overflow-x-hidden")).toBe(true)
+    expect(detailsPane?.classList.contains("overscroll-contain")).toBe(true)
+    expect(host.textContent).toContain(longTitle)
+  })
+
   it("ignores a late external-player failure after changing episodes", async () => {
     let rejectExternal!: (error: Error) => void
     mocks.openInExternalPlayer.mockImplementation(
