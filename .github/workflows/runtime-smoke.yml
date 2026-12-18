@@ -81,13 +81,18 @@ jobs:
           set -euo pipefail
           docker compose --env-file /dev/null -f compose.yaml exec -T server node --input-type=module - <<'NODE'
           const origin = process.env.CONDUIT_URL
-          const configResponse = await fetch("http://web:8080/v1/auth/config", { headers: { origin } })
+          const trustedIngressHeaders = {
+            origin,
+            host: new URL(origin).host,
+            "x-forwarded-proto": "https",
+          }
+          const configResponse = await fetch("http://web:8080/v1/auth/config", { headers: trustedIngressHeaders })
           const config = await configResponse.json()
           if (!configResponse.ok || config.needsOwner !== true || config.bootstrapMode !== "manual" || config.localRegistration !== false) {
             console.error("Ownerless setup did not report the expected manual CLI mode")
             process.exit(1)
           }
-          const unauthenticated = await fetch("http://web:8080/v1/bootstrap", { headers: { origin } })
+          const unauthenticated = await fetch("http://web:8080/v1/bootstrap", { headers: trustedIngressHeaders })
           if (unauthenticated.status !== 401) {
             console.error(`Unauthenticated bootstrap returned HTTP ${unauthenticated.status}`)
             process.exit(1)
@@ -108,9 +113,14 @@ jobs:
           let stage = "email sign-in"
           try {
             const origin = process.env.CONDUIT_URL
+            const trustedIngressHeaders = {
+              origin,
+              host: new URL(origin).host,
+              "x-forwarded-proto": "https",
+            }
             const login = await fetch("http://web:8080/api/auth/sign-in/email", {
               method: "POST",
-              headers: { "content-type": "application/json", origin },
+              headers: { ...trustedIngressHeaders, "content-type": "application/json" },
               body: JSON.stringify({ email: process.env.OWNER_EMAIL, password: process.env.OWNER_PASSWORD }),
             })
             if (!login.ok) {
@@ -121,7 +131,7 @@ jobs:
             if (!cookies) throw new Error("Session cookie missing")
 
             stage = "authenticated profile bootstrap"
-            const response = await fetch("http://web:8080/v1/bootstrap", { headers: { origin, cookie: cookies } })
+            const response = await fetch("http://web:8080/v1/bootstrap", { headers: { ...trustedIngressHeaders, cookie: cookies } })
             if (!response.ok) {
               console.error(`Authenticated bootstrap returned HTTP ${response.status}`)
               process.exit(1)
@@ -137,7 +147,7 @@ jobs:
             stage = "first household and profile creation"
             const created = await fetch("http://web:8080/v1/households", {
               method: "POST",
-              headers: { "content-type": "application/json", origin, cookie: cookies },
+              headers: { ...trustedIngressHeaders, "content-type": "application/json", cookie: cookies },
               body: JSON.stringify({ name: "Disposable Runtime Household", profileName: "Fixture Profile" }),
             })
             if (created.status !== 201) {
@@ -146,7 +156,7 @@ jobs:
             }
 
             stage = "profile bootstrap after household setup"
-            const finalResponse = await fetch("http://web:8080/v1/bootstrap", { headers: { origin, cookie: cookies } })
+            const finalResponse = await fetch("http://web:8080/v1/bootstrap", { headers: { ...trustedIngressHeaders, cookie: cookies } })
             if (!finalResponse.ok) {
               console.error(`Profile bootstrap returned HTTP ${finalResponse.status}`)
               process.exit(1)
