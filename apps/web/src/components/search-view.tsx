@@ -51,12 +51,33 @@ export function SearchView({
                   : "Search results will appear here."
         }
         actions={
-          search.data?.failedSources ? (
-            <p className="flex items-center gap-1.5 text-xs text-amber-300">
-              <AlertCircle size={14} />
-              {search.data.failedSources} source
-              {search.data.failedSources === 1 ? "" : "s"} unavailable
-            </p>
+          search.data?.failedSources && sections.length > 0 ? (
+            <div className="flex w-full max-w-full flex-wrap items-center gap-2 sm:w-auto">
+              <p
+                role="status"
+                aria-live="polite"
+                className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-amber-300"
+              >
+                <AlertCircle className="shrink-0" size={14} />
+                <span className="min-w-0 break-words">
+                  {search.data.failedSources} source
+                  {search.data.failedSources === 1 ? "" : "s"} unavailable; showing results from
+                  reachable add-ons.
+                </span>
+              </p>
+              <Button
+                type="button"
+                variant="secondary"
+                aria-label={`Retry search for ${query}`}
+                aria-disabled={search.isFetching}
+                className={`w-full sm:w-auto ${search.isFetching ? "cursor-wait opacity-70" : ""}`}
+                onClick={() => {
+                  if (!search.isFetching) void search.refetch()
+                }}
+              >
+                {search.isFetching ? "Retrying…" : "Retry search"}
+              </Button>
+            </div>
           ) : null
         }
       />
@@ -121,9 +142,11 @@ export function SearchView({
         )}
         {sections.map((section) => (
           <section className="mb-12" key={section.key}>
-            <div className="mb-4 flex items-baseline gap-2">
+            <div className="mb-4 flex flex-wrap items-baseline gap-x-2 gap-y-1">
               <h2 className="font-display text-xl font-semibold">{section.title}</h2>
-              <span className="text-sm text-zinc-400">{section.addonName}</span>
+              <span className="min-w-0 break-words text-sm text-zinc-400">
+                {section.addonName} · {section.catalogName}
+              </span>
             </div>
             <div className={posterGridClass}>
               {section.items.map((item) => {
@@ -158,6 +181,14 @@ export function SearchView({
                     <div className="pointer-events-none absolute right-2 top-2">
                       <PosterWatchStatus item={item} addons={addons} />
                     </div>
+                    {item.sources.length > 1 && (
+                      <p className="mt-1 line-clamp-2 break-words text-xs text-zinc-500">
+                        Also found in {item.sources
+                          .slice(1)
+                          .map((source) => `${source.addonName} · ${source.catalogName}`)
+                          .join("; ")}
+                      </p>
+                    )}
                   </div>
                 )
               })}
@@ -172,7 +203,7 @@ export function SearchView({
 function groupByPrimarySource(results: SearchResult[]) {
   const groups = new Map<
     string,
-    { key: string; title: string; addonName: string; items: SearchResult[] }
+    { key: string; title: string; addonName: string; catalogName: string; items: SearchResult[] }
   >()
   for (const result of results) {
     const source = result.sources[0]
@@ -183,6 +214,7 @@ function groupByPrimarySource(results: SearchResult[]) {
       // Search catalogs are usually named after a browse list ("Popular"), which misleads here.
       title: mediaTypeLabel(source.type),
       addonName: source.addonName,
+      catalogName: source.catalogName,
       items: [],
     }
     group.items.push(result)

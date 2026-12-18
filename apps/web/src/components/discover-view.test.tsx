@@ -5,6 +5,8 @@ import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { InstalledAddon } from "../lib/api"
 import type { CatalogItem } from "../lib/core"
+import { loadCatalog } from "../lib/core"
+import { ADDON_REQUEST_TIMEOUT_MS } from "../lib/async-timeout"
 import { DiscoverView } from "./discover-view"
 
 const queryFixture = vi.hoisted(() => ({
@@ -19,10 +21,16 @@ const queryFixture = vi.hoisted(() => ({
     fetchNextPage: vi.fn(),
     refetch: vi.fn(),
   },
+  queryFn: undefined as undefined | ((context: { pageParam: number }) => Promise<unknown>),
 }))
 
 vi.mock("@tanstack/react-query", () => ({
-  useInfiniteQuery: () => queryFixture.result,
+  useInfiniteQuery: (options: {
+    queryFn: (context: { pageParam: number }) => Promise<unknown>
+  }) => {
+    queryFixture.queryFn = options.queryFn
+    return queryFixture.result
+  },
 }))
 vi.mock("../lib/core", () => ({ loadCatalog: vi.fn() }))
 vi.mock("./virtual-poster-grid", () => ({
@@ -62,6 +70,7 @@ const fixtureItem: CatalogItem = {
 describe("Discover catalog states", () => {
   let host: HTMLDivElement
   let root: Root
+  const originalWidth = window.innerWidth
 
   beforeEach(() => {
     queryFixture.result = {
@@ -75,6 +84,7 @@ describe("Discover catalog states", () => {
       fetchNextPage: vi.fn(),
       refetch: vi.fn(),
     }
+    queryFixture.queryFn = undefined
     host = document.createElement("div")
     document.body.append(host)
     root = createRoot(host)
@@ -84,6 +94,8 @@ describe("Discover catalog states", () => {
     act(() => root.unmount())
     host.remove()
     vi.clearAllMocks()
+    vi.mocked(loadCatalog).mockReset()
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: originalWidth })
   })
 
   function render(addons: InstalledAddon[], onManageAddons = vi.fn()) {
@@ -156,6 +168,149 @@ describe("Discover catalog states", () => {
       alertButtons.find((button) => button.textContent?.includes("Manage add-ons"))?.click(),
     )
     expect(onManageAddons).toHaveBeenCalledOnce()
+  })
+
+  it("turns a hanging catalog into a retryable phone error", async () => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 320 })
+    queryFixture.result.isLoading = true
+    const onManageAddons = vi.fn()
+    vi.mocked(loadCatalog).mockReturnValue(new Promise<never>(() => {}))
+    const { onSelect } = render([fixtureAddon], onManageAddons)
+
+    expect(host.textContent).toContain("Loading catalog…")
+    expect(queryFixture.queryFn).toBeDefined()
+    vi.useFakeTimers()
+    try {
+      const request = queryFixture.queryFn!({ pageParam: 0 })
+      const timedOut = expect(request).rejects.toThrow("add-on catalog timed out")
+      await vi.advanceTimersByTimeAsync(ADDON_REQUEST_TIMEOUT_MS)
+      await timedOut
+    } finally {
+      vi.useRealTimers()
+    }
+
+    queryFixture.result = {
+      data: undefined,
+      error: new Error("add-on catalog timed out"),
+      isLoading: false,
+      isError: true,
+      isFetching: false,
+      isFetchingNextPage: false,
+      hasNextPage: false,
+      fetchNextPage: vi.fn(),
+      refetch: vi.fn(),
+    }
+    act(() =>
+      root.render(
+        <DiscoverView
+          profileId="fixture-profile"
+          addons={[fixtureAddon]}
+          selection={{ type: "series", addonId: "fixture-addon", catalogId: "staff-picks" }}
+          onChange={vi.fn()}
+          onSelect={onSelect}
+          onManageAddons={onManageAddons}
+        />,
+      ),
+    )
+
+    const alert = host.querySelector<HTMLElement>('[role="alert"]')
+    expect(alert?.textContent).toContain("Catalog unavailable")
+    expect(alert?.textContent).toContain("CORS")
+    expect(alert?.textContent).toContain("choose another catalog")
+    expect(alert?.textContent).not.toContain("fixture.invalid")
+    const retry = alert?.querySelector<HTMLButtonElement>("button")
+    retry?.focus()
+    expect(document.activeElement).toBe(retry)
+    act(() => retry?.click())
+    expect(queryFixture.result.refetch).toHaveBeenCalledOnce()
+  })
+
+  it("keeps an alternate catalog selectable after the current one fails on a phone", () => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 320 })
+    queryFixture.result.isError = true
+    queryFixture.result.error = new TypeError("Failed to fetch")
+    const availableAddon: InstalledAddon = {
+      ...fixtureAddon,
+      id: "available-addon",
+      manifestId: "fixture.available",
+      manifestUrl: "https://available.invalid/manifest.json",
+      position: 1,
+      manifest: {
+        ...fixtureAddon.manifest,
+        id: "fixture.available",
+        name: "Available Catalog",
+        catalogs: [{ id: "verified", type: "series", name: "Verified staff" }],
+      },
+    }
+    const onChange = vi.fn()
+    const onSelect = vi.fn()
+
+    act(() => {
+      root.render(
+        <DiscoverView
+          profileId="fixture-profile"
+          addons={[fixtureAddon, availableAddon]}
+          selection={{ type: "series", addonId: "fixture-addon", catalogId: "staff-picks" }}
+          onChange={onChange}
+          onSelect={onSelect}
+        />,
+      )
+    })
+
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("Catalog unavailable")
+    const content = host.querySelector<HTMLSelectElement>('select[aria-label="Content"]')!
+    expect([...content.options].map((option) => option.textContent)).toEqual([
+      "Staff picks · Fixture Catalog",
+      "Verified staff · Available Catalog",
+    ])
+    content.focus()
+    expect(document.activeElement).toBe(content)
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!
+      .set!.call(content, "available-addon:verified")
+    act(() => content.dispatchEvent(new Event("change", { bubbles: true })))
+    expect(onChange).toHaveBeenCalledWith({
+      type: "series",
+      addonId: "available-addon",
+      catalogId: "verified",
+    })
+
+    const availableItem: CatalogItem = {
+      id: "verified-title",
+      type: "series",
+      name: "Verified after outage",
+    }
+    queryFixture.result = {
+      data: { pages: [availableItem] },
+      error: undefined,
+      isLoading: false,
+      isError: false,
+      isFetching: false,
+      isFetchingNextPage: false,
+      hasNextPage: false,
+      fetchNextPage: vi.fn(),
+      refetch: vi.fn(),
+    }
+    act(() =>
+      root.render(
+        <DiscoverView
+          profileId="fixture-profile"
+          addons={[fixtureAddon, availableAddon]}
+          selection={{ type: "series", addonId: "available-addon", catalogId: "verified" }}
+          onChange={onChange}
+          onSelect={onSelect}
+        />,
+      ),
+    )
+
+    expect(host.querySelector('[role="alert"]')).toBeNull()
+    expect(host.textContent).toContain("Verified staff · Available Catalog")
+    const poster = host.querySelector<HTMLButtonElement>(
+      '[aria-label="Open Verified after outage details"]',
+    )!
+    poster.focus()
+    expect(document.activeElement).toBe(poster)
+    act(() => poster.click())
+    expect(onSelect).toHaveBeenCalledWith(availableItem)
   })
 
   it("does not describe an unavailable catalog as an empty installation", () => {

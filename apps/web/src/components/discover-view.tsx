@@ -4,6 +4,7 @@ import { Compass, Film, LoaderCircle } from "lucide-react"
 import type { InstalledAddon } from "../lib/api"
 import { catalogFailureMessage } from "../lib/addon-diagnostics"
 import { loadCatalog, type CatalogItem } from "../lib/core"
+import { ADDON_REQUEST_TIMEOUT_MS, withTimeout } from "../lib/async-timeout"
 import { genreFilterOptions } from "../lib/discover"
 import { posterCoverClass, posterTitleClass } from "../lib/poster-layout"
 import { Card } from "./ui/card"
@@ -96,10 +97,14 @@ export function DiscoverView({
     enabled: Boolean(selected),
     initialPageParam: 0,
     queryFn: ({ pageParam }) =>
-      loadCatalog(selected!.addon.manifestUrl, selected!.catalog.type, selected!.catalog.id, [
-        ...(genre ? [{ name: "genre", value: genre }] : []),
-        ...(pageParam > 0 ? [{ name: "skip", value: String(pageParam) }] : []),
-      ]),
+      withTimeout(
+        loadCatalog(selected!.addon.manifestUrl, selected!.catalog.type, selected!.catalog.id, [
+          ...(genre ? [{ name: "genre", value: genre }] : []),
+          ...(pageParam > 0 ? [{ name: "skip", value: String(pageParam) }] : []),
+        ]),
+        ADDON_REQUEST_TIMEOUT_MS,
+        "add-on catalog timed out",
+      ),
     getNextPageParam: (lastPage, pages) => {
       if (lastPage.length === 0) return undefined
       const previousIds = new Set(

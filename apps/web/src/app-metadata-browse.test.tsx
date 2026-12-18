@@ -75,7 +75,8 @@ appMocks.api.mockImplementation(defaultAppApi)
 
 vi.mock("./lib/core", async () => ({
   ...(await vi.importActual<typeof import("./lib/core")>("./lib/core")),
-  loadCatalog: vi.fn(async (_url, type, _id, extras) => {
+  loadCatalog: vi.fn(async (url, type, _id, extras) => {
+    if (url.includes("slow")) throw new TypeError("Failed to fetch")
     if (type === "movie") {
       return extras?.[0]?.value === "retry fixture"
         ? [{ id: "retry-film", type: "movie", name: "Retry Fixture Movie" }]
@@ -236,85 +237,155 @@ it("shows actor results immediately after opening a title from search and clicki
   }
 })
 
-it("unwinds title and search with browser Back and keeps keyboard focus in title details", async () => {
-  localStorage.clear()
-  window.history.replaceState({}, "", "/")
-  const container = document.createElement("div")
-  document.body.append(container)
-  const root = createRoot(container)
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  const settle = () =>
-    act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 30))
-    })
-  try {
-    await act(async () =>
-      root.render(
-        <QueryClientProvider client={client}>
-          <App />
-        </QueryClientProvider>,
-      ),
-    )
-    await settle()
-    const input = container.querySelector<HTMLInputElement>('input[type="search"]')!
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
-        input,
-        "Original show",
-      )
-      input.dispatchEvent(new Event("input", { bubbles: true }))
-      await new Promise((resolve) => setTimeout(resolve, 400))
-    })
-    await settle()
-    const result = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent?.trim() === "Original show",
-    )
-    expect(result).toBeDefined()
-    result!.focus()
-    await act(async () => result!.click())
-    await settle()
-
-    const dialog = container.querySelector<HTMLElement>('[role="dialog"][aria-modal="true"]')!
-    const backButton = dialog.querySelector<HTMLButtonElement>('button[aria-label="Back"]')!
-    expect(document.activeElement).toBe(backButton)
-    expect(readStreamspaceNavigation().title?.item.id).toBe("show")
-
-    await act(async () => {
-      backButton.dispatchEvent(
-        new KeyboardEvent("keydown", {
-          key: "Tab",
-          shiftKey: true,
-          bubbles: true,
-          cancelable: true,
-        }),
-      )
-    })
-    expect(dialog.contains(document.activeElement)).toBe(true)
-    expect(document.activeElement).not.toBe(backButton)
-
-    await act(async () => {
-      window.history.back()
-      await new Promise((resolve) => setTimeout(resolve, 30))
-    })
-    expect(container.querySelector('[role="dialog"][aria-modal="true"]')).toBeNull()
-    expect(input.value).toBe("Original show")
-    expect(document.activeElement).toBe(result)
-    expect(readStreamspaceNavigation().title).toBeUndefined()
-
-    await act(async () => {
-      window.history.back()
-      await new Promise((resolve) => setTimeout(resolve, 30))
-    })
-    expect(input.value).toBe("")
-    expect(container.textContent).not.toContain("Results for “Original show”")
-  } finally {
-    await act(async () => root.unmount())
-    client.clear()
-    container.remove()
-    window.history.replaceState({}, "", "/")
+it.each([320, 390])(
+  "recovers partial Search and unwinds title navigation with keyboard focus at %i px",
+  async (width) => {
+    const originalWidth = window.innerWidth
+    const previousApiImplementation = appMocks.api.getMockImplementation()
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: width })
     localStorage.clear()
-  }
-})
+    window.history.replaceState({}, "", "/")
+    appMocks.api.mockImplementation(async (path: string) => {
+      if (path.endsWith("/addons"))
+        return {
+          addons: [
+            {
+              id: "ready-addon",
+              enabled: true,
+              manifestUrl: "https://ready.fixture.invalid/manifest.json",
+              manifest: {
+                id: "ready.fixture",
+                name: "Ready Fixture",
+                resources: ["catalog"],
+                types: ["series"],
+                catalogs: [
+                  {
+                    id: "ready-search",
+                    type: "series",
+                    name: "Ready series",
+                    extra: [{ name: "search", isRequired: true }],
+                  },
+                ],
+              },
+            },
+            {
+              id: "slow-addon",
+              enabled: true,
+              manifestUrl: "https://slow.fixture.invalid/manifest.json",
+              manifest: {
+                id: "slow.fixture",
+                name: "Slow Fixture",
+                resources: ["catalog"],
+                types: ["series"],
+                catalogs: [
+                  {
+                    id: "slow-search",
+                    type: "series",
+                    name: "Slow series",
+                    extra: [{ name: "search", isRequired: true }],
+                  },
+                ],
+              },
+            },
+          ],
+        }
+      return defaultAppApi(path)
+    })
+    const container = document.createElement("div")
+    document.body.append(container)
+    const root = createRoot(container)
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const settle = () =>
+      act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 30))
+      })
+    try {
+      await act(async () =>
+        root.render(
+          <QueryClientProvider client={client}>
+            <App />
+          </QueryClientProvider>,
+        ),
+      )
+      await settle()
+      const input = container.querySelector<HTMLInputElement>('input[type="search"]')!
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+          input,
+          "Original show",
+        )
+        input.dispatchEvent(new Event("input", { bubbles: true }))
+        await new Promise((resolve) => setTimeout(resolve, 400))
+      })
+      await settle()
+      expect(container.textContent).toContain("Ready Fixture · Ready series")
+      const partialStatus = container.querySelector<HTMLElement>(
+        '[role="status"][aria-live="polite"]',
+      )
+      expect(partialStatus?.textContent).toContain("1 source unavailable")
+
+      const retry = container.querySelector<HTMLButtonElement>(
+        'button[aria-label="Retry search for Original show"]',
+      )!
+      retry.focus()
+      expect(document.activeElement).toBe(retry)
+      await act(async () => retry.click())
+      await settle()
+      expect(retry.textContent).toBe("Retry search")
+      expect(document.activeElement).toBe(retry)
+
+      const result = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+        (button) => button.textContent?.trim() === "Original show",
+      )
+      expect(result).toBeDefined()
+      result!.focus()
+      await act(async () => result!.click())
+      await settle()
+
+      const dialog = container.querySelector<HTMLElement>('[role="dialog"][aria-modal="true"]')!
+      const backButton = dialog.querySelector<HTMLButtonElement>('button[aria-label="Back"]')!
+      expect(document.activeElement).toBe(backButton)
+      expect(readStreamspaceNavigation().title?.item.id).toBe("show")
+
+      await act(async () => {
+        backButton.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Tab",
+            shiftKey: true,
+            bubbles: true,
+            cancelable: true,
+          }),
+        )
+      })
+      expect(dialog.contains(document.activeElement)).toBe(true)
+      expect(document.activeElement).not.toBe(backButton)
+
+      await act(async () => {
+        window.history.back()
+        await new Promise((resolve) => setTimeout(resolve, 30))
+      })
+      expect(container.querySelector('[role="dialog"][aria-modal="true"]')).toBeNull()
+      expect(input.value).toBe("Original show")
+      expect(document.activeElement).toBe(result)
+      expect(readStreamspaceNavigation().title).toBeUndefined()
+
+      await act(async () => {
+        window.history.back()
+        await new Promise((resolve) => setTimeout(resolve, 30))
+      })
+      expect(input.value).toBe("")
+      expect(container.textContent).not.toContain("Results for “Original show”")
+    } finally {
+      await act(async () => root.unmount())
+      client.clear()
+      container.remove()
+      appMocks.api.mockImplementation(previousApiImplementation ?? defaultAppApi)
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: originalWidth })
+      window.history.replaceState({}, "", "/")
+      localStorage.clear()
+    }
+  },
+)
 
 it("closes an open title and clears its navigation state when switching profiles", async () => {
   localStorage.clear()
