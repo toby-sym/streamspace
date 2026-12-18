@@ -12,10 +12,11 @@ promoted with this deployment configuration.
 The [GitHub Actions image-build run](https://github.com/toby-sym/streamspace/actions/runs/50277647101)
 passed Compose validation and built both images from the exact promoted commit
 on an ephemeral GitHub runner. This verifies the Compose definition and image
-builds only. No manual Coolify deployment, live login, or runtime check has
-been performed. Toby confirmed Coolify auto-deploy is off; the live resource
-was not independently inspected. The hostname, DNS/TLS route, and runtime
-secrets are not verified.
+builds only. A separate isolated runtime smoke is recorded below; it tested a
+patched candidate, not the release commit. No manual Coolify deployment, live
+browser login, or live runtime check has been performed. Toby confirmed
+Coolify auto-deploy is off; the live resource was not independently inspected.
+The hostname, DNS/TLS route, and runtime secrets are not verified.
 
 The configuration keeps the upstream PostgreSQL, server, and browser client
 layout. It preserves Conduit's Stremio-compatible add-on install and source
@@ -73,18 +74,60 @@ The candidate image workflow only listens on pushes to
 other retained CI workflows are scoped to `main` (with mobile path filters).
 No image publishing or deployment workflow was included in the promoted tree.
 
-The run did not publish images, deploy the application, run migrations against
-a live database, or verify a Coolify/HTTPS route. No Docker build was repeated
-while updating this documentation. For a future release candidate, require a
-fresh successful Compose validation and both image builds from that exact SHA
-before promoting it.
+The release image-build run 50277647101 did not publish images, deploy the
+application, run migrations against a live database, or verify a Coolify/HTTPS
+route. A later isolated runtime smoke did build and start a disposable stack
+for the patched candidate; it is described separately below and does not
+change the release status. For a future release candidate, require a fresh
+successful Compose validation and both image builds from that exact SHA before
+promoting it.
+
+## Isolated runtime smoke (patched candidate only)
+
+The [runtime-smoke run 50313439034](https://github.com/toby-sym/streamspace/actions/runs/50313439034)
+passed on the fork-owned `defect/release-runtime-smoke` branch at workflow
+commit [`c043d3a9d2b7fbde8f43a7781453f81303ef0bcb`](https://github.com/toby-sym/streamspace/commit/c043d3a9d2b7fbde8f43a7781453f81303ef0bcb).
+Its preflight verified the application and Compose tree matched patched
+candidate [`23ae71cb888e719f8827528ebec1453a2bc40097`](https://github.com/toby-sym/streamspace/commit/23ae71cb888e719f8827528ebec1453a2bc40097); the only added file was the
+runtime-smoke workflow. This is not a runtime test of the `release` commit
+`0c74cca0a152ca1b5469da8720eb636089a6eaf5`, and the candidate remains separate
+pending Toby's confirmation.
+
+On an ephemeral GitHub runner, the workflow built the server and web images,
+started Compose without public port mappings, and passed PostgreSQL readiness,
+API health, web-proxy health, and web-root checks. With manual bootstrap mode
+and no setup token, it created a disposable first owner through the server CLI,
+signed in through the web proxy, forwarded the session cookie, verified the
+authenticated bootstrap response, created a household and profile, and checked
+the resulting bootstrap state. The workflow generated disposable credentials
+inside the runner and removed the stack, temporary volume, and local images at
+the end. It did not publish images or call a live Streamspace service.
+
+The smoke uses the configured synthetic HTTPS `WEB_ORIGIN`, checks it matches
+`BETTER_AUTH_URL`, and sends that public Host plus `X-Forwarded-Proto: https`
+through the bundled proxy. An earlier attempt
+([50311687450](https://github.com/toby-sym/streamspace/actions/runs/50311687450))
+failed because it read the runner-only `CONDUIT_URL` inside the server
+container; the corrected workflow uses the container's configured origin.
+Better Auth's HTTPS configuration issues Secure session cookies. The smoke
+manually forwards the returned cookie inside Node, so it verifies the server
+session flow but not browser cookie storage or enforcement.
+
+This isolated check does not verify a Coolify resource, public DNS/TLS or Tunnel
+routing, browser login, backup/restore, add-on access, or media playback. It
+does not approve or promote the patched candidate. Keep the release branch and
+live infrastructure unchanged until their separate review and acceptance
+checks are complete.
 
 ## Remaining high-priority checks
 
 - Verify the Coolify resource, public hostname, DNS/TLS route, and runtime
   secrets before first use; none has been inspected or configured here.
-- Run the documented first-owner, sign-in, health, and backup/restore checks
-  against a disposable live instance; none has been run.
+- Repeat first-owner setup, sign-in, authenticated profile bootstrap, and health
+  checks through the actual Coolify HTTPS route. The isolated smoke passed these
+  only on a patched candidate with synthetic ingress headers, not through
+  Coolify or a browser.
+- Run a backup/restore check against a disposable instance; none has been run.
 - Verify direct browser playback and seeking with a legal compatible source in
   the deployed app. The README screenshots are synthetic UI fixtures, not
   playback evidence.
