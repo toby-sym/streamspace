@@ -1486,6 +1486,9 @@ function ProfileApp({
           profile={profile}
           addons={addons.data?.addons ?? []}
           onRefresh={() => addons.refetch()}
+          addonsLoading={addons.isLoading}
+          addonsError={addons.isError}
+          addonsRefreshing={addons.isFetching}
         />
       )}
       {!searchInput && section === "updates" && <UpdatesView isOwner={isOwner} accountId={accountId} restartBlocked={Boolean(watchPartyLaunch)} />}
