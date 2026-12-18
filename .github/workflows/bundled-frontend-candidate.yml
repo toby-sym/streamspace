@@ -1,0 +1,57 @@
+name: Bundled Dockerfile frontend candidate
+
+on:
+  push:
+    branches:
+      - defect/bundled-dockerfile-frontend
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bundled-frontend-candidate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: github.repository == 'toby-sym/streamspace' && github.event_name == 'push' && github.ref == 'refs/heads/defect/bundled-dockerfile-frontend'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    env:
+      POSTGRES_PASSWORD: compose-preflight-only
+      BETTER_AUTH_SECRET: compose-preflight-only
+      ADDON_ENCRYPTION_KEY: 0000000000000000000000000000000000000000000000000000000000000000
+      CONDUIT_URL: https://streamspace.example.invalid
+      CONDUIT_BOOTSTRAP_MODE: manual
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Record isolated builder versions
+        run: |
+          set -euo pipefail
+          docker version --format 'Engine={{.Server.Version}} OS={{.Server.Os}} Architecture={{.Server.Arch}}'
+          docker compose version
+          docker buildx inspect default | sed -n '1,24p'
+
+      - name: Validate the release Compose topology
+        run: |
+          set -euo pipefail
+          docker compose --env-file /dev/null -f compose.yaml config --quiet
+          docker compose --env-file /dev/null -f compose.yaml config --format json |
+            python3 -c 'import json,sys; d=json.load(sys.stdin); s=d["services"]; assert set(s)=={"postgres","server","web"}; assert s["postgres"].get("image")=="postgres:17-alpine"; assert s["server"]["build"]["target"]=="server"; assert s["web"]["build"]["target"]=="web-coolify"; assert all(not s[n].get("ports") for n in s); assert all(not s[n].get("image") for n in ("server","web")); assert s["server"]["expose"]==["3000"] and s["web"]["expose"]==["8080"]; assert "streamspace-postgres" in d["volumes"]; print("release Compose topology validated")'
+
+      - name: Check the bundled frontend with a trusted CA secret mount
+        run: |
+          set -euo pipefail
+          test -s /etc/ssl/certs/ca-certificates.crt
+          docker buildx build --pull --no-cache --load \
+            --secret id=streamspace_build_ca,src=/etc/ssl/certs/ca-certificates.crt \
+            --file Dockerfile --target dependencies \
+            --tag streamspace-bundled-frontend:secret-check .
+
+      - name: Build both release images with normal Compose parallelism
+        run: docker compose --env-file /dev/null -f compose.yaml build --pull --no-cache server web

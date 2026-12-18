@@ -1,5 +1,3 @@
-# syntax=docker/dockerfile:1
-
 FROM node:26-alpine AS dependencies
 WORKDIR /app
 RUN --mount=type=secret,id=streamspace_build_ca,target=/run/secrets/streamspace-build-ca.crt,required=false \
