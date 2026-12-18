@@ -24,6 +24,19 @@ export function addonManifestFailureMessage(error: unknown): string {
   return "The manifest could not be installed. Check its HTTPS URL, Stremio-compatible JSON, and browser CORS access."
 }
 
+/** Keep backend details and manifest URLs private in add-on management alerts. */
+export function addonChangeFailureMessage(
+  action: "update" | "uninstall",
+  error: unknown,
+): string {
+  const message = messageOf(error)
+  const status = message.match(/\bHTTP\s+(\d{3})\b/i)?.[1]
+  const actionLabel = action === "update" ? "save add-on changes" : "uninstall this add-on"
+  return status
+    ? `Could not ${actionLabel} (HTTP ${status}). Try again.`
+    : `Could not ${actionLabel}. Check your connection and retry.`
+}
+
 /** Explain a catalog request failure without echoing an add-on URL or error payload. */
 export function catalogFailureMessage(error: unknown): string {
   const message = messageOf(error)

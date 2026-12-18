@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
+  addonChangeFailureMessage,
   addonManifestFailureMessage,
   catalogFailureMessage,
   sourceEmptyState,
@@ -19,6 +20,20 @@ describe("add-on diagnostics", () => {
 
   it("preserves an HTTP status while keeping provider details private", () => {
     expect(addonManifestFailureMessage(new Error("add-on returned HTTP 404"))).toContain("HTTP 404")
+  })
+
+  it("keeps add-on management failures actionable without echoing manifest URLs", () => {
+    const update = addonChangeFailureMessage(
+      "update",
+      new Error("Failed https://fixture.invalid/manifest.json?auth=private"),
+    )
+    const remove = addonChangeFailureMessage("uninstall", new Error("request failed HTTP 503"))
+
+    expect(update).toContain("Check your connection and retry")
+    expect(update).not.toContain("fixture.invalid")
+    expect(update).not.toContain("private")
+    expect(remove).toContain("HTTP 503")
+    expect(remove).toContain("Try again")
   })
 
   it("keeps other source results visible when a provider fails", () => {
