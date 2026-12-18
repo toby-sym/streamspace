@@ -7,6 +7,7 @@ import path from "node:path"
 
 let suppliedVideo
 let listenPort = 4174
+let scenario = "movie"
 const args = process.argv.slice(2)
 for (let index = 0; index < args.length; index += 1) {
   const argument = args[index]
@@ -17,9 +18,14 @@ for (let index = 0; index < args.length; index += 1) {
     if (!Number.isInteger(listenPort) || listenPort < 0 || listenPort > 65535) {
       throw new Error("Port must be an integer between 0 and 65535")
     }
+  } else if (argument === "--scenario" && args[index + 1]) {
+    scenario = args[++index]
+    if (scenario !== "movie" && scenario !== "episode-recovery") {
+      throw new Error("Scenario must be movie or episode-recovery")
+    }
   } else {
     console.error(
-      "Usage: node scripts/streamspace-smoke-addon.mjs [--port 4174] [--video /path/to/local-video.mp4]",
+      "Usage: node scripts/streamspace-smoke-addon.mjs [--port 4174] [--scenario movie|episode-recovery] [--video /path/to/local-video.mp4]",
     )
     process.exit(2)
   }
@@ -75,27 +81,48 @@ try {
     throw new Error(`Video fixture is missing or empty: ${videoPath}`)
   }
 
+  const episodeRecovery = scenario === "episode-recovery"
+  const mediaType = episodeRecovery ? "series" : "movie"
+  const catalogId = "local-smoke"
+  const media = episodeRecovery
+    ? {
+        id: "streamspace-local-smoke-series",
+        type: "series",
+        name: "Local Smoke Series",
+        description: "Synthetic series for episode source recovery checks",
+      }
+    : {
+        id: "streamspace-local-smoke",
+        type: "movie",
+        name: "Local Smoke Clip",
+        description: "Thirty-second synthetic playback fixture",
+      }
+  const episode = {
+    id: "streamspace-local-smoke-episode-1",
+    title: "Episode 1 — Recovery check",
+    season: 1,
+    episode: 1,
+    overview: "Synthetic episode for source recovery checks",
+  }
   const manifest = {
-    id: "org.streamspace.local-smoke",
+    id: episodeRecovery
+      ? "org.streamspace.local-recovery-smoke"
+      : "org.streamspace.local-smoke",
     version: "1.0.0",
-    name: "Local Smoke Fixture",
-    description: "A local add-on for Streamspace smoke checks",
+    name: episodeRecovery ? "Local Recovery Fixture" : "Local Smoke Fixture",
+    description: episodeRecovery
+      ? "A local add-on with a failed and playable episode source"
+      : "A local add-on for Streamspace smoke checks",
     resources: ["catalog", "meta", "stream"],
-    types: ["movie"],
+    types: [mediaType],
     catalogs: [
       {
-        type: "movie",
-        id: "local-smoke",
-        name: "Local Smoke Fixture",
+        type: mediaType,
+        id: catalogId,
+        name: episodeRecovery ? "Local Recovery Fixture" : "Local Smoke Fixture",
         extra: [{ name: "search", isRequired: true }],
       },
     ],
-  }
-  const movie = {
-    id: "streamspace-local-smoke",
-    type: "movie",
-    name: "Local Smoke Clip",
-    description: "Thirty-second synthetic playback fixture",
   }
 
   let origin
@@ -124,17 +151,46 @@ try {
       return
     }
     if (
-      pathname === "/catalog/movie/local-smoke.json" ||
-      pathname.startsWith("/catalog/movie/local-smoke/search=")
+      pathname === `/catalog/${mediaType}/${catalogId}.json` ||
+      pathname.startsWith(`/catalog/${mediaType}/${catalogId}/search=`)
     ) {
-      sendJson(response, { metas: [movie] }, request.method)
+      sendJson(response, { metas: [media] }, request.method)
       return
     }
-    if (pathname === "/meta/movie/streamspace-local-smoke.json") {
-      sendJson(response, { meta: { ...movie, videos: [] } }, request.method)
+    if (pathname === `/meta/${mediaType}/${media.id}.json`) {
+      sendJson(
+        response,
+        { meta: { ...media, videos: episodeRecovery ? [episode] : [] } },
+        request.method,
+      )
       return
     }
-    if (pathname === "/stream/movie/streamspace-local-smoke.json") {
+    if (episodeRecovery && pathname === `/stream/series/${episode.id}.json`) {
+      sendJson(
+        response,
+        {
+          streams: [
+            {
+              name: "Intentionally failing local source",
+              title: "HTTP 503 recovery check",
+              description: "This synthetic media endpoint returns HTTP 503",
+              url: `${origin}/failed.mp4`,
+              behaviorHints: { filename: "failed.mp4" },
+            },
+            {
+              name: "Local generated video",
+              title: "Local smoke clip",
+              description: "Generated on this machine; direct browser source",
+              url: `${origin}/sample.mp4`,
+              behaviorHints: { filename: "streamspace-smoke.mp4" },
+            },
+          ],
+        },
+        request.method,
+      )
+      return
+    }
+    if (!episodeRecovery && pathname === "/stream/movie/streamspace-local-smoke.json") {
       sendJson(
         response,
         {
@@ -150,6 +206,16 @@ try {
         },
         request.method,
       )
+      return
+    }
+    if (episodeRecovery && pathname === "/failed.mp4") {
+      const failureBody = Buffer.from("Synthetic source intentionally unavailable.")
+      response.writeHead(503, {
+        "Content-Type": "video/mp4",
+        "Content-Length": failureBody.length,
+      })
+      if (request.method === "HEAD") response.end()
+      else response.end(failureBody)
       return
     }
     if (pathname === "/sample.mp4") {
@@ -170,6 +236,7 @@ try {
 
   console.log(`Local smoke manifest: ${origin}/manifest.json`)
   console.log(`Direct video URL: ${origin}/sample.mp4`)
+  if (episodeRecovery) console.log(`Intentional failing source: ${origin}/failed.mp4 (HTTP 503)`)
   console.log(`Video fixture: ${videoPath}`)
   console.log("Press Ctrl+C to stop the server and remove a generated fixture.")
 

@@ -141,6 +141,30 @@ can be supplied instead.
    docker compose -p streamspace-smoke -f compose.source.yaml -f compose.dev.yaml stop postgres
    ```
 
+### Episode source recovery
+
+To check recovery from a failed media response without losing a series episode,
+start the series fixture on a free loopback port:
+
+```sh
+node scripts/streamspace-smoke-addon.mjs --scenario episode-recovery --port 4175
+```
+
+Install its printed manifest URL in the disposable profile, then search for
+**Local Smoke Series** and open **Episode 1 — Recovery check**. Choose
+**Intentionally failing local source** first. The local fixture returns HTTP
+503; the player should offer **Retry this source** and **Choose another source**.
+Choose **Choose another source**, confirm the episode source list still names
+the same episode, then choose **Local generated video**. Confirm the video
+decodes and seek forward. In browser developer tools, verify that
+`http://127.0.0.1:4175/failed.mp4` failed and that the playable byte-range
+request went directly to `http://127.0.0.1:4175/sample.mp4`.
+
+This synthetic scenario checks the browser’s media error and alternate-source
+path. It does not make the 503 source a broken add-on manifest, test a
+third-party stream, or validate playback through a proxy. Browser codec support
+still depends on the generated H.264/AAC fixture and the browser under test.
+
 To use a local MP4 instead of generating one:
 
 ```sh
