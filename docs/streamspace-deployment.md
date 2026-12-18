@@ -1,10 +1,11 @@
 # Streamspace Coolify deployment runbook
 
 This runbook prepares a source-built Streamspace deployment. It does not
-activate a live deployment. The fork's `release` branch remains the untouched
-upstream Conduit baseline; it does not contain this Compose file or runbook.
-The files on this feature branch must be tested and reviewed, integrated to
-`main`, and promoted only under a later, explicit release decision.
+activate a live deployment. The source-built deployment definition is
+`compose.coolify.yaml` on `main`. For a future reviewed release, that definition
+must be installed as the release branch's root `compose.yaml`. The current
+`release` branch is still the untouched upstream Conduit baseline, whose root
+Compose file points to upstream images, so it is not ready for Coolify.
 
 The configuration keeps the upstream PostgreSQL, server, and browser client
 layout. It preserves Conduit's Stremio-compatible add-on install and source
@@ -14,14 +15,16 @@ disabled until Streamspace has its own reviewed update feeds.
 
 ## Compose settings
 
-Use the root file `compose.coolify.yaml` with Docker Compose build strategy:
+On `main`, use `compose.coolify.yaml` to validate the source-built definition.
+After a reviewed candidate is promoted, configure Coolify to use its root
+`compose.yaml` with Docker Compose build strategy:
 
 | Coolify setting | Value |
 | --- | --- |
 | Source repository | `https://github.com/toby-sym/streamspace` |
-| Branch | `release` only after that branch contains a reviewed, fork-safe deployment configuration |
+| Branch | `release` only after the reviewed, fork-safe deployment configuration has been promoted there; current `release` is not ready |
 | Base Directory | `/` |
-| Docker Compose Location | `compose.coolify.yaml` |
+| Docker Compose Location | `compose.yaml` on the reviewed release candidate |
 | Public service | `web` |
 | Public service internal port | `8080` |
 | Server internal port | `3000`, private to the Compose network |
@@ -33,7 +36,18 @@ Coolify should route that hostname to service `web` on container port `8080`.
 The web container proxies app API routes to `server:3000` over the Compose
 network. PostgreSQL is not given a public domain or host port. The Coolify
 Compose documentation says to set the repository base directory and the file
-path relative to it; the root-relative values above match this file.
+path relative to it; the root-relative value above matches the release layout.
+Do not point Coolify at the current `release` branch.
+
+Before promoting a candidate, validate the source definition on `main` without
+printing resolved secrets:
+
+```sh
+docker compose -f compose.coolify.yaml config --quiet
+```
+
+After the candidate carries the same definition as root `compose.yaml`, validate
+that exact file from the release checkout with `docker compose config --quiet`.
 
 `docker/nginx.coolify.conf` forwards the original HTTPS scheme from the trusted
 Coolify proxy to the API. Keep the public proxy responsible for replacing
@@ -52,8 +66,8 @@ values in Git, build arguments, screenshots, webhook URLs, or chat.
 | `POSTGRES_PASSWORD` | Stable 64-character hex password; changing it requires coordinated database password rotation. |
 | `BETTER_AUTH_SECRET` | Stable random session/signing secret. Back it up with the database. |
 | `ADDON_ENCRYPTION_KEY` | Stable 64-character hex key. Losing it can make encrypted add-on credentials unreadable. |
-| `CONDUIT_BOOTSTRAP_TOKEN` | Private, one-time owner setup token. Use it only while creating the first owner. |
-| `CONDUIT_BOOTSTRAP_MODE` | Starts as `setup-token`; after owner setup switch to `manual` and remove the bootstrap token from the runtime environment. |
+| `CONDUIT_BOOTSTRAP_TOKEN` | Required for the initial `setup-token` registration only. Keep it private and remove it from Coolify after owner setup. |
+| `CONDUIT_BOOTSTRAP_MODE` | Starts as `setup-token`; after owner setup switch to `manual`. The Coolify Compose file allows the retired token to be unset in this mode. |
 | `STREAMSPACE_RELEASE_VERSION` | Optional display/version value; use the exact release version when one exists. |
 | `TRAKT_CLIENT_ID`, `TRAKT_CLIENT_SECRET`, `SIMKL_CLIENT_ID` | Optional integration credentials; omit until needed. |
 
@@ -68,33 +82,84 @@ openssl rand -base64 32  # CONDUIT_BOOTSTRAP_TOKEN
 ```
 
 Do not rotate the database password or either application secret during a
-routine redeploy. Set `CONDUIT_BOOTSTRAP_MODE=manual` after first-owner setup
-and remove `CONDUIT_BOOTSTRAP_TOKEN` from Coolify. The Compose file disables
-upstream update checks while the fork has no Streamspace-owned update feed.
+routine redeploy. After the first owner is created, set
+`CONDUIT_BOOTSTRAP_MODE=manual`, remove `CONDUIT_BOOTSTRAP_TOKEN` from Coolify,
+and redeploy. The server accepts an empty token in manual mode; public
+first-owner registration is disabled. If a future database is empty, use the
+server CLI owner-creation path rather than re-enabling public setup. The Compose
+file disables upstream update checks while the fork has no Streamspace-owned
+update feed.
 
-## Build and first-owner setup
+## First deployment
 
-The root `compose.yaml` is not suitable for this fork deployment: it pulls
-`ghcr.io/davidvanderklay/conduit-*`. Use only `compose.coolify.yaml`, which
-builds the `server` and `web-coolify` Dockerfile targets from this checkout.
-No upstream image, registry, publishing workflow, signing target, or update
-channel is involved.
+The root `compose.yaml` on `main` is not suitable for this fork deployment: it
+pulls `ghcr.io/davidvanderklay/conduit-*`. Use `compose.coolify.yaml` on `main`
+for source-build validation; it builds the `server` and `web-coolify`
+Dockerfile targets from this checkout. The reviewed release candidate must
+carry this fork-safe definition as its root `compose.yaml` before Coolify is
+configured. No upstream application image, registry, publishing workflow,
+signing target, or update channel is involved.
 
-After release contents, branch, and target host are verified and approved:
+Only after the release branch contains the reviewed Compose file and Coolify
+target host is verified and approved:
 
 1. Create a Coolify Compose application connected to the fork. Use the root
    paths and `release` branch above. Keep auto-deploy set to **Manual deployments
    only** for the first deployment.
 2. Enter the required variables in Coolify and choose the public hostname. Set
    the Coolify domain to `https://<chosen-hostname>` and route it to `web:8080`.
-3. Deploy manually. Confirm PostgreSQL and server health, then check the public
-   `/health` route through the chosen HTTPS hostname.
-4. Open the site and create Toby's owner account with the bootstrap token. Do
-   not create a production account during a fixture test. Switch the bootstrap
-   mode to `manual`, remove the token, and redeploy.
-5. Verify owner login, account recovery, profile creation, add-on install,
-   manifest/catalog/source requests, playback, seeking, and watch progress
-   through the actual browser URL.
+3. Before starting services, verify the promoted release root file with
+   `docker compose config --quiet`. Do not use the current `release` root
+   Compose file.
+4. Deploy manually. After the services start, run the container checks from the
+   Coolify host in the Compose project directory, using the release root file:
+
+   ```sh
+   docker compose -f compose.yaml ps
+   docker compose -f compose.yaml exec -T postgres pg_isready -U conduit -d conduit
+   docker compose -f compose.yaml exec -T server wget --quiet --tries=1 --spider http://127.0.0.1:3000/health
+   docker compose -f compose.yaml exec -T web wget --quiet --tries=1 --spider http://127.0.0.1:8080/health
+   curl --fail --show-error --silent "${CONDUIT_URL}/health"
+   ```
+
+   Set `CONDUIT_URL` in the shell to the same non-secret public origin used in
+   Coolify before running the final `curl` command.
+
+   PostgreSQL and server have Compose healthchecks; `web` does not. The `web`
+   command checks the Nginx `/health` proxy, and the final command checks the
+   public HTTPS route. The server route returns `{"status":"ok"}` but does
+   not itself query PostgreSQL. Check the server startup logs for migration and
+   database errors as well; the server image runs migrations before starting
+   the API.
+
+5. Open the HTTPS site and create Toby's owner account using the setup token.
+   After successful registration, set `CONDUIT_BOOTSTRAP_MODE=manual`, remove
+   the token from Coolify, and redeploy. The Compose file passes an empty value
+   when the secret is unset; confirm it is blank at runtime and the owner can
+   still sign in.
+6. Complete the day-one acceptance checks through the actual browser URL:
+   account recovery, profile creation and switching, add-on install, manifest
+   and catalog requests, source selection, direct browser playback, seeking,
+   and saved watch progress after reload. Confirm browser Network shows media
+   requests going to the selected source host rather than the app host. Do not
+   use a personal add-on URL as a fixture.
+
+## Later updates
+
+Updates reuse the existing Coolify resource, database volume, and stable
+secrets. They do not repeat first-owner registration. Before each update, record
+the currently deployed release commit and Compose file and create a database
+backup as described below. This is important because the server image runs
+`node dist/migrate.js` before starting the API, so a new release may apply
+database migrations during startup.
+
+Deploy only a reviewed commit already promoted to `release`, with Coolify still
+set to manual deployment. Keep the existing `CONDUIT_BOOTSTRAP_MODE=manual`
+setting and leave the bootstrap token unset. After startup, repeat the
+container and HTTPS health checks above and the account, profile, add-on,
+source, playback, seek, and progress acceptance checks. If a check fails,
+follow the rollback steps below; a binary rollback alone may not reverse a
+database migration.
 
 ## Cloudflare Tunnel scope
 
@@ -129,14 +194,15 @@ part of this deployment design.
 The database is stored in the Compose volume `streamspace-postgres` (Coolify
 adds the project-specific volume name). Back up both that database and the
 secret-store values `POSTGRES_PASSWORD`, `BETTER_AUTH_SECRET`, and
-`ADDON_ENCRYPTION_KEY`. Store backups encrypted and off-host. Also keep a copy of
-the exact source commit and Compose configuration used for each deployment.
+`ADDON_ENCRYPTION_KEY`; also back up optional integration credentials if they
+are configured. Store backups encrypted and off-host. Keep a copy of the exact
+source commit and Compose configuration used for each deployment.
 
 From the Compose project directory on the Coolify host, create a custom-format
 PostgreSQL backup and copy it to encrypted backup storage:
 
 ```sh
-docker compose -f compose.coolify.yaml exec -T postgres \
+docker compose -f compose.yaml exec -T postgres \
   pg_dump -U conduit -d conduit --format=custom > streamspace-db.dump
 ```
 
@@ -146,7 +212,7 @@ secret values. For example, pipe the saved dump to `pg_restore` in the staging
 PostgreSQL container:
 
 ```sh
-cat streamspace-db.dump | docker compose -f compose.coolify.yaml \
+cat streamspace-db.dump | docker compose -f compose.yaml \
   exec -T postgres pg_restore -U conduit -d conduit --clean --if-exists --no-owner
 ```
 
