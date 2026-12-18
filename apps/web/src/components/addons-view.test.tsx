@@ -50,7 +50,7 @@ const addons: InstalledAddon[] = [
   },
 ]
 
-describe("AddonsView mutation failures", () => {
+describe("AddonsView", () => {
   let root: Root
   let host: HTMLDivElement
   let client: QueryClient
@@ -76,11 +76,30 @@ describe("AddonsView mutation failures", () => {
     mocks.loadManifest.mockReset()
   })
 
-  async function render() {
+  async function render({
+    installedAddons = addons,
+    addonsLoading = false,
+    addonsError = false,
+    addonsRefreshing = false,
+    onRefresh = () => {},
+  }: {
+    installedAddons?: InstalledAddon[]
+    addonsLoading?: boolean
+    addonsError?: boolean
+    addonsRefreshing?: boolean
+    onRefresh?: () => void
+  } = {}) {
     await act(async () => {
       root.render(
         <QueryClientProvider client={client}>
-          <AddonsView profile={profile} addons={addons} onRefresh={() => {}} />
+          <AddonsView
+            profile={profile}
+            addons={installedAddons}
+            onRefresh={onRefresh}
+            addonsLoading={addonsLoading}
+            addonsError={addonsError}
+            addonsRefreshing={addonsRefreshing}
+          />
         </QueryClientProvider>,
       )
     })
@@ -187,6 +206,45 @@ describe("AddonsView mutation failures", () => {
     expect(host.textContent).toContain("HTTPS, CORS, and supported codecs affect browser playback")
     expect(host.textContent).toContain("byte-range support affects seeking")
     expect(host.textContent).not.toContain("Pengu")
+  })
+
+  it("shows loading instead of an empty state before the profile add-ons arrive", async () => {
+    await render({ installedAddons: [], addonsLoading: true })
+
+    expect(host.querySelector('[role="status"]')?.textContent).toContain(
+      "Loading installed add-ons",
+    )
+    expect(host.textContent).not.toContain("No add-ons installed yet.")
+    const loadingButton = [...host.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
+      button.textContent?.includes("Loading"),
+    )
+    expect(loadingButton?.disabled).toBe(true)
+  })
+
+  it("offers a safe retry for a failed add-on request without claiming the list is empty", async () => {
+    const onRefresh = vi.fn()
+    await render({ installedAddons: [], addonsError: true, onRefresh })
+
+    const alert = host.querySelector<HTMLElement>('[role="alert"]')
+    const retry = [...host.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
+      button.textContent?.includes("Retry"),
+    )
+
+    expect(alert?.textContent).toContain("Couldn’t load this profile’s add-ons")
+    expect(host.textContent).not.toContain("No add-ons installed yet.")
+    expect(retry).toBeDefined()
+    expect(retry?.disabled).toBe(false)
+
+    await act(async () => retry?.click())
+    expect(onRefresh).toHaveBeenCalledTimes(1)
+  })
+
+  it("keeps cached add-ons visible when a refresh fails", async () => {
+    await render({ addonsError: true })
+
+    expect(host.textContent).toContain("Couldn’t load this profile’s add-ons")
+    expect(host.textContent).toContain("Sample Add-on")
+    expect(host.textContent).not.toContain("No add-ons installed yet.")
   })
 
   it("prevents duplicate updates while an update is pending", async () => {

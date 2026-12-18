@@ -17,10 +17,16 @@ export function AddonsView({
   profile,
   addons,
   onRefresh,
+  addonsLoading = false,
+  addonsError = false,
+  addonsRefreshing = false,
 }: {
   profile: Profile
   addons: InstalledAddon[]
-  onRefresh: () => void
+  onRefresh: () => void | Promise<unknown>
+  addonsLoading?: boolean
+  addonsError?: boolean
+  addonsRefreshing?: boolean
 }) {
   const queryClient = useQueryClient()
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ["addons", profile.id] })
@@ -61,6 +67,13 @@ export function AddonsView({
   const changeError = update.error
     ? `Could not update add-on: ${update.error.message}`
     : remove.error && `Could not uninstall add-on: ${remove.error.message}`
+  const refreshLabel = addonsLoading
+    ? "Loading…"
+    : addonsRefreshing
+      ? "Refreshing…"
+      : addonsError
+        ? "Retry"
+        : "Sync"
 
   return (
     <ViewShell
@@ -115,14 +128,30 @@ export function AddonsView({
         title="Installed"
         description="Higher sources are resolved first."
         actions={
-          <Button size="sm" variant="ghost" onClick={onRefresh}>
-            <RefreshCw size={14} /> Sync
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={onRefresh}
+            disabled={addonsLoading || addonsRefreshing}
+          >
+            <RefreshCw size={14} />
+            {refreshLabel}
           </Button>
         }
       >
+        {addonsError && (
+          <p role="alert" className="mx-5 mt-3 text-sm text-red-400">
+            Couldn’t load this profile’s add-ons. Check your connection and retry.
+          </p>
+        )}
         {changeError && (
           <p role="alert" className="mx-5 mt-3 text-sm text-red-400">
             {changeError}
+          </p>
+        )}
+        {addonsLoading && (
+          <p role="status" className="px-5 py-3 text-sm text-zinc-400">
+            Loading installed add-ons…
           </p>
         )}
         <div className="divide-y divide-zinc-800">
@@ -176,7 +205,7 @@ export function AddonsView({
               </div>
             </div>
           ))}
-          {addons.length === 0 && (
+          {!addonsLoading && !addonsError && addons.length === 0 && (
             <div className="p-10 text-center text-sm text-zinc-400">No add-ons installed yet.</div>
           )}
         </div>
