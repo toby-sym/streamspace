@@ -35,6 +35,24 @@ describe("EpisodeSelector recommendations", () => {
     host.remove()
   })
 
+  it("lets the episode header scroll away on phone-sized layouts", async () => {
+    await act(async () =>
+      root.render(
+        <EpisodeSelector
+          videos={[{ id: "s1e1", season: 1, episode: 1, title: "First episode" }]}
+          progress={[]}
+          onSeasonChange={() => {}}
+          onSelect={() => {}}
+        />,
+      ),
+    )
+
+    const header = host.querySelector<HTMLElement>("[data-episode-selector-header]")!
+    const classes = header.className.split(/\s+/)
+    expect(classes).toContain("sm:sticky")
+    expect(classes).not.toContain("sticky")
+  })
+
   it("keeps the resume cue with the scrolled-to episode in a later season", async () => {
     const videos: Video[] = [
       { id: "s1e1", season: 1, episode: 1, title: "Long opening title" },

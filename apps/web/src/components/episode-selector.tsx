@@ -267,7 +267,10 @@ export function EpisodeSelector({
         aria-label="Episodes"
         onScroll={(event) => onScroll?.(event.currentTarget.scrollTop)}
       >
-        <div data-episode-selector-header className="sticky top-0 z-10 border-b border-white/8 bg-zinc-950/95 p-5 backdrop-blur sm:p-6">
+        <div
+          data-episode-selector-header
+          className="z-10 border-b border-white/8 bg-zinc-950/95 p-5 backdrop-blur sm:sticky sm:top-0 sm:p-6"
+        >
         <div className="min-w-0">
           <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-amber-300">
             Browse episodes

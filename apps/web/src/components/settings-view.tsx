@@ -630,7 +630,7 @@ function AppearanceSettings({ preferences, update }: PreferencePageProps) {
         <SettingRow
           icon={Palette}
           title="Theme"
-          description="Choose how Streamspace follows your desktop appearance"
+          description="Choose how Streamspace follows your system appearance"
         >
           <Select
             value={preferences.theme}
@@ -1262,7 +1262,7 @@ function AboutSettings() {
         <InfoAction
           icon={Heart}
           title="Streamspace project"
-          description="A self-hosted media space built on the Conduit project."
+          description="A self-hosted library with add-on catalogs and browser playback."
           href="https://github.com/toby-sym/streamspace"
         />
         <Divider />
@@ -1321,13 +1321,17 @@ function AdvancedSettings({
         />
       </Section>
       <Section title="Performance">
-        <SettingToggle
-          label="Desktop hardware acceleration"
-          description="Use the GPU decoder exposed by libmpv when available."
-          checked={preferences.hardwareAcceleration}
-          onChange={(value) => update("hardwareAcceleration", value)}
-        />
-        <Divider />
+        {isDesktop() && (
+          <>
+            <SettingToggle
+              label="Desktop hardware acceleration"
+              description="Use the GPU decoder exposed by libmpv when available."
+              checked={preferences.hardwareAcceleration}
+              onChange={(value) => update("hardwareAcceleration", value)}
+            />
+            <Divider />
+          </>
+        )}
         <RangeRow
           label="Network read-ahead"
           description="Bounded temporary memory for smoother playback"
@@ -1557,7 +1561,7 @@ function DataSettings({
       </Section>
       <Section
         title="Export"
-        description="Move this profile between compatible Conduit and Streamspace servers."
+        description="Move this profile between compatible servers."
       >
         <div className="p-5">
           <p className="text-sm leading-6 text-zinc-400">

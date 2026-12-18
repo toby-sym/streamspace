@@ -1,15 +1,31 @@
-import { describe, expect, it } from "vitest"
-import { externalPlaylist, playlistFileName } from "./external-player"
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { openInExternalPlayer as handoffExternalPlayer } from "./external-player"
 
-describe("external player playlists", () => {
-  it("keeps a multi-line title on its EXTINF line", () => {
-    expect(externalPlaylist("https://cdn.test/a.mkv", "Show\nS1 E2 · Pilot")).toBe(
-      "#EXTM3U\n#EXTINF:-1,Show S1 E2 · Pilot\nhttps://cdn.test/a.mkv\n",
-    )
+afterEach(() => {
+  delete window.__CONDUIT_ELECTRON__
+  vi.restoreAllMocks()
+})
+
+describe("external player handoff", () => {
+  it("uses the native player bridge when available", async () => {
+    const openInExternalPlayer = vi.fn().mockResolvedValue(undefined)
+    window.__CONDUIT_ELECTRON__ = {
+      openInExternalPlayer,
+    } as unknown as NonNullable<Window["__CONDUIT_ELECTRON__"]>
+
+    await handoffExternalPlayer("https://media.example/movie.mp4", "Movie")
+
+    expect(openInExternalPlayer).toHaveBeenCalledWith("https://media.example/movie.mp4", "Movie")
   })
 
-  it("names files without path separators or reserved characters", () => {
-    expect(playlistFileName('Show: "Part 1/2"?')).toBe("Show Part 1 2.m3u")
-    expect(playlistFileName(" / ")).toBe("stream.m3u")
+  it("does not download a playlist in a browser", async () => {
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click")
+
+    await expect(handoffExternalPlayer("https://media.example/movie.mp4", "Movie")).rejects.toThrow(
+      "External playback is unavailable in this client.",
+    )
+
+    expect(click).not.toHaveBeenCalled()
   })
 })

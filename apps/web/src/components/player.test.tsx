@@ -285,7 +285,25 @@ describe("browser player shortcuts", () => {
 
     expect(host.textContent).toContain("Could not play this stream")
     expect(host.textContent).toContain("CORS")
-    expect(host.textContent).toContain("byte-range")
+    expect(host.textContent).toContain("byte ranges")
+    expect(host.textContent).toContain("Retry this source")
+    expect(host.textContent).toContain("Choose another source")
+    expect(host.textContent).not.toContain("desktop")
+  })
+
+  it("explains unsupported browser formats without recommending another app", async () => {
+    Object.defineProperty(video, "error", {
+      configurable: true,
+      value: { code: 4 },
+    })
+
+    await act(async () => video.dispatchEvent(new Event("error")))
+
+    expect(host.textContent).toContain("The browser could not open this source")
+    expect(host.textContent).toContain("may be unavailable or use a format this browser cannot play")
+    expect(host.textContent).toContain("Choose another source")
+    expect(host.textContent).not.toContain("desktop")
+    expect(host.textContent).not.toContain("Open in app")
   })
 
   it("offers same-source retry and a separate route back to the source list", async () => {
