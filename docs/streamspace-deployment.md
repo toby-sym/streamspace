@@ -316,9 +316,60 @@ direction. Conduit's **Settings > Your data** export includes a profile,
 preferences, library, watch progress/history, and add-on snapshots. Add-on URLs
 are omitted by default because they can contain credentials. Exports do not
 include accounts, password hashes, sessions, household memberships, or the
-server's encryption keys. After the fork is deployed, each authorized profile
-owner can export and import their own profile; this does not migrate account
-authentication. Treat an export with add-on URLs as a secret backup.
+server's encryption keys. Saved playback-source keys can also contain stream
+URLs, so every export is private even when add-on URLs are omitted. After the
+fork is deployed, each authorized profile owner can export and import their own
+profile; this does not migrate account authentication. Treat an export as a
+private backup, and an export with add-on URLs as a secret backup.
+
+### Move one profile between Conduit and Streamspace
+
+The checked-out web clients expose profile-file transfer at **Settings > Your
+data**. This is separate from **Migrate**, which reads Stremio or Nuvio. The
+source and destination accounts are authenticated separately; importing never
+creates or copies an account, password, session, household, or other profile.
+
+1. On the source server, select the specific profile and choose **Export
+   profile**. The export is a UTF-8 JSON file. The web exporter includes device
+   preferences from that browser and, by default, omits add-on manifest URLs.
+   Select **Include add-on URLs** only when you intend to move those add-ons;
+   those URLs may contain credentials. Saved playback-source keys can contain
+   stream URLs independently of that switch, so protect the file in either case.
+2. Sign in separately to the destination Streamspace server and select the
+   profile that should receive the data. Open **Settings > Your data > Import**
+   and choose the compatible profile export. Inspect the preview before clicking
+   **Import profile** to apply it. Preview validates and counts data but does not
+   write it. A warning that an add-on URL was redacted means that add-on will be
+   skipped.
+3. For an empty disposable profile, use **Merge with existing**. Merge adds new
+   entries and updates matching library, progress, and add-on records from the
+   archive while retaining unrelated destination entries. It also updates the
+   destination profile's name and kids setting from the archive. **Replace**
+   deletes that destination profile's library, history, and add-ons before
+   importing; use it only when that replacement is intended. Both choices keep
+   the destination profile ID and household membership.
+
+The portable archive format is `conduit-profile` version 1. This checkout's
+importer accepts version 1 only; it rejects version 0 and version 2 or newer.
+The file is limited to 10 MiB and 10,000 entries per section, with validated
+identifiers, timestamps, URLs, duplicate keys, and field sizes. See
+[Portable profile format](portable-profile-format.md) for the exact fields and
+merge semantics. The source version of Toby's hosted instance has not been
+checked, so inspect the archive's `format` and `version` locally before relying
+on compatibility; do not upload the archive to a chat or issue.
+
+To verify the flow without live data, use an isolated local test instance and a
+test-only account/profile, or run the portable-data unit tests. The synthetic
+example in [Portable profile format](portable-profile-format.md#example-fixture)
+contains no credentials: its preview should show one library entry, one
+progress entry, and one add-on entry with zero importable add-ons and a redacted
+URL warning. Importing it with Merge into the disposable profile should add the
+synthetic title and history; the example add-on is skipped because it has no
+manifest URL. Verify only on the disposable profile, then discard its database.
+Never test by signing in to or exporting from the hosted account. The
+`apps/server/src/profile-import.integration.test.ts` test uses mocked
+authentication and an ephemeral PostgreSQL container for backend additive
+import coverage; it is not an end-to-end UI export/import test.
 
 ## Release, rollback, and upstream fixes
 

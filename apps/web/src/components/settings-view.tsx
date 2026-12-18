@@ -1561,14 +1561,16 @@ function DataSettings({
       >
         <div className="p-5">
           <p className="text-sm leading-6 text-zinc-400">
-            Exports include the profile, library, watch history, add-on order, and device
-            preferences.
+            Exports include the profile name and kids setting, library, watch progress and history,
+            saved playback-source details, add-on snapshots and order, and device preferences.
+            Saved source keys can contain stream URLs, so store every export securely.
           </p>
           <label className="mt-4 flex max-w-2xl cursor-pointer items-center justify-between gap-6 text-sm text-zinc-200">
             <span>
               Include add-on URLs
               <span className="mt-1 block text-xs text-amber-300">
-                URLs can contain credentials. Store this file securely.
+                Manifest URLs may contain credentials. Saved source keys can contain stream URLs
+                even when this is off.
               </span>
             </span>
             <input
@@ -1599,8 +1601,17 @@ function DataSettings({
           </Button>
         </div>
       </Section>
-      <Section title="Import" description="Preview changes before applying them.">
+      <Section
+        title="Import"
+        description="Choose a target profile, preview the file, and review how its data will change."
+      >
         <div className="p-5">
+          <p className="mb-4 max-w-3xl text-sm leading-6 text-zinc-400">
+            Merge adds and updates matching entries from the archive while keeping unrelated
+            destination data. Replace clears this profile&apos;s library, history, and add-ons first.
+            Both update the target profile&apos;s name and kids setting; accounts and other profiles
+            stay separate.
+          </p>
           <label className="flex max-w-3xl cursor-pointer items-center gap-4 rounded-xl border border-dashed border-zinc-700 bg-zinc-950/50 p-4 transition hover:border-amber-400/50 hover:bg-amber-400/[.03]">
             <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-zinc-800 text-zinc-300">
               <Upload size={19} />
