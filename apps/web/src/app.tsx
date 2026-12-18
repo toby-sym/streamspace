@@ -72,6 +72,7 @@ import { QueueDrawer, QueueIcon, QueueNotice } from "./components/queue"
 import { useQueueControls } from "./lib/use-queue"
 import { StreamspaceMark } from "./components/streamspace-mark"
 import { HomeCatalogFailure } from "./components/home-catalog-failure"
+import { HomeHero } from "./components/home-hero"
 import { clearLegacyProgressOutbox, clearProgressOutbox, flushProgressOutbox } from "./lib/progress"
 import {
   createWatchPartySession,
@@ -1716,6 +1717,15 @@ function MediaHome({
 
   return (
     <main className={pageClassName}>
+      <HomeHero
+        profileName={profile.name}
+        hasProgress={Boolean(continueWatching.data?.length)}
+        hasAddons={addons.length > 0}
+        addonsLoaded={addonsLoaded}
+        onContinueWatching={onContinueWatching}
+        onDiscover={() => onDiscover({})}
+        onManageAddons={onManageAddons}
+      />
       <VirtualVerticalList
         items={feedItems}
         gap={24}
@@ -1883,12 +1893,12 @@ function CatalogShelf({
   const visible = items.slice(0, columns)
   const hasMore = items.length > columns
   return (
-    <section ref={ref}>
+    <section ref={ref} className="border-t border-white/10 pt-5">
       <div className="mb-4 flex items-center justify-between gap-4">
         <h2 className="font-display text-xl font-semibold">{title}</h2>
         {hasMore && (
           <button
-            className="flex items-center gap-0.5 text-sm font-medium text-zinc-400 transition hover:text-white"
+            className="flex items-center gap-0.5 rounded-md px-2 py-1.5 text-sm font-medium text-zinc-300 transition hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 motion-reduce:transition-none"
             onClick={onSeeMore}
           >
             See more

@@ -5,6 +5,7 @@ import { Film, Search } from "lucide-react"
 import type { WatchProgress } from "../../lib/api"
 import { initializeCore } from "../../lib/core"
 import { AppSidebar, type AppSection } from "../app-sidebar"
+import { HomeHero } from "../home-hero"
 import { ContinueWatching } from "../progress-view"
 import { StreamspaceMark } from "../streamspace-mark"
 import { Button } from "../ui/button"
@@ -70,6 +71,15 @@ function SyntheticHome() {
           </main>
         ) : (
           <main className={pageClassName}>
+            <HomeHero
+              profileName="Alex"
+              hasProgress
+              hasAddons
+              addonsLoaded
+              onContinueWatching={() => navigate("continue")}
+              onDiscover={() => navigate("discover")}
+              onManageAddons={() => navigate("addons")}
+            />
             <ContinueWatching
               items={[progress]}
               addons={[]}
@@ -77,7 +87,7 @@ function SyntheticHome() {
               onSelect={() => {}}
               onSeeMore={() => navigate("continue")}
             />
-            <section className="mt-8">
+            <section className="border-t border-white/10 pt-5">
               <h2 className="mb-4 font-display text-xl font-semibold">Staff picks · Series</h2>
               <div className="flex gap-3 overflow-hidden">
                 <article className="w-[min(44vw,180px)] shrink-0">
