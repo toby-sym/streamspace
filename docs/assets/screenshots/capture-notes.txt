@@ -1,19 +1,18 @@
-Captured October 5, 2026 for the contribution-readiness README proposals.
+Streamspace README screenshots
+=============================
 
-web-home.png: recaptured October 6, 2026 because the first capture was blurry.
-Web development server from this checkout, connected to an isolated local API
-on port 3309. Captured with headless Chromium at a 1440x900 viewport and 2x
-device scale (2880x1800 pixels), with Inter installed.
+Captured December 18, 2026 from the current web component fixtures in this
+checkout using local Vite and headless Chromium. The fixtures use synthetic
+profile names, add-on descriptions, and generated artwork. They make no live
+account or add-on requests and do not exercise media playback.
 
-android-home.png: installed media.conduit.mobile development build,
-0.1.0-spike, on Pixel_10, Android 17. Captured through agent-device.
+web-home.png
+  Home fixture at 1440x960 CSS pixels. Shows the Streamspace shell, a synthetic
+  Alex profile, Continue Watching, and fictional "The Quiet Orbit" artwork.
 
-android-tv-home.png: installed media.conduit.mobile development build,
-0.1.0-spike, on Television_1080p, Android 16. Captured through agent-device.
+web-addons-mobile.png
+  Add-on management fixture at 390x844 CSS pixels with a touch-enabled mobile
+  viewport. Shows synthetic Sample Cinema capabilities and the manifest form.
 
-The Android clients use adb reverse forwarding to the same isolated local API.
-The screenshots show a disposable profile named Alex, not a personal account.
-Catalog metadata and poster artwork come from the default Cinemeta add-on.
-The captures show browsing and do not establish playback/device compatibility.
-No iOS or native desktop screenshot is included. Desktop Rust/Electron builds
-were verified on this machine; no existing daily-driver session was modified.
+The older Android screenshots in this directory are historical Conduit
+captures and are not used in the Streamspace README.
