@@ -148,6 +148,58 @@ describe("Discover catalog states", () => {
     expect(host.querySelector('[role="alert"]')).toBeNull()
   })
 
+  it.each([320, 390, 1440])(
+    "gives a useful next step when the only enabled catalog is empty at %i px",
+    (width) => {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: width })
+      queryFixture.result.data = { pages: [] }
+      const onManageAddons = vi.fn()
+      render([fixtureAddon], onManageAddons)
+
+      const empty = host.querySelector<HTMLElement>('[role="status"]')
+      expect(empty?.textContent).toContain("The add-on responded, but returned no titles")
+      expect(empty?.textContent).toContain("only enabled catalog for Series")
+      expect(empty?.textContent).toContain("enable or install another catalog")
+      expect(empty?.textContent).not.toContain("Try a different")
+
+      const manage = [...empty!.querySelectorAll<HTMLButtonElement>("button")].find(
+        (button) => button.textContent?.trim() === "Manage add-ons",
+      )
+      expect(manage).toBeDefined()
+      manage!.focus()
+      expect(document.activeElement).toBe(manage)
+      act(() => manage!.click())
+      expect(onManageAddons).toHaveBeenCalledOnce()
+    },
+  )
+
+  it.each([320, 1440])(
+    "keeps successful catalog results visible beside an unavailable notice at %i px",
+    (width) => {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: width })
+      queryFixture.result.data = { pages: [fixtureItem] }
+      queryFixture.result.isError = true
+      queryFixture.result.error = new TypeError("Failed to fetch")
+      const otherAddon: InstalledAddon = {
+        ...fixtureAddon,
+        id: "other-addon",
+        manifestId: "other.addon",
+        manifest: {
+          ...fixtureAddon.manifest,
+          id: "other.addon",
+          name: "Other Catalog",
+          catalogs: [{ id: "other-picks", type: "series", name: "Other picks" }],
+        },
+      }
+
+      render([fixtureAddon, otherAddon])
+
+      expect(host.querySelector('[role="alert"]')?.textContent).toContain("Catalog unavailable")
+      expect(host.querySelector('[aria-label="Open The Quiet Orbit details"]')).not.toBeNull()
+      expect(host.textContent).toContain("The Quiet Orbit")
+    },
+  )
+
   it("offers safe retry guidance for an unavailable fixture catalog", () => {
     queryFixture.result.isError = true
     queryFixture.result.error = new TypeError(

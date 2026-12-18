@@ -5,7 +5,7 @@ import { createRoot } from "react-dom/client"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { expect, it, vi } from "vitest"
 import { App } from "./app"
-import { loadCatalog, loadMeta } from "./lib/core"
+import { loadCatalog, loadMeta, type CatalogItem } from "./lib/core"
 import { readStreamspaceNavigation, writeStreamspaceNavigation } from "./lib/browser-navigation"
 
 const coreMocks = vi.hoisted(() => ({ loadStreams: vi.fn() }))
@@ -187,6 +187,96 @@ it.each([320, 390])(
       client.clear()
       container.remove()
       appMocks.api.mockImplementation(previousImplementation ?? defaultAppApi)
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: originalWidth })
+      window.history.replaceState({}, "", "/")
+      localStorage.clear()
+    }
+  },
+)
+
+it.each([320, 1440])(
+  "keeps a successful Home shelf beside a failed catalog notice at %i px",
+  async (width) => {
+    const originalWidth = window.innerWidth
+    const previousApiImplementation = appMocks.api.getMockImplementation()
+    const previousCatalogImplementation = vi.mocked(loadCatalog).getMockImplementation()
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: width })
+    localStorage.clear()
+    window.history.replaceState({}, "", "/")
+
+    const readyAddon = {
+      id: "ready-addon",
+      manifestId: "ready.addon",
+      manifestUrl: "https://ready.fixture.invalid/manifest.json",
+      position: 0,
+      enabled: true,
+      manifest: {
+        id: "ready.addon",
+        version: "1",
+        name: "Ready Add-on",
+        resources: ["catalog"],
+        types: ["series"],
+        catalogs: [{ id: "staff-picks", type: "series", name: "Staff picks" }],
+      },
+    }
+    const failedAddon = {
+      id: "failed-addon",
+      manifestId: "failed.addon",
+      manifestUrl: "https://failed.fixture.invalid/private/manifest.json?auth=local-only",
+      position: 1,
+      enabled: true,
+      manifest: {
+        ...readyAddon.manifest,
+        id: "failed.addon",
+        name: "Unavailable Add-on",
+        catalogs: [{ id: "new-releases", type: "series", name: "New releases" }],
+      },
+    }
+    appMocks.api.mockImplementation(async (path: string) => {
+      if (path === "/v1/bootstrap") {
+        return {
+          households: [{ id: "household", profiles: [{ id: "profile", name: "Viewer", isKids: false }] }],
+        }
+      }
+      if (path.endsWith("/addons")) return { addons: [readyAddon, failedAddon] }
+      if (path.includes("/progress/") || path.endsWith("/library")) return { items: [] }
+      return { items: [] }
+    })
+    vi.mocked(loadCatalog).mockImplementation(async (url) => {
+      if (url.includes("failed.fixture.invalid")) {
+        throw new TypeError("Failed to fetch https://failed.fixture.invalid/private?auth=local-only")
+      }
+      return [{ id: "available-title", type: "series", name: "Available title" }] satisfies CatalogItem[]
+    })
+
+    const container = document.createElement("div")
+    document.body.append(container)
+    const root = createRoot(container)
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    try {
+      await act(async () =>
+        root.render(
+          <QueryClientProvider client={client}>
+            <App />
+          </QueryClientProvider>,
+        ),
+      )
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 70))
+      })
+
+      expect(container.querySelector('[role="status"]')?.textContent).toContain(
+        "1 catalog request couldn't load.",
+      )
+      expect(container.textContent).toContain("Available title")
+      expect(container.textContent).not.toContain("failed.fixture.invalid")
+      expect(container.textContent).not.toContain("local-only")
+    } finally {
+      await act(async () => root.unmount())
+      client.clear()
+      container.remove()
+      appMocks.api.mockImplementation(previousApiImplementation ?? defaultAppApi)
+      vi.mocked(loadCatalog).mockImplementation(previousCatalogImplementation ?? (async () => []))
       Object.defineProperty(window, "innerWidth", { configurable: true, value: originalWidth })
       window.history.replaceState({}, "", "/")
       localStorage.clear()
