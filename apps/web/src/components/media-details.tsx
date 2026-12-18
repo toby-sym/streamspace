@@ -960,7 +960,7 @@ export function MediaDetails({
         </nav>
 
         <main className="relative grid h-dvh min-h-0 grid-rows-[minmax(0,47%)_minmax(0,53%)] gap-3 p-3 pt-15 sm:p-5 sm:pt-17 md:pt-5 md:grid-cols-[minmax(0,1fr)_minmax(390px,36vw)] md:grid-rows-1 md:gap-5">
-          <div className="flex min-h-0 items-start overflow-hidden px-2 pt-2 sm:px-5 sm:pt-[clamp(1rem,3vh,2rem)] md:items-end md:pb-[clamp(1rem,5vh,3.5rem)] md:pr-[clamp(1rem,4vw,5rem)]">
+          <div className="flex min-h-0 items-start overflow-x-hidden overflow-y-auto overscroll-contain px-2 pt-2 sm:px-5 sm:pt-[clamp(1rem,3vh,2rem)] md:items-end md:pb-[clamp(1rem,5vh,3.5rem)] md:pr-[clamp(1rem,4vw,5rem)]">
             <div className="w-full max-w-5xl">
               {episodeMode && selectedVideo ? (
                 <EpisodeSummary
