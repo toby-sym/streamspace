@@ -41,11 +41,11 @@ jobs:
           set -euo pipefail
           test "$(pnpm --version)" = "10.14.0"
 
-          if grep -Fqx '  "vite@8.2.4": "8.2.6"' pnpm-workspace.yaml; then
+          if grep -Fqx '  "vitest>vite": "npm:vite@8.2.6"' pnpm-workspace.yaml; then
             echo "override_committed=true" >> "$GITHUB_OUTPUT"
           else
-            if grep -Fq '"vite@8.2.4"' pnpm-workspace.yaml; then
-              echo "An unexpected vite@8.2.4 override is already present." >&2
+            if grep -Fq '"vitest>vite"' pnpm-workspace.yaml; then
+              echo "An unexpected vitest>vite override is already present." >&2
               exit 1
             fi
             node --input-type=module <<'NODE'
@@ -56,7 +56,7 @@ jobs:
           const lines = source.split('\n');
           const index = lines.findIndex((line) => line.trim() === 'overrides:');
           if (index < 0) throw new Error('Root overrides section was not found');
-          lines.splice(index + 1, 0, '  "vite@8.2.4": "8.2.6"');
+          lines.splice(index + 1, 0, '  "vitest>vite": "npm:vite@8.2.6"');
           await writeFile(path, lines.join('\n'));
           NODE
             pnpm install --lockfile-only --ignore-scripts
@@ -75,18 +75,29 @@ jobs:
 
           const lockfile = await readFile('pnpm-lock.yaml', 'utf8');
           const lines = lockfile.split('\n');
-          const index = lines.findIndex((line) => line === '  vite@8.2.6:');
-          if (index < 0) throw new Error('Lockfile does not contain vite@8.2.6');
-          const section = lines.slice(index, index + 10).join('\n');
-          const integrity = section.match(/^    resolution: \{integrity: ([^,}]+)\}/m)?.[1];
-          if (!integrity) throw new Error('Patched Vite integrity was not found');
+          const start = lines.findIndex((line) => line === 'packages:');
+          const end = lines.findIndex((line, index) => index > start && line === 'snapshots:');
+          const vitePackages = [];
+          for (let index = start + 1; index < end; index += 1) {
+            if (!/^  vite@.+:$/.test(lines[index])) continue;
+            let next = index + 1;
+            while (next < end && !/^  \S/.test(lines[next])) next += 1;
+            const section = lines.slice(index, next).join('\n');
+            vitePackages.push({
+              key: lines[index].trim().slice(0, -1),
+              integrity: section.match(/^    resolution: \{integrity: ([^,}]+)\}/m)?.[1] ?? null,
+            });
+          }
+          const target = vitePackages.find((entry) => entry.key === 'vite@8.2.6' || entry.key.includes('npm:vite@8.2.6'));
 
           const summary = {
             commit: process.env.GITHUB_SHA,
             pnpm: execFileSync('pnpm', ['--version'], { encoding: 'utf8' }).trim(),
-            override: 'vite@8.2.4 -> 8.2.6',
-            viteVersion: '8.2.6',
-            viteIntegrity: integrity,
+            override: 'vitest>vite -> npm:vite@8.2.6',
+            viteVersion: target ? '8.2.6' : null,
+            viteIntegrity: target?.integrity ?? null,
+            viteTargetResolved: Boolean(target),
+            vitePackageEntries: vitePackages,
             lockfileSha256: createHash('sha256').update(lockfile).digest('hex'),
           };
           await writeFile('vite-audit-summary.json', `${JSON.stringify(summary, null, 2)}\n`);
@@ -94,6 +105,9 @@ jobs:
 
       - name: Audit production dependencies
         run: pnpm audit --prod --audit-level high
+
+      - name: Require the patched Vite package in the lockfile
+        run: node --input-type=module -e "const s = JSON.parse(await (await import('node:fs/promises')).readFile('vite-audit-summary.json', 'utf8')); if (!s.viteTargetResolved || !s.viteIntegrity) throw new Error('Vite 8.2.6 package and integrity are not locked');"
 
       - name: Inspect the server production dependency payload
         run: |
