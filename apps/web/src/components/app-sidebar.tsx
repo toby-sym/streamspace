@@ -60,11 +60,11 @@ export function AppSidebar({
               {item.id === "updates" && updateCount > 0 && <span className="absolute right-0 top-0 text-[10px] text-white">{updateCount}</span>}
               <Icon size={20} strokeWidth={selected ? 2.4 : 2} />
               {item.primary && (
-                <span className="max-w-full truncate text-[9px] font-medium leading-[10px] md:hidden">
+                <span className="max-w-full truncate text-[10px] font-medium leading-3 md:hidden">
                   {item.label}
                 </span>
               )}
-              <span className="pointer-events-none absolute bottom-[calc(100%+0.4rem)] left-1/2 z-50 -translate-x-1/2 whitespace-nowrap rounded-md border border-zinc-700 bg-zinc-900 px-2 py-1 text-[11px] font-medium text-zinc-100 opacity-0 shadow-xl transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 md:bottom-auto md:left-[calc(100%+0.6rem)] md:translate-x-0">
+              <span className="pointer-events-none absolute bottom-[calc(100%+0.4rem)] left-1/2 z-50 hidden -translate-x-1/2 whitespace-nowrap rounded-md border border-zinc-700 bg-zinc-900 px-2 py-1 text-[11px] font-medium text-zinc-100 opacity-0 shadow-xl transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 md:bottom-auto md:left-[calc(100%+0.6rem)] md:block md:translate-x-0">
                 {item.label}
               </span>
             </button>

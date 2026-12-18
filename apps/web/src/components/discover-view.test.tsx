@@ -144,6 +144,7 @@ describe("Discover catalog states", () => {
 
     expect(host.textContent).toContain("No titles in this catalog")
     expect(host.textContent).toContain("The add-on responded")
+    expect(host.querySelector('[role="status"]')?.textContent).toContain("No titles in this catalog")
     expect(host.querySelector('[role="alert"]')).toBeNull()
   })
 
