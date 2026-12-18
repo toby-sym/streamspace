@@ -23,30 +23,33 @@ add-on access or third-party media playback.
 
 ## Project status
 
-- The `release` branch now points to the
-  [verified source-built baseline](https://github.com/toby-sym/streamspace/commit/0c74cca0a152ca1b5469da8720eb636089a6eaf5).
-  Its [GitHub Actions image-build run](https://github.com/toby-sym/streamspace/actions/runs/50277647101)
-  passed Compose validation and built the server and web images for that exact
-  commit. This is a branch promotion, not a GitHub Release or a deployment.
+- The `release` branch currently points to
+  [905061c](https://github.com/toby-sym/streamspace/commit/905061c1e0fe15352d458056c1bd1f3bee2804a8),
+  a source-build baseline with the bundled Dockerfile frontend fix. A later
+  [candidate image-build run](https://github.com/toby-sym/streamspace/actions/runs/50322807948)
+  for [`6c321fa`](https://github.com/toby-sym/streamspace/commit/6c321fa0a17963fcb6ac85b09342e51c2ae0abf4)
+  passed Compose validation and built both images. That candidate's Dockerfile
+  blob matches release, but the run did not publish images to a registry. This
+  is a branch update, not a GitHub Release.
 - The release baseline keeps Conduit's upstream application code and adds the
   fork's source-built Compose and Docker configuration. Later Streamspace
   branding and product changes remain on [`main`](https://github.com/toby-sym/streamspace/tree/main)
   and are not part of this release baseline.
-- No manual deployment or live environment check has been performed. Toby
-  confirmed Coolify auto-deploy is off; the live Coolify resource was not
-  independently inspected.
+- An earlier Coolify deployment attempt failed during the build stage. Toby
+  authorized one retry by pushing `905061c` and reported auto-deploy enabled;
+  the result and live resource were not independently verified here.
 
 The highest-priority remaining gaps are:
 
 - The release baseline still uses Conduit's upstream application UI; the
   Streamspace branding and product work on `main` has not been reviewed or
   promoted.
-- No deployed-app acceptance has checked first-owner setup, profile continuity,
-  hosted profile-export compatibility, add-on manifest/source listing, or
-  direct browser decode and seek. The image build and synthetic screenshots do
-  not establish those behaviors.
-- The Coolify hostname/TLS route and runtime secrets remain unverified. No live
-  deployment or live environment check has been performed.
+- No successful live-app acceptance has checked first-owner setup, profile
+  continuity, hosted profile-export compatibility, add-on manifest/source
+  listing, or direct browser decode and seek. The image build and synthetic
+  screenshots do not establish those behaviors.
+- The Coolify hostname/TLS route and runtime secrets remain unverified. No
+  successful live deployment or public-route check has been verified.
 
 ## What it includes
 

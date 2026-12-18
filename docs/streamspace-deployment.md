@@ -1,22 +1,21 @@
 # Streamspace Coolify deployment runbook
 
-This runbook describes the source-built deployment baseline now on `release` at
-[`0c74cca0a152ca1b5469da8720eb636089a6eaf5`](https://github.com/toby-sym/streamspace/commit/0c74cca0a152ca1b5469da8720eb636089a6eaf5).
-It is a fast-forward from the previous release baseline
-`f57517fc85b8475d279d9145ce2ec729ccb13fb4`. Its root `compose.yaml` builds
-fork-owned server and web images. The release baseline keeps Conduit's upstream
-application code; later Streamspace branding and product changes remain on
-[`main`](https://github.com/toby-sym/streamspace/tree/main) and were not
-promoted with this deployment configuration.
+This runbook documents the source-built Compose definition on `release`. The
+current release ref is
+[`905061c1e0fe15352d458056c1bd1f3bee2804a8`](https://github.com/toby-sym/streamspace/commit/905061c1e0fe15352d458056c1bd1f3bee2804a8),
+whose only change from `23ae71cb888e719f8827528ebec1453a2bc40097` removes the
+floating Dockerfile frontend directive while retaining the optional BuildKit
+CA secret mounts. Its root `compose.yaml` still builds the fork-owned server
+and web images on the deployment host. The release baseline keeps Conduit's
+upstream application code; later Streamspace branding and product changes
+remain on [`main`](https://github.com/toby-sym/streamspace/tree/main).
 
-The [GitHub Actions image-build run](https://github.com/toby-sym/streamspace/actions/runs/50277647101)
-passed Compose validation and built both images from the exact promoted commit
-on an ephemeral GitHub runner. This verifies the Compose definition and image
-builds only. A separate isolated runtime smoke is recorded below; it tested a
-patched candidate, not the release commit. No manual Coolify deployment, live
-browser login, or live runtime check has been performed. Toby confirmed
-Coolify auto-deploy is off; the live resource was not independently inspected.
-The hostname, DNS/TLS route, and runtime secrets are not verified.
+A previous Coolify attempt failed in the build stage before services started.
+Toby authorized one retry by pushing `905061c`; he reported Coolify auto-deploy
+enabled. The outcome of that retry is not independently visible here. Do not
+infer a successful deployment or trigger another retry from this runbook.
+The hostname, DNS/TLS route, host architecture, registry packages, and pull
+credentials are not verified.
 
 The configuration keeps the upstream PostgreSQL, server, and browser client
 layout. It preserves Conduit's Stremio-compatible add-on install and source
@@ -56,12 +55,13 @@ the public Coolify proxy responsible for replacing client-supplied forwarded
 headers before they reach the container; verify login and recovery through the
 final HTTPS route before opening the service to users.
 
-## Verified release build
+## Original baseline build (historical)
 
-The tested release commit is
+The initial source-build check was for release commit
 [`0c74cca0a152ca1b5469da8720eb636089a6eaf5`](https://github.com/toby-sym/streamspace/commit/0c74cca0a152ca1b5469da8720eb636089a6eaf5).
 GitHub Actions run [50277647101](https://github.com/toby-sym/streamspace/actions/runs/50277647101)
-completed successfully for that commit. The workflow checked Compose in
+completed successfully for that commit. This is historical evidence, not the
+current release SHA. The workflow checked Compose in
 `manual` mode with the bootstrap token unset and in `setup-token` mode with a
 disposable token, verified service targets and private ports, then ran
 `docker compose --env-file /dev/null -f compose.yaml build --pull --no-cache server web`.
@@ -82,6 +82,19 @@ change the release status. For a future release candidate, require a fresh
 successful Compose validation and both image builds from that exact SHA before
 promoting it.
 
+The later parser-fix candidate at
+[`6c321fa0a17963fcb6ac85b09342e51c2ae0abf4`](https://github.com/toby-sym/streamspace/commit/6c321fa0a17963fcb6ac85b09342e51c2ae0abf4)
+passed [run 50322807948](https://github.com/toby-sym/streamspace/actions/runs/50322807948),
+which checked Compose and built both `server` and `web-coolify` from that
+candidate. It ran on `ubuntu-22.04`, used read-only repository permission, and
+did not log in to a registry or push images. Its recorded Docker engine was
+28.0.4 (`linux/amd64`), Compose was v2.38.2, and the default Buildx builder
+reported `linux/amd64` support. The Coolify host platform is still unknown, so
+this does not prove the built images match that host. The release Dockerfile
+blob now matches the tested candidate, but the run did not make images
+available to Coolify. It used the Compose `development` version fallback; it
+does not verify the release version embedded in a production image.
+
 ## Isolated runtime smoke (patched candidate only)
 
 The [runtime-smoke run 50313439034](https://github.com/toby-sym/streamspace/actions/runs/50313439034)
@@ -89,9 +102,9 @@ passed on the fork-owned `defect/release-runtime-smoke` branch at workflow
 commit [`c043d3a9d2b7fbde8f43a7781453f81303ef0bcb`](https://github.com/toby-sym/streamspace/commit/c043d3a9d2b7fbde8f43a7781453f81303ef0bcb).
 Its preflight verified the application and Compose tree matched patched
 candidate [`23ae71cb888e719f8827528ebec1453a2bc40097`](https://github.com/toby-sym/streamspace/commit/23ae71cb888e719f8827528ebec1453a2bc40097); the only added file was the
-runtime-smoke workflow. This is not a runtime test of the `release` commit
-`0c74cca0a152ca1b5469da8720eb636089a6eaf5`, and the candidate remains separate
-pending Toby's confirmation.
+runtime-smoke workflow. The candidate is the parent of current `release`
+commit `905061c1e0fe15352d458056c1bd1f3bee2804a8`; this isolated smoke did not
+test the exact release Dockerfile revision through Coolify.
 
 On an ephemeral GitHub runner, the workflow built the server and web images,
 started Compose without public port mappings, and passed PostgreSQL readiness,
@@ -170,35 +183,146 @@ server CLI owner-creation path rather than re-enabling public setup. The Compose
 file disables upstream update checks while the fork has no Streamspace-owned
 update feed.
 
-## First deployment
+## Prebuilt-image fallback (not configured)
 
-The tested `release` commit
-[`0c74cca0a152ca1b5469da8720eb636089a6eaf5`](https://github.com/toby-sym/streamspace/commit/0c74cca0a152ca1b5469da8720eb636089a6eaf5)
-already contains the fork-safe definition as its root `compose.yaml`. The root
+Use this path only if the authorized source-build retry still fails on the
+Coolify host. It keeps the existing Git-backed Coolify Compose resource and
+root `/compose.yaml`; it does not create a separate Docker Image application.
+No Streamspace-owned server or web package names, registry visibility, package
+access, image digests, or Coolify pull credentials have been selected or
+verified. The successful candidate run above built images locally on its
+temporary runner and did not publish them.
+
+### Confirm the target platform and registry first
+
+Before building or publishing anything, record the deployment Docker engine's
+platform on the Coolify host:
+
+```sh
+uname -m
+docker info --format '{{.OSType}}/{{.Architecture}}'
+```
+
+Also make the image-check workflow print `RUNNER_ARCH` and
+`docker info --format '{{.OSType}}/{{.Architecture}}'`. Candidate run
+50322807948 recorded Docker Engine 28.0.4 on `linux/amd64`, Compose v2.38.2,
+and a default Buildx builder that supports `linux/amd64`. The Coolify host
+architecture is unknown. Build both targets for the verified host platform or
+publish a multi-platform manifest that includes it; inspect the published
+manifest and confirm that exact platform is present before changing Compose.
+Do not infer ARM support from the successful `linux/amd64` runner build.
+
+GitHub Container Registry (GHCR) is a candidate because the source repository
+is on GitHub, not a configured choice. First confirm the owner and exact package
+names for the server and web images, whether each package will be public or
+private, and that the fork's Actions policy permits a narrowly scoped publisher.
+GitHub documents `GITHUB_TOKEN` for packages associated with the workflow
+repository; a publishing job needs `packages: write` and the package must grant
+that repository Actions access. Private GHCR pulls also need registry
+credentials on the Coolify deployment server. GitHub currently documents a
+classic personal access token with `read:packages` for an external private
+package pull. If Toby chooses private GHCR, create and store an approved
+read-only pull credential in Coolify's registry credentials, never in Compose,
+Git, or workflow logs. No token is created for this plan. If the host cannot
+authenticate to the selected registry, stop; do not fall back to a mutable
+public tag or a locally loaded image.
+
+This documentation change adds no image-publishing workflow. The successful
+candidate workflow only builds on its ephemeral runner. A future
+publisher would need separate review and authorization, a fork-and-ref guard,
+read-only source access plus `packages: write` only for the publishing job,
+commit-specific inputs, and no deployment, signing, update-feed, upstream, or
+production credentials. Keep its image outputs in the fork-owned namespace.
+
+### Preserve the Compose resource and pin image content
+
+Build both Dockerfile targets (`server` and `web-coolify`) from the same
+reviewed release SHA and verified target platform. Pass the same explicit
+`RELEASE_VERSION`, `RELEASE_TAG`, and full-SHA `RELEASE_REVISION` build arguments
+to both targets; the Dockerfile embeds release metadata in the images and
+builds the web version into its bundle. Record that source SHA, release
+version, build run URL, platform, and each resulting registry digest. Use the
+digest in Compose (`image: <verified-registry>/<package>@sha256:<digest>`); a
+commit tag alone is mutable and is not the runtime pin. Do not use `latest`.
+Build with the repository's pinned tools and retain the Dockerfile's optional
+BuildKit CA secret mounts when the runner requires the configured build CA;
+never disable TLS verification or bake the CA or credentials into an image.
+
+In a separately reviewed release-only Compose change, replace the `build:`
+blocks for `server` and `web` with their exact digest-pinned `image:` values.
+Keep the existing service names, environment, health checks, dependencies, and
+root path. Keep PostgreSQL at `postgres:17-alpine` and preserve the named
+`streamspace-postgres` volume. The public route remains Coolify proxy to `web`
+on internal port `8080`; `server:3000` and PostgreSQL `:5432` remain private
+Compose services with no host port mappings. This keeps app/API traffic on the
+same origin and does not change direct browser-to-source media requests.
+
+Before any authorized release promotion, resolve the root file with disposable
+non-secret values and check the image list without printing the environment:
+
+```sh
+env POSTGRES_PASSWORD=compose-preflight-only \
+    BETTER_AUTH_SECRET=compose-preflight-only \
+    ADDON_ENCRYPTION_KEY=0000000000000000000000000000000000000000000000000000000000000000 \
+    CONDUIT_URL=https://streamspace.example.invalid \
+    CONDUIT_BOOTSTRAP_MODE=manual \
+    docker compose --env-file /dev/null -f compose.yaml config --quiet
+env POSTGRES_PASSWORD=compose-preflight-only \
+    BETTER_AUTH_SECRET=compose-preflight-only \
+    ADDON_ENCRYPTION_KEY=0000000000000000000000000000000000000000000000000000000000000000 \
+    CONDUIT_URL=https://streamspace.example.invalid \
+    CONDUIT_BOOTSTRAP_MODE=manual \
+    docker compose --env-file /dev/null -f compose.yaml config --images
+```
+
+Then verify that the Coolify deployment server can pull both exact digests
+using its configured registry credentials, and that the Compose diff changes
+only the two application image sources. Back up the existing database before
+the next authorized deployment; retain the same Postgres volume. Because
+release pushes can auto-deploy, do not push an image-reference change until the
+package, architecture, Compose resolution, and expected deployment are all
+reviewed and Toby authorizes that release update.
+
+See [Coolify Docker registry credentials](https://coolify.io/docs/applications/builds/docker-registries),
+[GitHub Container Registry](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry),
+[GitHub Actions package access](https://docs.github.com/en/packages/managing-github-packages-using-github-actions-workflows/publishing-and-installing-a-package-with-github-actions),
+[Docker image digests](https://docs.docker.com/dhi/explore/security-concepts/digests/),
+and [Docker multi-platform builds](https://docs.docker.com/build/building/multi-platform/).
+
+## Deployment status and post-start checks
+
+The current `release` commit
+[`905061c1e0fe15352d458056c1bd1f3bee2804a8`](https://github.com/toby-sym/streamspace/commit/905061c1e0fe15352d458056c1bd1f3bee2804a8)
+contains the fork-safe definition as its root `compose.yaml`. The root
 `compose.yaml` on `main` remains the upstream-image configuration; use
 `compose.coolify.yaml` on `main` for source-build review. Both service images
 on release build from the fork checkout. No upstream application image,
 registry, publishing workflow, signing target, or update channel is involved.
 
-No first deployment has been performed. Before deploying, Toby must verify the
-intended Coolify resource, public hostname and permissions. Toby confirmed
-Coolify auto-deploy is off, but the live resource was not independently
-inspected. Keep deployment manual until those details are verified and the
-owner explicitly starts a deployment:
+The earlier first deployment attempt failed during the Coolify build stage,
+before services started. Toby authorized one retry by pushing `905061c`; he
+reported that auto-deploy is enabled. The result and live resource are not
+independently visible here. Do not manually redeploy, push another release
+commit, or change live settings from this runbook. Before any later update,
+verify the intended Coolify resource, public hostname, and permissions.
 
-1. Create a Coolify Compose application connected to the fork. Use the root
-   paths and `release` branch above. Keep auto-deploy set to **Manual deployments
-   only** for the first deployment.
+1. Confirm the existing Coolify Compose resource still uses the fork, `release`
+   branch, base directory `/`, and root `compose.yaml`. Toby has reported
+   auto-deploy enabled; verify that live setting before a future authorized
+   release change.
 2. Enter the required variables in Coolify and choose the public hostname. Set
    the Coolify domain to `https://<chosen-hostname>` and route it to `web:8080`.
 3. Before starting services, check out the exact reviewed release commit and
-   verify its root file with `docker compose config --quiet`. The promoted
-   release Compose definition and both images were validated by the linked
-   GitHub Actions run; this local check confirms the file and environment on
-   the deployment host resolve as expected. Do not substitute `main`'s root
-   Compose file.
-4. Deploy manually. After the services start, run the container checks from the
-   Coolify host in the Compose project directory, using the release root file:
+   verify its root file with `docker compose config --quiet`. The source-build
+   definition was built on the candidate recorded above; this local check
+   confirms the chosen Compose file and environment on the deployment host
+   resolve as expected. If using the prebuilt-image fallback, validate that
+   exact digest-pinned Compose revision here too. Do not substitute `main`'s
+   root Compose file.
+4. After Coolify reports that the authorized retry has started the services,
+   run these read-only container checks from the Coolify host in the Compose
+   project directory, using the release root file. Do not start another deploy
+   to run them:
 
    ```sh
    set +x
@@ -286,8 +410,10 @@ backup as described below. This is important because the server image runs
 `node dist/migrate.js` before starting the API, so a new release may apply
 database migrations during startup.
 
-Deploy only a reviewed commit already promoted to `release`, with Coolify still
-set to manual deployment. Keep the existing `CONDUIT_BOOTSTRAP_MODE=manual`
+Deploy only a reviewed commit already promoted to `release`. Toby reported
+Coolify auto-deploy enabled, so a release push can start a deployment; do not
+push a release update without his explicit authorization. Keep the existing
+`CONDUIT_BOOTSTRAP_MODE=manual`
 setting and leave the bootstrap token unset. After startup, repeat the
 container and HTTPS health checks above and the account, profile, add-on,
 source, playback, seek, and progress acceptance checks. If a check fails,
@@ -420,23 +546,20 @@ import coverage; it is not an end-to-end UI export/import test.
 
 ## Release, rollback, and upstream fixes
 
-- The release workflow cleanup removed the inherited upstream publishing,
-  deployment, and release-support workflow files before Actions was
-  re-enabled. The three retained release CI workflows were reviewed as
-  fork-safe; they do not publish or deploy. The source-image build workflow is
-  scoped to pushes on `feature/streamspace-release-baseline`, not `release`.
-  Its successful run validates the exact release commit linked above. Do not
-  add publish, signing, update-feed, or deployment jobs without reviewing
-  their destinations and permissions for this fork.
-- Toby confirmed Coolify auto-deploy is off, but the live resource settings
-  were not independently inspected and no deployment was performed. Keep
-  deployments manual. Before any future release update or webhook setup,
-  verify the exact Coolify resource and confirm that a release push cannot
-  deploy automatically. If Toby later chooses automatic deployment, use a
-  GitHub-App integration or a manual GitHub **push** webhook only after the
-  target instance and host are verified. Pin Coolify to `release`; verify a
-  push to `main` or a topic branch does not deploy. Keep TLS verification on
-  and any webhook secret out of this repository.
+- The release workflow cleanup removed inherited upstream publishing,
+  deployment, and release-support workflows before Actions was re-enabled.
+  The retained release CI workflows do not publish or deploy. Candidate run
+  50322807948 built images locally from `defect/bundled-dockerfile-frontend`;
+  it did not publish a package and its branch-scoped workflow is not a release
+  publisher. Do not add publishing, signing, update-feed, or deployment jobs
+  without separate review and authorization for this fork.
+- Toby reported Coolify auto-deploy enabled before the authorized retry of
+  `905061c`; the result and live resource settings are not independently
+  visible here. Do not activate another webhook or change auto-deploy. Before
+  any later release update, verify the exact Coolify resource and its branch
+  binding; a release push may deploy. Pin the resource to `release` and verify
+  that pushes to `main` or topic branches do not deploy. Keep TLS verification
+  on and any webhook secret out of this repository.
 - Develop on `story/`, `capability/`, `defect/`, or `feature/` branches cut from
   `main`. Test and review there, then integrate the tested topic work into
   `main`. Keep release changes separate and verify the chosen commit, workflow
