@@ -11,6 +11,7 @@ import { completionEpisodeIds, seriesWatchVideos } from "../lib/watch-status"
 import { mediaForWatchActions, setEpisodeWatched, setVideosWatched } from "../lib/watch-actions"
 import { PosterWatchStatus } from "./poster-watch-status"
 import { PosterActionMenu } from "./poster-action-menu"
+import { LibraryMutationFeedback } from "./library-mutation-feedback"
 import { queueMenuActions } from "./queue"
 import { queueItemFor } from "../lib/queue"
 import { useQueueControls } from "../lib/use-queue"
@@ -357,31 +358,40 @@ function LibraryPosterMenu({
     onSettled: () => queryClient.invalidateQueries({ queryKey: ["progress", profileId] }),
   })
   return (
-    <PosterActionMenu
-      title={item.name}
-      actions={[
-        { label: "Play", icon: <Play size={16} />, onSelect },
-        { label: "Details", icon: <Info size={16} />, onSelect },
-        {
-          label: item.type === "series"
-            ? seriesVideos.length === 0
-              ? "Series episodes unavailable"
-              : complete ? "Mark series unwatched" : "Mark series watched"
-            : complete ? "Mark unwatched" : "Mark watched",
-          icon: <Check size={16} />,
-          onSelect: () => watched.mutate(),
-          disabled: watched.isPending || (item.type === "series" && seriesVideos.length === 0),
-        },
-        ...queueMenuActions(queue, queueItemFor(item)),
-        {
-          label: "Remove from library",
-          icon: <Trash2 size={16} />,
-          onSelect: () => library.toggle(),
-          destructive: true,
-          disabled: library.loading,
-        },
-      ]}
-    />
+    <div className="relative inline-flex">
+      <PosterActionMenu
+        title={item.name}
+        actions={[
+          { label: "Play", icon: <Play size={16} />, onSelect },
+          { label: "Details", icon: <Info size={16} />, onSelect },
+          {
+            label: item.type === "series"
+              ? seriesVideos.length === 0
+                ? "Series episodes unavailable"
+                : complete ? "Mark series unwatched" : "Mark series watched"
+              : complete ? "Mark unwatched" : "Mark watched",
+            icon: <Check size={16} />,
+            onSelect: () => watched.mutate(),
+            disabled: watched.isPending || (item.type === "series" && seriesVideos.length === 0),
+          },
+          ...queueMenuActions(queue, queueItemFor(item)),
+          {
+            label: "Remove from library",
+            icon: <Trash2 size={16} />,
+            onSelect: () => library.toggle(),
+            destructive: true,
+            disabled: library.loading,
+          },
+        ]}
+      />
+      <LibraryMutationFeedback
+        pending={library.pending}
+        succeeded={library.succeeded}
+        action={library.action}
+        error={library.error}
+        onRetry={library.toggle}
+      />
+    </div>
   )
 }
 

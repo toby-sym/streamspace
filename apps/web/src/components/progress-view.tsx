@@ -32,6 +32,7 @@ import { posterCoverClass, posterTitleSlotClass } from "../lib/poster-layout"
 import { applyProgressOperation, progressIdentity } from "../lib/progress"
 import { PaginationControls } from "./pagination-controls"
 import { PosterActionMenu, type PosterAction } from "./poster-action-menu"
+import { LibraryMutationFeedback } from "./library-mutation-feedback"
 import { queueMenuActions } from "./queue"
 import { queueItemFor } from "../lib/queue"
 import { useQueueControls } from "../lib/use-queue"
@@ -778,7 +779,18 @@ function ProgressMenu({
       disabled: dismiss.isPending,
     })
   }
-  return <PosterActionMenu title={item.name} actions={actions} />
+  return (
+    <div className="relative inline-flex">
+      <PosterActionMenu title={item.name} actions={actions} />
+      <LibraryMutationFeedback
+        pending={libraryToggle.pending}
+        succeeded={libraryToggle.succeeded}
+        action={libraryToggle.action}
+        error={libraryToggle.error}
+        onRetry={libraryToggle.toggle}
+      />
+    </div>
+  )
 }
 
 function toCatalogItem(item: WatchProgress): CatalogItem {

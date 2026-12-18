@@ -9,6 +9,7 @@ import { loadMeta, type CatalogItem, type MetaItem } from "../lib/core"
 import { completionEpisodeIds, posterWatchState, seriesWatchVideos } from "../lib/watch-status"
 import { mediaForWatchActions, setEpisodeWatched, setVideosWatched } from "../lib/watch-actions"
 import { PosterActionMenu } from "./poster-action-menu"
+import { LibraryMutationFeedback } from "./library-mutation-feedback"
 import { usePosterProgress } from "./poster-watch-status"
 import { queueMenuActions } from "./queue"
 
@@ -58,27 +59,36 @@ export function BrowsePosterMenu({
   })
 
   return (
-    <PosterActionMenu
-      title={item.name}
-      actions={[
-        {
-          label: item.type === "series"
-            ? complete ? "Mark series unwatched" : "Mark series watched"
-            : complete ? "Mark unwatched" : "Mark watched",
-          icon: <Check size={16} />,
-          onSelect: () => watched.mutate(),
-          disabled: watched.isPending,
-        },
-        {
-          label: library.saved ? "Remove from library" : "Add to library",
-          icon: <Bookmark size={16} />,
-          onSelect: () => library.toggle(),
-          disabled: library.loading,
-        },
-        ...queueMenuActions(queue, queueItemFor(item)),
-        { label: "Details", icon: <Info size={16} />, onSelect },
-      ]}
-    />
+    <div className="relative inline-flex">
+      <PosterActionMenu
+        title={item.name}
+        actions={[
+          {
+            label: item.type === "series"
+              ? complete ? "Mark series unwatched" : "Mark series watched"
+              : complete ? "Mark unwatched" : "Mark watched",
+            icon: <Check size={16} />,
+            onSelect: () => watched.mutate(),
+            disabled: watched.isPending,
+          },
+          {
+            label: library.saved ? "Remove from library" : "Add to library",
+            icon: <Bookmark size={16} />,
+            onSelect: () => library.toggle(),
+            disabled: library.loading,
+          },
+          ...queueMenuActions(queue, queueItemFor(item)),
+          { label: "Details", icon: <Info size={16} />, onSelect },
+        ]}
+      />
+      <LibraryMutationFeedback
+        pending={library.pending}
+        succeeded={library.succeeded}
+        action={library.action}
+        error={library.error}
+        onRetry={library.toggle}
+      />
+    </div>
   )
 }
 
