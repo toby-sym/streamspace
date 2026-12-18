@@ -1,0 +1,67 @@
+name: Verify server Vite peer binding
+
+on:
+  push:
+    branches:
+      - defect/vite-peer-direct-binding
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.repository == 'toby-sym/streamspace' && github.event_name == 'push' && github.ref == 'refs/heads/defect/vite-peer-direct-binding'
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 10.14.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Resolve the lockfile with pnpm
+        run: pnpm install --lockfile-only --no-frozen-lockfile --ignore-scripts
+      - name: Install the generated lockfile
+        id: install
+        run: pnpm install --frozen-lockfile
+      - name: Verify the server peer is pinned to patched Vite
+        id: peer
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync, writeFileSync } from 'node:fs'
+          import { parse } from 'yaml'
+          const lock = parse(readFileSync('pnpm-lock.yaml', 'utf8'))
+          const server = lock.importers?.['apps/server']
+          const betterAuth = server?.dependencies?.['better-auth']?.version ?? ''
+          const vite = server?.devDependencies?.vite?.version ?? ''
+          const summary = [
+            `server direct Vite: ${vite}`,
+            `server Better Auth peer context includes patched Vite: ${/vite@8\.2\.6(?:\(|$)/.test(betterAuth)}`,
+            `server Better Auth peer context includes old Vite: ${/vite@8\.2\.4(?:\(|$)/.test(betterAuth)}`,
+          ].join('\n') + '\n'
+          writeFileSync('vite-peer-summary.txt', summary)
+          if (vite !== '8.2.6') throw new Error(`server direct Vite resolved as ${vite || '(missing)'}`)
+          if (!/vite@8\.2\.6(?:\(|$)/.test(betterAuth)) throw new Error('Better Auth server peer context does not use Vite 8.2.6')
+          if (/vite@8\.2\.4(?:\(|$)/.test(betterAuth)) throw new Error('Better Auth server peer context still contains Vite 8.2.4')
+          console.log(summary.trim())
+          NODE
+      - name: Preserve the generated lockfile for review
+        if: always() && hashFiles('vite-peer-summary.txt') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: vite-peer-lockfile
+          path: |
+            pnpm-lock.yaml
+            vite-peer-summary.txt
+          if-no-files-found: error
+          retention-days: 1
+      - name: Check package manifest policy
+        run: pnpm check:deps
+      - name: Run the normal production audit
+        run: pnpm audit --prod --audit-level high
+      - name: Run server tests
+        if: always() && steps.install.outcome == 'success' && steps.peer.outcome == 'success'
+        run: pnpm --filter @conduit/server test
