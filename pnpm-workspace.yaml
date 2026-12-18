@@ -8,6 +8,7 @@ onlyBuiltDependencies:
 overrides:
   "electron-updater>js-yaml": 4.3.2
   vite: npm:@voidzero-dev/vite-plus-core@8.3.8001
+  # Keep the server test peer separate from the web Vite Plus alias.
   "@conduit/server>vite": 8.2.6
   "fast-uri@>=3.0.0 <3.1.9": 3.1.9
   "fast-uri@>=4.0.0 <4.2.3": 4.2.3
