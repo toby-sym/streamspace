@@ -275,7 +275,7 @@ function AuthScreen() {
 
   const oauthEnabled = !recovering && recoveryCodes.length === 0 && authConfig.data?.oidc.enabled
   const switchModeLabel = authConfig.data?.needsOwner
-    ? "Set up this instance"
+    ? "Set up Streamspace"
     : "Create a local account"
 
   return (
