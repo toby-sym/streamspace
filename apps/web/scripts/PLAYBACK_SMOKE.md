@@ -1,6 +1,6 @@
 # Local browser playback smoke
 
-This dev-only flow uses a generated thirty-second H.264/AAC test pattern, a synthetic in-memory account/API, a local add-on endpoint, and a separate local media endpoint. It does not use a real profile, public add-on, or credentials. The progress API accepts disposable checkpoints in memory; it does not persist them.
+This dev-only flow uses a generated thirty-second H.264/AAC test pattern, a synthetic account/API, a local add-on endpoint, and a separate local media endpoint. It does not use a real profile, public add-on, or credentials. The progress API returns disposable success acknowledgements only; it does not record or persist checkpoints. Its per-video GET returns `{ item: null }`, and its operation POST returns `{ accepted: true, generation: 1, revision: 1 }`.
 
 The API fixture preloads a synthetic add-on record. This checks its manifest-backed catalog, metadata and stream responses through the current UI, but it does not exercise the add-on installation form.
 
