@@ -65,6 +65,7 @@ CANDIDATE_REF=feature/streamspace-release-compose
 CANDIDATE_SHA=c77c6abee91f5ec47fed9255f19b72fe7e37f33d
 git fetch origin "refs/heads/$CANDIDATE_REF:refs/remotes/origin/$CANDIDATE_REF"
 test "$(git rev-parse "origin/$CANDIDATE_REF")" = "$CANDIDATE_SHA"
+test -z "$(git status --porcelain)"
 git checkout --detach "$CANDIDATE_SHA"
 test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
 test -z "$(git status --porcelain)"
@@ -101,6 +102,16 @@ compose_preflight build --print server web >/dev/null
 # Keep these separate so each required image build has its own result.
 compose_preflight build server
 compose_preflight build web
+
+# Record these outputs with the candidate SHA and private build-log locations.
+sha256sum compose.yaml Dockerfile
+docker version --format 'client={{.Client.Version}} server={{.Server.Version}}'
+docker compose version
+docker buildx version
+docker buildx ls
+df -h .
+compose_preflight images -q server
+compose_preflight images -q web
 ```
 
 The expected topology is `postgres` using `postgres:17-alpine`, `server`
@@ -114,9 +125,10 @@ build.
 Before release can advance, record the candidate branch and full SHA, a clean
 checkout, and hashes of `compose.yaml` and `Dockerfile`; the quiet config exit
 status and redacted topology; and separate successful `server` and `web` build
-results from that same SHA. Record the builder name, platform, Docker/Compose/
-Buildx versions, available storage, local image IDs, and private build-log
-locations. Also record the reviewed workflow/permissions and image targets, the
+results from that same SHA. Record the builder name and platform from
+`docker buildx ls`, Docker/Compose/Buildx versions, available storage, local
+image IDs, and private build-log locations. Also record the reviewed
+workflow/permissions and image targets, the
 starting and proposed `release` SHAs, and independent confirmation that a
 release ref update cannot trigger a deployment. Keep all runtime secrets and
 BuildKit secret contents out of the record. If the candidate SHA changes, a
