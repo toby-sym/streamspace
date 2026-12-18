@@ -99,67 +99,88 @@ vi.mock("./lib/core", async () => ({
   loadStreams: coreMocks.loadStreams,
 }))
 
-it.each([320, 390])("guides a first-run Home to add-on installation at %i px", async (width) => {
-  const originalWidth = window.innerWidth
-  Object.defineProperty(window, "innerWidth", { configurable: true, value: width })
-  localStorage.clear()
-  window.history.replaceState({}, "", "/")
-  const previousImplementation = appMocks.api.getMockImplementation()
-  appMocks.api.mockImplementation(async (path: string) => {
-    if (path === "/v1/bootstrap") {
-      return {
-        households: [
-          {
-            id: "first-household",
-            profiles: [{ id: "first-profile", name: "New viewer", isKids: false }],
-          },
-        ],
-      }
-    }
-    if (path.endsWith("/addons")) return { addons: [] }
-    return { items: [] }
-  })
-  const container = document.createElement("div")
-  document.body.append(container)
-  const root = createRoot(container)
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  const settle = () =>
-    act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 30))
-    })
-
-  try {
-    await act(async () =>
-      root.render(
-        <QueryClientProvider client={client}>
-          <App />
-        </QueryClientProvider>,
-      ),
-    )
-    await settle()
-
-    expect(container.textContent).toContain("Set up your first add-on")
-    const addAddon = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
-      (button) => button.textContent?.trim() === "Add an add-on",
-    )
-    expect(addAddon).toBeDefined()
-    addAddon!.focus()
-    expect(document.activeElement).toBe(addAddon)
-
-    await act(async () => addAddon!.click())
-    await settle()
-    expect(container.textContent).toContain("Install from manifest")
-    expect(container.querySelector('input[name="manifestUrl"]')).not.toBeNull()
-  } finally {
-    await act(async () => root.unmount())
-    client.clear()
-    container.remove()
-    appMocks.api.mockImplementation(previousImplementation ?? defaultAppApi)
-    Object.defineProperty(window, "innerWidth", { configurable: true, value: originalWidth })
-    window.history.replaceState({}, "", "/")
+it.each([320, 390])(
+  "guides first-run Home and Library to add-on installation at %i px",
+  async (width) => {
+    const originalWidth = window.innerWidth
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: width })
     localStorage.clear()
-  }
-})
+    window.history.replaceState({}, "", "/")
+    const previousImplementation = appMocks.api.getMockImplementation()
+    appMocks.api.mockImplementation(async (path: string) => {
+      if (path === "/v1/bootstrap") {
+        return {
+          households: [
+            {
+              id: "first-household",
+              profiles: [{ id: "first-profile", name: "New viewer", isKids: false }],
+            },
+          ],
+        }
+      }
+      if (path.endsWith("/addons")) return { addons: [] }
+      return { items: [] }
+    })
+    const container = document.createElement("div")
+    document.body.append(container)
+    const root = createRoot(container)
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const settle = () =>
+      act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 30))
+      })
+
+    try {
+      await act(async () =>
+        root.render(
+          <QueryClientProvider client={client}>
+            <App />
+          </QueryClientProvider>,
+        ),
+      )
+      await settle()
+
+      expect(container.textContent).toContain("Set up your first add-on")
+      const addAddon = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+        (button) => button.textContent?.trim() === "Add an add-on",
+      )
+      expect(addAddon).toBeDefined()
+      addAddon!.focus()
+      expect(document.activeElement).toBe(addAddon)
+
+      await act(async () => addAddon!.click())
+      await settle()
+      expect(container.textContent).toContain("Install from manifest")
+      expect(container.querySelector('input[name="manifestUrl"]')).not.toBeNull()
+
+      const libraryNav = container.querySelector<HTMLButtonElement>('[data-section="library"]')
+      expect(libraryNav).toBeDefined()
+      libraryNav!.focus()
+      expect(document.activeElement).toBe(libraryNav)
+      await act(async () => libraryNav!.click())
+      await settle()
+      expect(container.textContent).toContain("Nothing saved yet")
+
+      const libraryAddAddon = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+        (button) => button.textContent?.trim() === "Add an add-on",
+      )
+      expect(libraryAddAddon).toBeDefined()
+      libraryAddAddon!.focus()
+      expect(document.activeElement).toBe(libraryAddAddon)
+      await act(async () => libraryAddAddon!.click())
+      await settle()
+      expect(container.textContent).toContain("Install from manifest")
+    } finally {
+      await act(async () => root.unmount())
+      client.clear()
+      container.remove()
+      appMocks.api.mockImplementation(previousImplementation ?? defaultAppApi)
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: originalWidth })
+      window.history.replaceState({}, "", "/")
+      localStorage.clear()
+    }
+  },
+)
 
 it("shows actor results immediately after opening a title from search and clicking its cast", async () => {
   localStorage.clear()
