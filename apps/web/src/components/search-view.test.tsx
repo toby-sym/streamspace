@@ -142,6 +142,26 @@ describe("SearchView empty states", () => {
 
     expect(host.textContent).toContain("1 source could not be reached")
     expect(retry?.disabled).toBe(false)
+    retry?.focus()
+    expect(document.activeElement).toBe(retry)
+    act(() => retry?.click())
+    expect(queryFixture.result.refetch).toHaveBeenCalledOnce()
+
+    queryFixture.result.isFetching = true
+    act(() =>
+      root.render(
+        <SearchView
+          profileId="fixture-profile"
+          addons={[searchableAddon]}
+          query="quiet orbit"
+          onSelect={vi.fn()}
+          onManageAddons={onManageAddons}
+        />,
+      ),
+    )
+    expect(retry?.getAttribute("aria-disabled")).toBe("true")
+    expect(retry?.textContent).toBe("Retrying…")
+    expect(document.activeElement).toBe(retry)
     act(() => retry?.click())
     expect(queryFixture.result.refetch).toHaveBeenCalledOnce()
 

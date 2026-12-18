@@ -125,8 +125,11 @@ export function SearchView({
                   <Button
                     type="button"
                     variant="secondary"
-                    disabled={search.isFetching}
-                    onClick={() => void search.refetch()}
+                    aria-disabled={search.isFetching}
+                    className={search.isFetching ? "cursor-wait opacity-70" : undefined}
+                    onClick={() => {
+                      if (!search.isFetching) void search.refetch()
+                    }}
                   >
                     {search.isFetching ? "Retrying…" : "Try again"}
                   </Button>

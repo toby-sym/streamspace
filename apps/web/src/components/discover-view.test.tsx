@@ -162,8 +162,20 @@ describe("Discover catalog states", () => {
     expect(alert?.textContent).not.toContain("local-only")
 
     const alertButtons = [...alert!.querySelectorAll<HTMLButtonElement>("button")]
-    act(() => alertButtons.find((button) => button.textContent?.includes("Try again"))?.click())
+    const retry = alertButtons.find((button) => button.textContent?.includes("Try again"))
+    retry?.focus()
+    expect(document.activeElement).toBe(retry)
+    act(() => retry?.click())
     expect(queryFixture.result.refetch).toHaveBeenCalledOnce()
+
+    queryFixture.result.isFetching = true
+    render([fixtureAddon], onManageAddons)
+    expect(retry?.getAttribute("aria-disabled")).toBe("true")
+    expect(retry?.textContent).toBe("Retrying…")
+    expect(document.activeElement).toBe(retry)
+    act(() => retry?.click())
+    expect(queryFixture.result.refetch).toHaveBeenCalledOnce()
+
     act(() =>
       alertButtons.find((button) => button.textContent?.includes("Manage add-ons"))?.click(),
     )
