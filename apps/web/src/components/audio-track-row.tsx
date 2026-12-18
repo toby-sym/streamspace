@@ -14,11 +14,12 @@ export function AudioTrackRow({
 }) {
   return (
     <button
-      className={`mb-1 block w-full rounded-lg px-3 py-2 text-left disabled:text-zinc-600 ${
+      className={`mb-1 block w-full rounded-lg px-3 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950 disabled:text-zinc-600 ${
         selected ? "bg-amber-400 text-zinc-950" : "text-zinc-300 enabled:hover:bg-zinc-800"
       }`}
       disabled={disabled}
       onClick={onSelect}
+      aria-pressed={selected}
     >
       <span className="block truncate text-sm font-medium" title={display.primary}>
         {display.primary}

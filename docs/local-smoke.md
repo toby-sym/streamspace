@@ -70,6 +70,24 @@ playback regressions. Its responses are synthetic; use the local fixture steps
 below for a real browser and media decode check when the local app and database
 are available.
 
+For player audio and subtitle track accessibility, run:
+
+```sh
+(cd apps/web && ./node_modules/.bin/vitest run src/components/player.test.tsx src/components/subtitle-picker.test.tsx)
+```
+
+This covers labeled track dialogs, keyboard shortcuts, focus entering and
+returning from a dialog, selected audio state, and visible focus indicators. For
+a rendered phone-layout check, start the web dev server with `pnpm --filter
+@conduit/web dev -- --host 0.0.0.0 --port 5173` and open
+`http://localhost:5173/src/components/__fixtures__/player-responsive.html`. The
+page places synthetic player fixtures in 320px and 390px iframes. Check that
+both track panels fit, the page does not scroll horizontally, and the close and
+subtitle-back controls are 32px square. The fixture supplies synthetic track
+metadata and a deliberately nonexistent local media file: it does not test
+manifest installation, media decode/play/seek, third-party CORS, or remote
+network destinations.
+
 ## Real browser playback check
 
 The fixture helper generates a 30-second color-and-tone MP4 in the system temp
