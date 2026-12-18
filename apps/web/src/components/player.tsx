@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from "react"
 import {
   Captions,
   Languages,
@@ -292,6 +292,11 @@ function WebPlayer({
   const [volume, setVolume] = useState(preferences.volume / 100)
   const [muted, setMuted] = useState(false)
   const [trackMenu, setTrackMenu] = useState<TrackMenu>()
+  const trackMenuPanelId = `player-track-menu-${useId()}`
+  const trackMenuTitleId = `${trackMenuPanelId}-title`
+  const trackMenuPanel = useRef<HTMLDivElement>(null)
+  const audioButton = useRef<HTMLButtonElement>(null)
+  const subtitlesButton = useRef<HTMLButtonElement>(null)
   const [subtitles, setSubtitles] = useState<PlayerSubtitle[]>([])
   const [selectedSubtitle, setSelectedSubtitle] = useState("off")
   const [subtitleError, setSubtitleError] = useState<string>()
@@ -1040,8 +1045,30 @@ function WebPlayer({
 
   const selectedAudioChoice = audioChoices.find((choice) => choice.id === selectedAudio)
 
-  const toggleTrackMenu = (menu: TrackMenu) =>
-    setTrackMenu((open) => (open === menu ? undefined : menu))
+  const toggleTrackMenu = (menu: TrackMenu) => {
+    if (trackMenu === menu) {
+      closeTrackMenu(menu)
+    } else {
+      setTrackMenu(menu)
+    }
+  }
+
+  const closeTrackMenu = (menu: TrackMenu | undefined = trackMenu) => {
+    if (menu === "audio") audioButton.current?.focus()
+    if (menu === "subtitles") subtitlesButton.current?.focus()
+    setTrackMenu(undefined)
+  }
+
+  useEffect(() => {
+    if (!trackMenu) return
+    const firstControl = trackMenuPanel.current?.querySelector<HTMLElement>(
+      'button:not([disabled]):not([aria-label^="Close"]), input:not([disabled]), select:not([disabled])',
+    )
+    const closeButton = trackMenuPanel.current?.querySelector<HTMLElement>(
+      'button[aria-label^="Close"]',
+    )
+    ;(firstControl ?? closeButton)?.focus()
+  }, [trackMenu])
 
   const chooseAudio = (choice: AudioChoice) => {
     const video = videoRef.current
@@ -1204,7 +1231,7 @@ function WebPlayer({
     const handleKeyboard = (event: KeyboardEvent) => {
       if (event.key === "Escape" && trackMenu) {
         event.preventDefault()
-        setTrackMenu(undefined)
+        closeTrackMenu(trackMenu)
         return
       }
       const shortcut = playerShortcut(event)
@@ -1411,6 +1438,8 @@ function WebPlayer({
           <Control
             label={`Audio${selectedAudioChoice ? `: ${selectedAudioChoice.display.primary}` : ""}`}
             active={trackMenu === "audio"}
+            buttonRef={audioButton}
+            popupId={trackMenuPanelId}
             onClick={() => toggleTrackMenu("audio")}
           >
             <Languages size={21} />
@@ -1418,6 +1447,8 @@ function WebPlayer({
           <Control
             label={`Subtitles: ${selectedSubtitleLabel}`}
             active={trackMenu === "subtitles"}
+            buttonRef={subtitlesButton}
+            popupId={trackMenuPanelId}
             onClick={() => toggleTrackMenu("subtitles")}
           >
             <Captions size={22} />
@@ -1471,15 +1502,19 @@ function WebPlayer({
       {trackMenu && (
         <div
           className="absolute bottom-20 right-4 max-h-[70%] w-[46rem] max-w-[calc(100%-2rem)] overflow-y-auto overscroll-contain rounded-xl border border-white/10 bg-zinc-950 p-2 shadow-2xl"
-          role="menu"
+          ref={trackMenuPanel}
+          id={trackMenuPanelId}
+          role="dialog"
+          aria-labelledby={trackMenuTitleId}
+          tabIndex={-1}
         >
           <div className="flex items-center justify-between px-2 pb-2 pt-1">
-            <h3 className="font-display text-sm font-semibold">
+            <h3 id={trackMenuTitleId} className="font-display text-sm font-semibold">
               {trackMenu === "audio" ? "Audio" : "Subtitles"}
             </h3>
             <button
-              className="rounded-md p-1 text-zinc-400 hover:bg-zinc-800 hover:text-white"
-              onClick={() => setTrackMenu(undefined)}
+              className="grid size-8 place-items-center rounded-md text-zinc-400 hover:bg-zinc-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
+              onClick={() => closeTrackMenu()}
               aria-label={`Close ${trackMenu} menu`}
             >
               <X size={15} />
@@ -1546,11 +1581,15 @@ function WebPlayer({
 function Control({
   label,
   active,
+  buttonRef,
+  popupId,
   onClick,
   children,
 }: {
   label: string
   active?: boolean
+  buttonRef?: React.RefObject<HTMLButtonElement | null>
+  popupId?: string
   onClick: () => void
   children: React.ReactNode
 }) {
@@ -1560,7 +1599,11 @@ function Control({
       type="button"
       onClick={onClick}
       aria-label={label}
+      aria-haspopup={popupId ? "dialog" : undefined}
+      aria-expanded={popupId ? Boolean(active) : undefined}
+      aria-controls={active ? popupId : undefined}
       title={label}
+      ref={buttonRef}
     >
       {children}
     </button>

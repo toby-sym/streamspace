@@ -78,7 +78,7 @@ export function SubtitlePicker({
           Languages
         </p>
         <button
-          className={`mb-1 w-full rounded-lg px-3 py-2 text-left text-sm ${
+          className={`mb-1 w-full rounded-lg px-3 py-2 text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950 ${
             off && !selectedCode
               ? "bg-amber-400 text-zinc-950"
               : "text-zinc-300 hover:bg-zinc-800"
@@ -94,7 +94,7 @@ export function SubtitlePicker({
         {groups.map((group) => (
           <button
             key={group.code}
-            className={`mb-1 flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm ${
+            className={`mb-1 flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950 ${
               selectedCode === group.code ||
               (!selectedCode && activeGroup?.code === group.code)
                 ? "bg-zinc-800 text-white"
@@ -121,7 +121,7 @@ export function SubtitlePicker({
         <div className="sticky top-0 z-10 mb-2 flex items-center gap-1 bg-zinc-950 px-2 pb-1">
           {selectedGroup && (
             <button
-              className="rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-white sm:hidden"
+              className="grid size-8 place-items-center rounded text-zinc-400 hover:bg-zinc-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950 sm:hidden"
               onClick={() => setSelectedCode(undefined)}
               aria-label="Back to subtitle languages"
             >
@@ -134,7 +134,7 @@ export function SubtitlePicker({
           selectedGroup.tracks.map((item) => (
             <button
               key={item.key}
-              className={`mb-1 w-full rounded-lg px-3 py-2 text-left ${
+              className={`mb-1 w-full rounded-lg px-3 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950 ${
                 item.active ? "bg-amber-400 text-zinc-950" : "text-zinc-300 hover:bg-zinc-800"
               }`}
               onClick={() => onSelect(item.key)}
@@ -161,7 +161,7 @@ export function SubtitlePicker({
         <p className="px-2 text-xs text-zinc-400">Vertical position</p>
         <div className="mt-2 flex items-center rounded-full bg-zinc-900">
           <button
-            className="grid size-10 place-items-center rounded-full hover:bg-zinc-800"
+            className="grid size-10 place-items-center rounded-full hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
             onClick={() => adjustPosition(-5)}
             aria-label="Raise subtitles"
           >
@@ -169,7 +169,7 @@ export function SubtitlePicker({
           </button>
           <output className="flex-1 text-center text-sm tabular-nums">{position}%</output>
           <button
-            className="grid size-10 place-items-center rounded-full hover:bg-zinc-800"
+          className="grid size-10 place-items-center rounded-full hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
             onClick={() => adjustPosition(5)}
             aria-label="Lower subtitles"
           >
@@ -223,14 +223,14 @@ export function SubtitleDelayStepper({
   const earlier = useHoldRepeat((stepMs) => step(-1, stepMs))
   const later = useHoldRepeat((stepMs) => step(1, stepMs))
   const buttonClass =
-    "pointer-events-auto grid size-10 place-items-center rounded-full hover:bg-zinc-800"
+    "pointer-events-auto grid size-10 place-items-center rounded-full hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
   return (
     <>
       <div className="mt-4 flex items-center justify-between px-2">
         <p className="text-xs text-zinc-400">Delay</p>
         {delayMs !== 0 && (
           <button
-            className="pointer-events-auto text-zinc-400 hover:text-white"
+            className="pointer-events-auto rounded text-zinc-400 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
             data-overlay-interactive
             onClick={() => onChange(0)}
           >
@@ -288,7 +288,7 @@ export function SubtitleDelayStepper({
 }
 
 const syncButtonClass =
-  "pointer-events-auto flex h-10 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-full bg-zinc-900 px-3 text-sm hover:bg-zinc-800 disabled:text-zinc-500"
+  "pointer-events-auto flex h-10 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-full bg-zinc-900 px-3 text-sm hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950 disabled:text-zinc-500"
 
 /** Steps once on press, then repeats while held. Keyboard activation steps once per click. */
 function useHoldRepeat(onStep: (stepMs: number) => void) {

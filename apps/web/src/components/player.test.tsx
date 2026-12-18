@@ -16,8 +16,20 @@ vi.mock("../lib/desktop", async (original) => ({
 }))
 vi.mock("../lib/core", async (original) => ({
   ...(await original<object>()),
-  coreValue: (action: { type?: string; language?: string }) =>
-    action.type === "languageCode" ? (action.language?.slice(0, 2) ?? null) : null,
+  coreValue: (action: {
+    type?: string
+    language?: string
+    info?: { title?: string; languageName?: string; codec?: string }
+  }) => {
+    if (action.type === "languageCode") return action.language?.slice(0, 2) ?? null
+    if (action.type === "audioTrackDisplay") {
+      return {
+        primary: action.info?.title || "Audio",
+        secondary: [action.info?.languageName, action.info?.codec].filter(Boolean).join(" · "),
+      }
+    }
+    return null
+  },
 }))
 
 ;(
@@ -108,6 +120,59 @@ describe("browser player shortcuts", () => {
       button.focus()
       expect(document.activeElement).toBe(button)
     }
+  })
+
+  it("opens labeled track dialogs by keyboard and returns focus on Escape", async () => {
+    const audioTracks = [
+      { label: "English", language: "en", enabled: true },
+      { label: "Français", language: "fr", enabled: false },
+    ]
+    Object.defineProperty(video, "audioTracks", { configurable: true, value: audioTracks })
+    await act(async () => video.dispatchEvent(new Event("loadedmetadata")))
+
+    const audioButton = host.querySelector<HTMLButtonElement>('button[aria-label^="Audio"]')!
+    expect(audioButton.getAttribute("aria-haspopup")).toBe("dialog")
+    expect(audioButton.getAttribute("aria-expanded")).toBe("false")
+
+    await act(async () => press("a"))
+    const audioDialog = host.querySelector<HTMLElement>('[role="dialog"]')!
+    expect(audioDialog.getAttribute("aria-labelledby")).toBeTruthy()
+    const englishChoice = Array.from(audioDialog.querySelectorAll<HTMLButtonElement>("button")).find(
+      (button) => button.textContent?.includes("English"),
+    )!
+    const closeAudioButton = audioDialog.querySelector<HTMLButtonElement>(
+      'button[aria-label="Close audio menu"]',
+    )!
+    expect(document.activeElement).toBe(englishChoice)
+    expect(englishChoice.className).toContain("focus-visible:ring-2")
+    expect(englishChoice.getAttribute("aria-pressed")).toBe("true")
+    expect(closeAudioButton.className).toContain("size-8")
+    expect(audioButton.getAttribute("aria-expanded")).toBe("true")
+    expect(audioButton.getAttribute("aria-controls")).toBe(audioDialog.id)
+
+    await act(async () => press("Escape"))
+    expect(host.querySelector('[role="dialog"]')).toBeNull()
+    expect(document.activeElement).toBe(audioButton)
+    expect(audioButton.getAttribute("aria-expanded")).toBe("false")
+
+    const subtitlesButton = host.querySelector<HTMLButtonElement>(
+      'button[aria-label^="Subtitles"]',
+    )!
+    expect(subtitlesButton.getAttribute("aria-haspopup")).toBe("dialog")
+    expect(subtitlesButton.getAttribute("aria-expanded")).toBe("false")
+    await act(async () => press("s"))
+    const subtitlesDialog = host.querySelector<HTMLElement>('[role="dialog"]')!
+    expect(subtitlesDialog.querySelector('[aria-label="Subtitle languages"]')).not.toBeNull()
+    expect(subtitlesDialog.querySelector('[aria-label="Subtitle settings"]')).not.toBeNull()
+    for (const button of subtitlesDialog.querySelectorAll<HTMLButtonElement>("button")) {
+      expect(button.className).toContain("focus-visible:ring-2")
+    }
+    expect(document.activeElement?.textContent).toContain("Off")
+    expect((document.activeElement as HTMLButtonElement).className).toContain(
+      "focus-visible:ring-2",
+    )
+    expect(subtitlesButton.getAttribute("aria-expanded")).toBe("true")
+    expect(subtitlesButton.getAttribute("aria-controls")).toBe(subtitlesDialog.id)
   })
 
   it("controls volume, speed, and playback from the keyboard", () => {
