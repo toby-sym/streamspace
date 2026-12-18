@@ -1,0 +1,84 @@
+name: Coolify BuildKit diagnostics
+
+on:
+  push:
+    branches:
+      - defect/coolify-buildkit-diagnostics
+
+permissions:
+  contents: read
+
+concurrency:
+  group: coolify-buildkit-diagnostics-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  diagnose:
+    if: github.repository == 'toby-sym/streamspace' && github.event_name == 'push' && github.ref == 'refs/heads/defect/coolify-buildkit-diagnostics'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    env:
+      COMPOSE_PROJECT_NAME: streamspace-buildkit-diagnostics
+      POSTGRES_PASSWORD: compose-preflight-only
+      BETTER_AUTH_SECRET: compose-preflight-only
+      ADDON_ENCRYPTION_KEY: 0000000000000000000000000000000000000000000000000000000000000000
+      CONDUIT_URL: https://streamspace.example.invalid
+      CONDUIT_BOOTSTRAP_MODE: manual
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Record isolated builder versions
+        run: |
+          set -euo pipefail
+          docker version --format 'Engine={{.Server.Version}} OS={{.Server.Os}} Architecture={{.Server.Arch}}'
+          docker compose version
+          docker buildx inspect default | sed -n '1,24p'
+
+      - name: Validate the release Compose topology
+        run: |
+          set -euo pipefail
+          docker compose --env-file /dev/null -f compose.yaml config --quiet
+          docker compose --env-file /dev/null -f compose.yaml config --format json |
+            python3 -c 'import json,sys; d=json.load(sys.stdin); s=d["services"]; assert s["postgres"].get("image")=="postgres:17-alpine"; assert s["server"]["build"]["target"]=="server"; assert s["web"]["build"]["target"]=="web-coolify"; assert all(not s[n].get("ports") for n in ("postgres","server","web")); assert all(not s[n].get("image") for n in ("server","web")); assert s["server"]["expose"]==["3000"] and s["web"]["expose"]==["8080"]; assert d["volumes"]["streamspace-postgres"]; print("release Compose topology validated")'
+
+      - name: Check an immutable external Dockerfile frontend
+        id: pinned
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          trap 'rm -f .Dockerfile.pinned' EXIT
+          sed '1s@^# syntax=docker/dockerfile:1$@# syntax=docker/dockerfile:1.15.1@' Dockerfile > .Dockerfile.pinned
+          test "$(head -n 1 .Dockerfile.pinned)" = '# syntax=docker/dockerfile:1.15.1'
+          docker buildx build --pull --no-cache --load --file .Dockerfile.pinned --target dependencies --tag streamspace-buildkit-diagnostics:pinned .
+
+      - name: Check the builder's bundled Dockerfile frontend
+        id: builtin
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          trap 'rm -f .Dockerfile.builtin' EXIT
+          tail -n +2 Dockerfile > .Dockerfile.builtin
+          docker buildx build --pull --no-cache --load --file .Dockerfile.builtin --target dependencies --tag streamspace-buildkit-diagnostics:builtin .
+
+      - name: Build both release images one at a time without publishing
+        id: serial
+        continue-on-error: true
+        run: docker compose --parallel 1 --env-file /dev/null -f compose.yaml build --pull --no-cache server web
+
+      - name: Summarize diagnostic outcomes
+        if: always()
+        env:
+          PINNED_RESULT: ${{ steps.pinned.outcome }}
+          BUNDLED_RESULT: ${{ steps.builtin.outcome }}
+          SERIAL_RESULT: ${{ steps.serial.outcome }}
+        run: |
+          printf 'Pinned frontend dependency-stage check: %s\n' "$PINNED_RESULT"
+          printf 'Bundled frontend dependency-stage check: %s\n' "$BUNDLED_RESULT"
+          printf 'Serial full Compose image build: %s\n' "$SERIAL_RESULT"
+          test "$PINNED_RESULT" = success
+          test "$BUNDLED_RESULT" = success
+          test "$SERIAL_RESULT" = success
