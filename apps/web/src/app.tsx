@@ -755,6 +755,19 @@ function ServerChoice({
   )
 }
 
+function sectionDisplayName(section: AppSection): string {
+  switch (section) {
+    case "continue":
+      return "Continue Watching"
+    case "history":
+      return "History"
+    case "addons":
+      return "Add-ons"
+    default:
+      return section.charAt(0).toUpperCase() + section.slice(1)
+  }
+}
+
 function AuthenticatedApp({
   userId,
   userName,
@@ -776,6 +789,7 @@ function AuthenticatedApp({
     isAppSection(initialView?.section) ? initialView.section : "home",
   )
   const [searchInput, setSearchInput] = useState(initialView?.searchInput ?? "")
+  const addonReturnView = useRef<{ section: AppSection; searchInput: string } | null>(null)
   const searchHistoryActive = useRef(Boolean(initialView?.searchInput))
   const compactSearchPlaceholder = useMediaQuery("(max-width: 639px)")
   const [query, setQuery] = useState(initialView?.searchInput.trim() ?? "")
@@ -968,6 +982,11 @@ function AuthenticatedApp({
     queryClient.clear()
   }
   const navigate = (nextSection: AppSection) => {
+    if (nextSection === "addons" && section !== "addons") {
+      addonReturnView.current = { section, searchInput }
+    } else if (nextSection !== "addons") {
+      addonReturnView.current = null
+    }
     if (readStreamspaceNavigation().title) {
       writeStreamspaceNavigation({ title: undefined })
     }
@@ -977,6 +996,20 @@ function AuthenticatedApp({
     setSearchInput("")
     setQuery("")
   }
+  const returnFromAddons = () => {
+    const destination = addonReturnView.current ?? { section: "home" as const, searchInput: "" }
+    addonReturnView.current = null
+    writeStreamspaceNavigation({ title: undefined, view: destination })
+    searchHistoryActive.current = Boolean(destination.searchInput)
+    setSection(destination.section)
+    setSearchInput(destination.searchInput)
+    setQuery(destination.searchInput.trim())
+  }
+  const addonReturnLabel = addonReturnView.current
+    ? addonReturnView.current.searchInput
+      ? "Back to Search"
+      : `Back to ${sectionDisplayName(addonReturnView.current.section)}`
+    : "Back to Home"
   const changeSearchInput = (value: string) => {
     if (!value && searchHistoryActive.current) {
       window.history.back()
@@ -1143,6 +1176,8 @@ function AuthenticatedApp({
           householdId={activeHousehold.id}
           section={section}
           onNavigate={navigate}
+          onReturnFromAddons={returnFromAddons}
+          addonReturnLabel={addonReturnLabel}
           onSelectProfile={setActiveProfileId}
           onSignedOut={handleSignedOut}
           queueOpen={queueOpen}
@@ -1329,6 +1364,8 @@ function ProfileApp({
   householdId,
   section,
   onNavigate,
+  onReturnFromAddons,
+  addonReturnLabel,
   onSelectProfile,
   onSignedOut,
   queueOpen,
@@ -1354,6 +1391,8 @@ function ProfileApp({
   onQueueClose: () => void
   section: AppSection
   onNavigate: (section: AppSection) => void
+  onReturnFromAddons: () => void
+  addonReturnLabel: string
   onSelectProfile: (profileId: string) => void
   onSignedOut: () => void
   searchInput: string
@@ -1548,6 +1587,8 @@ function ProfileApp({
         <AddonsView
           profile={profile}
           addons={addons.data?.addons ?? []}
+          onBack={onReturnFromAddons}
+          backLabel={addonReturnLabel}
           onRefresh={() => addons.refetch()}
           addonsLoading={addons.isLoading}
           addonsError={addons.isError}

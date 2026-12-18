@@ -194,6 +194,111 @@ it.each([320, 390])(
   },
 )
 
+it.each([320, 390, 1280])(
+  "returns from add-on setup to the originating Home, Discover, or Search view at %i px",
+  async (width) => {
+    const originalWidth = window.innerWidth
+    const previousImplementation = appMocks.api.getMockImplementation()
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: width })
+    localStorage.clear()
+    window.history.replaceState({}, "", "/")
+    appMocks.api.mockImplementation(async (path: string) => {
+      if (path === "/v1/bootstrap") {
+        return {
+          households: [
+            {
+              id: "empty-household",
+              profiles: [{ id: "empty-profile", name: "Viewer", isKids: false }],
+            },
+          ],
+        }
+      }
+      if (path.endsWith("/addons")) return { addons: [] }
+      return { items: [] }
+    })
+
+    const container = document.createElement("div")
+    document.body.append(container)
+    const root = createRoot(container)
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const settle = () =>
+      act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 35))
+      })
+    const clickButton = async (button: HTMLButtonElement | null | undefined) => {
+      expect(button).toBeDefined()
+      await act(async () => button!.click())
+      await settle()
+    }
+    const backButton = () =>
+      [...container.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
+        button.textContent?.includes("Back to "),
+      )
+
+    try {
+      await act(async () =>
+        root.render(
+          <QueryClientProvider client={client}>
+            <App />
+          </QueryClientProvider>,
+        ),
+      )
+      await settle()
+
+      const firstRunAction = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+        (button) => button.textContent?.trim() === "Add an add-on",
+      )
+      await clickButton(firstRunAction)
+      expect(backButton()?.textContent).toContain("Back to Home")
+      backButton()!.focus()
+      expect(document.activeElement).toBe(backButton())
+      await clickButton(backButton())
+      expect(container.textContent).toContain("Set up your first add-on")
+
+      await clickButton(container.querySelector<HTMLButtonElement>('[data-section="discover"]'))
+      expect(container.textContent).toContain("No catalogs yet")
+      const discoverManage = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+        (button) => button.textContent?.trim() === "Manage add-ons",
+      )
+      await clickButton(discoverManage)
+      expect(backButton()?.textContent).toContain("Back to Discover")
+      await clickButton(backButton())
+      expect(container.textContent).toContain("No catalogs yet")
+
+      const searchInput = container.querySelector<HTMLInputElement>('input[type="search"]')!
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+          searchInput,
+          "quiet orbit",
+        )
+        searchInput.dispatchEvent(new Event("input", { bubbles: true }))
+        await new Promise((resolve) => setTimeout(resolve, 380))
+      })
+      await settle()
+      expect(container.textContent).toContain("No searchable add-ons")
+      const searchManage = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+        (button) => button.textContent?.trim() === "Manage add-ons",
+      )
+      await clickButton(searchManage)
+      expect(backButton()?.textContent).toContain("Back to Search")
+      await clickButton(backButton())
+      expect(container.querySelector<HTMLInputElement>('input[type="search"]')?.value).toBe(
+        "quiet orbit",
+      )
+      expect(container.textContent).toContain('Results for “quiet orbit”')
+      expect(container.textContent).toContain("No searchable add-ons")
+    } finally {
+      await act(async () => root.unmount())
+      client.clear()
+      container.remove()
+      appMocks.api.mockImplementation(previousImplementation ?? defaultAppApi)
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: originalWidth })
+      window.history.replaceState({}, "", "/")
+      localStorage.clear()
+    }
+  },
+)
+
 it.each([320, 1440])(
   "keeps a successful Home shelf beside a failed catalog notice at %i px",
   async (width) => {
