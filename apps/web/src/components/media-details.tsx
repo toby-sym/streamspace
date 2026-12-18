@@ -78,7 +78,7 @@ import {
   selectSingleAutoStream,
   streamPlaybackUrl,
 } from "../lib/stream-selection"
-import { nativeFullscreen, onNativeFullscreenChange } from "../lib/desktop"
+import { isDesktop, nativeFullscreen, onNativeFullscreenChange } from "../lib/desktop"
 import { openInExternalPlayer } from "../lib/external-player"
 import { nativeMediaTitle } from "../lib/player-title"
 import { mediaForWatchActions, setEpisodeWatched, setVideosWatched } from "../lib/watch-actions"
@@ -1491,8 +1491,9 @@ function StreamRail({
         {addons.length === 0 && refresh}
       </div>
       <p className="px-4 pb-2 text-xs leading-5 text-zinc-500">
-        HTTP(S) sources are attempted directly in the browser; CORS, secure context, codec, and
-        range support vary. The external-player control hands off the same direct source.
+        {isDesktop()
+          ? "HTTP(S) sources are attempted directly in the app; retry this source or choose another if playback fails."
+          : "HTTP(S) sources are attempted directly in the browser. CORS, secure context, codec, and range support vary; retry this source or choose another if playback fails."}
       </p>
       {resumeFrom && (
         <p
@@ -1628,7 +1629,7 @@ function StreamRail({
                 </div>
                 {playbackUrl ? (
                   <div className="flex shrink-0 gap-1.5">
-                    {directUrl && (
+                    {directUrl && isDesktop() && (
                       <Button
                         size="icon"
                         variant="secondary"
@@ -1675,16 +1676,20 @@ function sourceCompatibility(
   if (directUrl) {
     return {
       kind: "direct-http",
-      label: "Direct HTTP(S) · browser or external player",
-      help: "Direct media URL. Browser playback may still be blocked by CORS, mixed content, unsupported codecs, or range behavior.",
+      label: isDesktop() ? "Direct HTTP(S) · app playback" : "Direct HTTP(S) · browser playback",
+      help: isDesktop()
+        ? "Direct media URL. Playback is attempted in the app."
+        : "Direct media URL. Browser playback may still be blocked by CORS, mixed content, unsupported codecs, or range behavior.",
     }
   }
 
   if (playbackUrl?.startsWith("magnet:")) {
     return {
-      kind: "torrent-app",
-      label: "Torrent · app playback",
-      help: "This source uses the app's torrent playback support.",
+      kind: isDesktop() ? "torrent-app" : "torrent-unavailable",
+      label: isDesktop() ? "Torrent · app playback" : "Torrent · unsupported in browser",
+      help: isDesktop()
+        ? "This source uses the app's torrent playback support."
+        : "This browser cannot stream torrents. Choose an HTTP(S) source to play in the browser.",
     }
   }
 
@@ -1699,8 +1704,10 @@ function sourceCompatibility(
   if (isTorrentDescriptor(stream)) {
     return {
       kind: "torrent-unavailable",
-      label: "Torrent · requires P2P-capable app",
-      help: "This client cannot stream torrents in the browser. Use an app with P2P playback support or choose an HTTP(S) source.",
+      label: isDesktop() ? "Torrent · P2P playback unavailable" : "Torrent · unsupported in browser",
+      help: isDesktop()
+        ? "This desktop client cannot stream this torrent. Choose an HTTP(S) source instead."
+        : "This browser cannot stream torrents. Choose an HTTP(S) source to play in the browser.",
     }
   }
 
