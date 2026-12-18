@@ -37,13 +37,16 @@ jobs:
           const server = lock.importers?.['apps/server']
           const betterAuth = server?.dependencies?.['better-auth']?.version ?? ''
           const vite = server?.devDependencies?.vite?.version ?? ''
+          const webVite = lock.importers?.['apps/web']?.devDependencies?.vite ?? {}
           const summary = [
             `server direct Vite: ${vite}`,
+            `web Vite Plus alias preserved: ${webVite.specifier === 'npm:@voidzero-dev/vite-plus-core@8.3.8001' && webVite.version?.startsWith('@voidzero-dev/vite-plus-core@8.3.8001(')}`,
             `server Better Auth peer context includes patched Vite: ${/vite@8\.2\.6(?:\(|$)/.test(betterAuth)}`,
             `server Better Auth peer context includes old Vite: ${/vite@8\.2\.4(?:\(|$)/.test(betterAuth)}`,
           ].join('\n') + '\n'
           writeFileSync('vite-peer-summary.txt', summary)
-          if (vite !== '8.2.6') throw new Error(`server direct Vite resolved as ${vite || '(missing)'}`)
+          if (!/^8\.2\.6(?:\(|$)/.test(vite)) throw new Error(`server direct Vite resolved as ${vite || '(missing)'}`)
+          if (webVite.specifier !== 'npm:@voidzero-dev/vite-plus-core@8.3.8001' || !webVite.version?.startsWith('@voidzero-dev/vite-plus-core@8.3.8001(')) throw new Error('web Vite Plus alias changed')
           if (!/vite@8\.2\.6(?:\(|$)/.test(betterAuth)) throw new Error('Better Auth server peer context does not use Vite 8.2.6')
           if (/vite@8\.2\.4(?:\(|$)/.test(betterAuth)) throw new Error('Better Auth server peer context still contains Vite 8.2.4')
           console.log(summary.trim())
