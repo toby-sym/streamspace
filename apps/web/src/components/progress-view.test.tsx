@@ -252,6 +252,55 @@ describe("Continue Watching lists", () => {
     expect(element.textContent).toContain("No viewing history yet")
   })
 
+  it("searches older history when a media filter has no recent matches", async () => {
+    let resolveRecentPage: (page: { items: WatchProgress[] }) => void = () => undefined
+    const olderMovie: WatchProgress = {
+      ...progress("older-film", false),
+      mediaType: "movie",
+      videoId: "older-film",
+    }
+    mocks.api.mockImplementation(async (path) => {
+      if (path.includes("offset=0")) {
+        return new Promise((resolve) => {
+          resolveRecentPage = resolve
+        })
+      }
+      return { items: [olderMovie] }
+    })
+    await render(<ViewingHistoryView profileId="profile" onSelect={() => undefined} />)
+
+    const filter = element.querySelector<HTMLSelectElement>('select[aria-label="Media type"]')!
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set?.call(filter, "movie")
+      filter.dispatchEvent(new Event("change", { bubbles: true }))
+    })
+    await act(async () => {
+      resolveRecentPage({
+        items: Array.from({ length: 50 }, (_, index) => ({
+          ...progress(`recent-series-${index}`),
+          mediaType: "series" as const,
+          videoId: `episode-${index}`,
+        })),
+      })
+      await new Promise((resolve) => setTimeout(resolve, 30))
+    })
+
+    expect(element.textContent).toContain("No matches in recent history")
+    expect(element.textContent).toContain("Load older history to check for movies.")
+    const searchOlder = [...element.querySelectorAll("button")].find(
+      (button) => button.textContent === "Search older history",
+    )
+    expect(searchOlder).toBeTruthy()
+    await act(async () => {
+      searchOlder?.click()
+      await new Promise((resolve) => setTimeout(resolve, 40))
+    })
+
+    expect(element.textContent).toContain("older-film")
+    expect(element.textContent).not.toContain("No matches in recent history")
+    expect(mocks.api).toHaveBeenCalledWith(expect.stringContaining("offset=50"))
+  })
+
   it("opens a history entry with its saved profile progress", async () => {
     const entry = { ...progress("history-show", false), positionMs: 24_000 }
     mocks.api.mockImplementation(async (path) =>
