@@ -74,6 +74,19 @@ export function DiscoverView({
     : genreExtra?.isRequired
       ? genres[0]
       : undefined
+  const hasAlternativeGenre = genreExtra
+    ? genreExtra.isRequired
+      ? genres.some((candidate) => candidate !== genre)
+      : Boolean(genre) || genres.length > 0
+    : false
+  const alternativeFilters = [
+    ...(typeCatalogs.length > 1 ? ["catalog"] : []),
+    ...(types.length > 1 ? ["media type"] : []),
+    ...(hasAlternativeGenre ? ["genre"] : []),
+  ]
+  const emptyCatalogDescription = alternativeFilters.length
+    ? `The add-on responded, but returned no titles. Try a different ${choiceList(alternativeFilters)} using the controls above.`
+    : `The add-on responded, but returned no titles. This is the only enabled catalog for ${mediaTypeLabel(type)}. Manage add-ons to enable or install another catalog.`
 
   useEffect(() => {
     if (!selected) return
@@ -232,7 +245,14 @@ export function DiscoverView({
           <EmptyState
             icon={Film}
             title="No titles in this catalog"
-            description="The add-on responded, but returned no titles for this selection. Try another catalog or adjust the media type or genre."
+            description={emptyCatalogDescription}
+            actions={
+              alternativeFilters.length === 0 && onManageAddons ? (
+                <Button type="button" onClick={onManageAddons}>
+                  Manage add-ons
+                </Button>
+              ) : undefined
+            }
           />
         )}
         {items.length > 0 && (
@@ -293,6 +313,11 @@ export function DiscoverView({
 
 function formatLabel(value: string) {
   return value.replaceAll("-", " ").replace(/\b\w/g, (character) => character.toUpperCase())
+}
+
+function choiceList(choices: string[]) {
+  if (choices.length < 2) return choices[0] ?? "option"
+  return `${choices.slice(0, -1).join(", ")}, or ${choices.at(-1)}`
 }
 
 function deduplicate(items: CatalogItem[]): CatalogItem[] {
