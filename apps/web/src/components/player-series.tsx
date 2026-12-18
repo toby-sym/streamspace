@@ -35,7 +35,8 @@ export const NEXT_EPISODE_COUNTDOWN = 15
 /** Tooltip for the player's skip-forward control. */
 export function nextControlLabel(upNext?: PlayerUpNext): string {
   if (upNext?.queued) return `Up next: ${upNext.title}`
-  return `Next episode${upNext?.detail ? `: ${upNext.detail}` : ""}`
+  if (!upNext) return "Next episode"
+  return `Next episode: ${upNext.title}${upNext.detail ? ` (${upNext.detail})` : ""}`
 }
 
 export function shouldShowNextEpisodePrompt(
@@ -278,7 +279,7 @@ export function NextEpisodePrompt({
     >
       <button
         type="button"
-        className="absolute right-2 top-2 z-10 grid size-8 place-items-center rounded-full bg-black/65 text-zinc-300 hover:bg-zinc-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+        className="absolute right-2 top-2 z-10 grid size-10 place-items-center rounded-full bg-black/65 text-zinc-300 hover:bg-zinc-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
         aria-label="Dismiss next episode"
         onClick={() => {
           setDismissed(true)
@@ -308,7 +309,7 @@ export function NextEpisodePrompt({
         <div className="mt-4 flex items-center justify-between gap-3">
           <button
             type="button"
-            className="text-xs font-medium text-zinc-400 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+            className="min-h-10 rounded-lg px-2 text-xs font-medium text-zinc-400 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
             onClick={() => {
               setDismissed(true)
               onDismiss()

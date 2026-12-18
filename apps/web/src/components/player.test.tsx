@@ -106,6 +106,33 @@ describe("browser player shortcuts", () => {
 
   const flash = () => host.querySelector('[aria-live="polite"]')?.textContent
 
+  it("keeps episode navigation available without offering a missing next episode", async () => {
+    await act(async () => {
+      root.render(
+        <Player
+          url="https://example.test/final-episode.mp4"
+          type="series"
+          videoId="series:1:10"
+          profileId="profile"
+          progressMetadata={{ mediaType: "series", mediaId: "series", name: "Example" }}
+          addons={[]}
+          seriesContext={{
+            name: "Example",
+            videos: [{ id: "series:1:10", season: 1, episode: 10, title: "The Finale" }],
+            progress: [],
+            currentVideoId: "series:1:10",
+          }}
+          onSelectEpisode={vi.fn()}
+          onClose={close}
+        />,
+      )
+    })
+
+    expect(host.querySelector('button[aria-label="Open episode list"]')).not.toBeNull()
+    expect(host.querySelector('button[aria-label^="Next episode"]')).toBeNull()
+    expect(host.querySelector('[aria-label^="Next on"]')).toBeNull()
+  })
+
   it("gives browser player controls visible keyboard focus and button semantics", () => {
     const play = host.querySelector<HTMLButtonElement>(
       'button[aria-label="Play"], button[aria-label="Pause"]',

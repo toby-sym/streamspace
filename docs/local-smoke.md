@@ -88,6 +88,23 @@ metadata and a deliberately nonexistent local media file: it does not test
 manifest installation, media decode/play/seek, third-party CORS, or remote
 network destinations.
 
+For end-of-episode controls, run:
+
+```sh
+(cd apps/web && ./node_modules/.bin/vitest run src/components/player.test.tsx src/components/player-series.test.tsx src/components/desktop-player.test.tsx)
+```
+
+The tests cover the next-title accessible label, final-episode skip-action
+absence while keeping the episode list available, manual advance, and dismissing
+the autoplay countdown. For a real browser
+layout and keyboard check, start the web app and open
+`http://localhost:5173/src/components/__fixtures__/next-episode-accessibility.html`.
+The two iframe fixtures show the next episode card at 320px and 390px. Activate
+**Dismiss** by pointer and **Watch now** with Enter; each fixture reports its
+result in place. The card and its local callback use synthetic title data and
+do not load or decode media. The real final-episode flow hides the next action
+when none is available and returns from playback to the title page at end.
+
 ## Real browser playback check
 
 The fixture helper generates a 30-second color-and-tone MP4 in the system temp
