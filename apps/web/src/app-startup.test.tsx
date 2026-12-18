@@ -53,6 +53,7 @@ describe("desktop startup", () => {
 
   beforeEach(() => {
     desktop.isDesktop.mockReturnValue(true)
+    window.history.replaceState({}, "", "/")
     session.current = {
       data: undefined,
       error: null,
@@ -71,6 +72,7 @@ describe("desktop startup", () => {
     act(() => root.unmount())
     queryClient.clear()
     host.remove()
+    window.history.replaceState({}, "", "/")
     vi.clearAllMocks()
   })
 
@@ -118,6 +120,29 @@ describe("desktop startup", () => {
     expect(host.querySelector('[role="status"]')?.textContent).toContain("Starting Streamspace")
     await act(async () => button("Check again").click())
     expect(refetch).toHaveBeenCalledOnce()
+  })
+
+  it("keeps a watch-party invite in the browser instead of prompting an app handoff", async () => {
+    desktop.isDesktop.mockReturnValue(false)
+    session.current = {
+      data: undefined,
+      error: null,
+      isPending: false,
+      isRefetching: false,
+      refetch: vi.fn(),
+    }
+    window.history.replaceState({}, "", "/party/synthetic-invite-token")
+
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <App />
+        </QueryClientProvider>,
+      )
+    })
+
+    expect(host.textContent).not.toContain("Open in app")
+    expect(host.querySelector('a[href^="conduit:"]')).toBeNull()
   })
 
   it("recovers from a household bootstrap failure and restores primary navigation", async () => {

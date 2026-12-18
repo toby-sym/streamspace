@@ -148,6 +148,7 @@ describe("MediaDetails source lifecycle", () => {
 
   beforeEach(() => {
     localStorage.clear()
+    delete window.__CONDUIT_ELECTRON__
     host = document.createElement("div")
     document.body.append(host)
     root = createRoot(host)
@@ -165,6 +166,7 @@ describe("MediaDetails source lifecycle", () => {
 
   afterEach(async () => {
     await act(async () => root.unmount())
+    delete window.__CONDUIT_ELECTRON__
     client.clear()
     host.remove()
     mocks.api.mockReset()
@@ -223,7 +225,15 @@ describe("MediaDetails source lifecycle", () => {
     await settle()
   }
 
+  function enableDesktopBridge() {
+    window.__CONDUIT_ELECTRON__ = {
+      invoke: vi.fn(async () => false),
+      onFullscreenChange: vi.fn(() => () => undefined),
+    } as unknown as NonNullable<Window["__CONDUIT_ELECTRON__"]>
+  }
+
   it("clears a source error when a new episode is selected", async () => {
+    enableDesktopBridge()
     await render()
     await click('[data-select-episode="episode-1"]')
 
@@ -259,6 +269,7 @@ describe("MediaDetails source lifecycle", () => {
   })
 
   it("ignores a late external-player failure after changing episodes", async () => {
+    enableDesktopBridge()
     let rejectExternal!: (error: Error) => void
     mocks.openInExternalPlayer.mockImplementation(
       () =>
@@ -307,6 +318,7 @@ describe("MediaDetails source lifecycle", () => {
   })
 
   it("clears a source error when the add-on filter changes", async () => {
+    enableDesktopBridge()
     await render()
     await click('[data-select-episode="episode-1"]')
     await click('[aria-label="Open Source ADDON-A episode-1 in external player"]')
@@ -379,14 +391,14 @@ describe("MediaDetails source lifecycle", () => {
       "unsupported",
     ])
     expect(labels[0]?.textContent).toContain("Direct HTTP(S)")
-    expect(labels[0]?.textContent).toContain("external player")
+    expect(labels[0]?.textContent).toContain("browser playback")
     expect(labels[0]?.title).toContain("CORS")
     expect(labels[1]?.textContent).toContain("not direct media")
-    expect(labels[2]?.textContent).toContain("requires P2P-capable app")
+    expect(labels[2]?.textContent).toBe("Torrent · unsupported in browser")
+    expect(labels[2]?.title).toContain("Choose an HTTP(S) source")
+    expect(labels[2]?.title).not.toContain("app")
     expect(labels[3]?.textContent).toBe("Unsupported transport")
-    expect(
-      host.querySelector('[aria-label="Open Direct fixture in external player"]'),
-    ).not.toBeNull()
+    expect(host.querySelector('[aria-label="Open Direct fixture in external player"]')).toBeNull()
     expect(host.querySelector('[aria-label="Play Direct fixture"]')).not.toBeNull()
     expect(
       host.querySelector('[aria-label="Open external link for External fixture"]'),
@@ -395,6 +407,7 @@ describe("MediaDetails source lifecycle", () => {
     expect(host.querySelector('[aria-label="Play Unsupported fixture"]')).toBeNull()
     expect(host.textContent).not.toContain("fixture.invalid")
     expect(host.textContent).not.toContain("/private/")
+    expect(host.textContent).not.toContain("external player")
   })
 
   it("keeps a Continue Watching episode and position when its saved source is unavailable", async () => {

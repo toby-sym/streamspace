@@ -558,14 +558,6 @@ function AuthScreen() {
             </div>
           )}
         </Card>
-        {readWatchPartyInviteToken() && (
-          <a
-            className="mt-4 block text-center text-sm text-white"
-            href={`conduit://party/${readWatchPartyInviteToken()}?server=${encodeURIComponent(API_URL)}`}
-          >
-            Open in app
-          </a>
-        )}
         <button
           type="button"
           className="mx-auto mt-5 flex max-w-full items-center gap-2 rounded-full border border-zinc-800/80 bg-zinc-900/60 px-3 py-1.5 text-xs text-zinc-400 transition hover:border-zinc-700 hover:text-zinc-300"

@@ -103,5 +103,8 @@ it("uses the build metadata fallback in the browser update panel", async () => {
   state.status = undefined
   const container = await render()
   expect(container.textContent).toContain("VersionDevelopment build")
+  expect(container.textContent).not.toContain("desktop release")
+  expect(container.textContent).not.toContain("Download update")
+  expect(container.textContent).not.toContain("Install the latest")
   state.status = original
 })
