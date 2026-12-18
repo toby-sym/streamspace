@@ -6,9 +6,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { App } from "./app"
 
+;(
+  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true
+
 const session = vi.hoisted(() => ({
   current: {
-    data: undefined,
+    data: undefined as undefined | { user: { id: string; email: string; role?: string } },
     error: null,
     isPending: true,
     isRefetching: false,
@@ -20,7 +24,9 @@ const desktop = vi.hoisted(() => ({
   isDesktop: vi.fn(() => true),
 }))
 
-const serverRequest = vi.hoisted(() => vi.fn(() => new Promise<never>(() => undefined)))
+const serverRequest = vi.hoisted(() =>
+  vi.fn((_path?: string): Promise<unknown> => new Promise(() => undefined)),
+)
 
 vi.mock("./lib/auth", () => ({
   API_URL: "https://conduit.example",
@@ -43,6 +49,14 @@ describe("desktop startup", () => {
   let queryClient: QueryClient
 
   beforeEach(() => {
+    session.current = {
+      data: undefined,
+      error: null,
+      isPending: true,
+      isRefetching: false,
+      refetch: vi.fn(),
+    }
+    serverRequest.mockImplementation(() => new Promise<never>(() => undefined))
     host = document.createElement("div")
     document.body.append(host)
     root = createRoot(host)
@@ -68,9 +82,95 @@ describe("desktop startup", () => {
     expect(host.textContent).toContain("Welcome back")
     expect(host.textContent).toContain("Waking server…")
     expect(host.textContent).not.toContain("Starting Streamspace…")
-    expect(document.querySelector<HTMLInputElement>('input[placeholder="you@example.com"]')?.disabled).toBe(true)
-    expect(document.querySelector<HTMLInputElement>('input[placeholder="Enter your password"]')?.disabled).toBe(true)
+    expect(
+      document.querySelector<HTMLInputElement>('input[placeholder="you@example.com"]')?.disabled,
+    ).toBe(true)
+    expect(
+      document.querySelector<HTMLInputElement>('input[placeholder="Enter your password"]')
+        ?.disabled,
+    ).toBe(true)
     expect(button("Sign in").disabled).toBe(true)
+  })
+
+  it("explains owner setup and keeps the setup token masked", async () => {
+    session.current = {
+      data: undefined,
+      error: null,
+      isPending: false,
+      isRefetching: false,
+      refetch: vi.fn(),
+    }
+    serverRequest.mockImplementation(async (path) => {
+      if (path === "/v1/auth/config") {
+        return {
+          needsOwner: true,
+          localRegistration: true,
+          bootstrapMode: "setup-token",
+          oidc: { enabled: false },
+        }
+      }
+      return new Promise<never>(() => undefined)
+    })
+
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <App />
+        </QueryClientProvider>,
+      )
+    })
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 25)))
+
+    expect(host.textContent).toContain("Welcome back")
+    const setup = button("Set up this instance")
+    setup.focus()
+    expect(document.activeElement).toBe(setup)
+    await act(async () => setup.click())
+
+    expect(host.querySelector("h1")?.textContent).toBe("Set up Streamspace")
+    expect(host.textContent).toContain(
+      "Create the first owner account for this Streamspace server.",
+    )
+    const token = host.querySelector<HTMLInputElement>("#auth-bootstrap-token")
+    expect(token?.type).toBe("password")
+    expect(host.querySelector('label[for="auth-bootstrap-token"]')?.textContent).toBe("Setup token")
+  })
+
+  it("labels the first household fields and keeps the primary action keyboard reachable", async () => {
+    session.current = {
+      data: { user: { id: "first-owner", email: "owner@example.test", role: "owner" } },
+      error: null,
+      isPending: false,
+      isRefetching: false,
+      refetch: vi.fn(),
+    }
+    serverRequest.mockImplementation(async (path) => {
+      if (path === "/v1/bootstrap") return { households: [] }
+      return new Promise<never>(() => undefined)
+    })
+
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <App />
+        </QueryClientProvider>,
+      )
+    })
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 25)))
+
+    expect(host.querySelector("h1")?.textContent, host.textContent).toBe("Create your household")
+    expect(host.querySelector('label[for="household-name"]')?.textContent).toBe("Household name")
+    expect(host.querySelector('label[for="first-profile-name"]')?.textContent).toBe(
+      "First profile name",
+    )
+    const form = host.querySelector("form")!
+    expect(
+      [...form.querySelectorAll("input, button")].map((field) => field.id || field.textContent),
+    ).toEqual(["household-name", "first-profile-name", "Create household"])
+    const submit = button("Create household")
+    submit.focus()
+    expect(document.activeElement).toBe(submit)
+    expect(submit.className).toContain("w-full")
   })
 })
 
@@ -78,6 +178,8 @@ function button(label: string): HTMLButtonElement {
   const match = [...document.querySelectorAll("button")].find((candidate) =>
     candidate.textContent?.includes(label),
   )
-  if (!(match instanceof HTMLButtonElement)) throw new Error(`Could not find button "${label}"`)
+  if (!(match instanceof HTMLButtonElement)) {
+    throw new Error(`Could not find button "${label}" in: ${document.body.textContent}`)
+  }
   return match
 }

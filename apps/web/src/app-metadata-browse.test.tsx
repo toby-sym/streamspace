@@ -8,6 +8,7 @@ import { App } from "./app"
 import { readStreamspaceNavigation, writeStreamspaceNavigation } from "./lib/browser-navigation"
 
 const coreMocks = vi.hoisted(() => ({ loadStreams: vi.fn() }))
+const appMocks = vi.hoisted(() => ({ api: vi.fn() }))
 
 ;(
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
@@ -26,47 +27,51 @@ vi.mock("./lib/auth", () => ({
 
 vi.mock("./lib/api", async () => ({
   ...(await vi.importActual<typeof import("./lib/api")>("./lib/api")),
-  api: vi.fn(async (path: string) => {
-    if (path === "/v1/bootstrap")
-      return {
-        households: [
-          {
-            id: "household",
-            profiles: [
-              { id: "profile", name: "Viewer", isKids: false },
-              { id: "profile-two", name: "Movie Night", isKids: false },
+  api: appMocks.api,
+}))
+
+async function defaultAppApi(path: string) {
+  if (path === "/v1/bootstrap")
+    return {
+      households: [
+        {
+          id: "household",
+          profiles: [
+            { id: "profile", name: "Viewer", isKids: false },
+            { id: "profile-two", name: "Movie Night", isKids: false },
+          ],
+        },
+      ],
+    }
+  if (path.endsWith("/addons"))
+    return {
+      addons: [
+        {
+          id: "catalog",
+          enabled: true,
+          manifestUrl: "https://catalog.example/manifest.json",
+          manifest: {
+            id: "catalog",
+            name: "Catalog",
+            resources: ["catalog", "meta", { name: "stream", types: ["movie"] }],
+            types: ["series", "movie"],
+            catalogs: [
+              { id: "search", type: "series", extra: [{ name: "search", isRequired: true }] },
+              {
+                id: "movie-search",
+                type: "movie",
+                extra: [{ name: "search", isRequired: true }],
+              },
             ],
           },
-        ],
-      }
-    if (path.endsWith("/addons"))
-      return {
-        addons: [
-          {
-            id: "catalog",
-            enabled: true,
-            manifestUrl: "https://catalog.example/manifest.json",
-            manifest: {
-              id: "catalog",
-              name: "Catalog",
-              resources: ["catalog", "meta", { name: "stream", types: ["movie"] }],
-              types: ["series", "movie"],
-              catalogs: [
-                { id: "search", type: "series", extra: [{ name: "search", isRequired: true }] },
-                {
-                  id: "movie-search",
-                  type: "movie",
-                  extra: [{ name: "search", isRequired: true }],
-                },
-              ],
-            },
-          },
-        ],
-      }
-    if (path.includes("/progress/")) return { item: null }
-    return { items: [] }
-  }),
-}))
+        },
+      ],
+    }
+  if (path.includes("/progress/")) return { item: null }
+  return { items: [] }
+}
+
+appMocks.api.mockImplementation(defaultAppApi)
 
 vi.mock("./lib/core", async () => ({
   ...(await vi.importActual<typeof import("./lib/core")>("./lib/core")),
@@ -93,6 +98,68 @@ vi.mock("./lib/core", async () => ({
   })),
   loadStreams: coreMocks.loadStreams,
 }))
+
+it.each([320, 390])("guides a first-run Home to add-on installation at %i px", async (width) => {
+  const originalWidth = window.innerWidth
+  Object.defineProperty(window, "innerWidth", { configurable: true, value: width })
+  localStorage.clear()
+  window.history.replaceState({}, "", "/")
+  const previousImplementation = appMocks.api.getMockImplementation()
+  appMocks.api.mockImplementation(async (path: string) => {
+    if (path === "/v1/bootstrap") {
+      return {
+        households: [
+          {
+            id: "first-household",
+            profiles: [{ id: "first-profile", name: "New viewer", isKids: false }],
+          },
+        ],
+      }
+    }
+    if (path.endsWith("/addons")) return { addons: [] }
+    return { items: [] }
+  })
+  const container = document.createElement("div")
+  document.body.append(container)
+  const root = createRoot(container)
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const settle = () =>
+    act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30))
+    })
+
+  try {
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <App />
+        </QueryClientProvider>,
+      ),
+    )
+    await settle()
+
+    expect(container.textContent).toContain("Set up your first add-on")
+    const addAddon = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+      (button) => button.textContent?.trim() === "Add an add-on",
+    )
+    expect(addAddon).toBeDefined()
+    addAddon!.focus()
+    expect(document.activeElement).toBe(addAddon)
+
+    await act(async () => addAddon!.click())
+    await settle()
+    expect(container.textContent).toContain("Install from manifest")
+    expect(container.querySelector('input[name="manifestUrl"]')).not.toBeNull()
+  } finally {
+    await act(async () => root.unmount())
+    client.clear()
+    container.remove()
+    appMocks.api.mockImplementation(previousImplementation ?? defaultAppApi)
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: originalWidth })
+    window.history.replaceState({}, "", "/")
+    localStorage.clear()
+  }
+})
 
 it("shows actor results immediately after opening a title from search and clicking its cast", async () => {
   localStorage.clear()

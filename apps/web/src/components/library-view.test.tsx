@@ -7,6 +7,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { WatchProgress } from "../lib/api"
 import { LibraryView } from "./library-view"
 
+;(
+  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true
+
 const mocks = vi.hoisted(() => ({
   api: vi.fn<(path: string) => Promise<{ items: WatchProgress[] }>>(),
 }))
@@ -47,6 +51,7 @@ describe("LibraryView", () => {
   it.each([320, 390])("offers a useful empty-library path at %i px", async (width) => {
     Object.defineProperty(window, "innerWidth", { configurable: true, value: width })
     const onBrowse = vi.fn()
+    const onManageAddons = vi.fn()
     await render(
       <LibraryView
         profileId="profile-one"
@@ -54,6 +59,7 @@ describe("LibraryView", () => {
         addons={[]}
         onSelect={() => undefined}
         onBrowse={onBrowse}
+        onManageAddons={onManageAddons}
       />,
     )
 
@@ -65,6 +71,16 @@ describe("LibraryView", () => {
     expect(browse).toBeTruthy()
     await act(async () => browse?.click())
     expect(onBrowse).toHaveBeenCalledOnce()
+
+    const addAddon = [...host.querySelectorAll("button")].find(
+      (button) => button.textContent === "Add an add-on",
+    )
+    expect(addAddon).toBeTruthy()
+    expect(addAddon?.tabIndex).toBe(0)
+    addAddon?.focus()
+    expect(document.activeElement).toBe(addAddon)
+    await act(async () => addAddon?.click())
+    expect(onManageAddons).toHaveBeenCalledOnce()
   })
 
   it("keeps library failures separate from empty results and retries the failed request", async () => {
