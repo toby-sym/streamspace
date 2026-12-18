@@ -1,4 +1,4 @@
-import type { InstalledAddon } from "./api"
+import type { AddonManifest, InstalledAddon } from "./api"
 import { loadCatalog, type CatalogItem } from "./core"
 import { ADDON_REQUEST_TIMEOUT_MS, withTimeout } from "./async-timeout"
 
@@ -26,16 +26,20 @@ export interface SearchCatalog {
   type: string
 }
 
+/** True when a catalog can be queried using only the search field Streamspace supplies. */
+export function catalogSupportsSearch(catalog: AddonManifest["catalogs"][number]): boolean {
+  return Boolean(
+    catalog.extra?.some((extra) => extra.name === "search") &&
+      catalog.extra.every((extra) => !extra.isRequired || extra.name === "search"),
+  )
+}
+
 export function searchableCatalogs(addons: InstalledAddon[]): SearchCatalog[] {
   return addons
     .filter((addon) => addon.enabled)
     .flatMap((addon) =>
       addon.manifest.catalogs
-        .filter(
-          (catalog) =>
-            catalog.extra?.some((extra) => extra.name === "search") &&
-            catalog.extra.every((extra) => !extra.isRequired || extra.name === "search"),
-        )
+        .filter(catalogSupportsSearch)
         .map((catalog) => ({ addon, id: catalog.id, type: catalog.type })),
     )
 }

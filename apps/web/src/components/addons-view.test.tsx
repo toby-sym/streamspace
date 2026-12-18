@@ -43,9 +43,17 @@ const addons: InstalledAddon[] = [
       version: "1",
       name: "Sample Add-on",
       description: "A test add-on",
-      resources: [],
-      types: [],
-      catalogs: [],
+      resources: ["catalog", { name: "stream", types: ["movie", "series"] }],
+      types: ["movie", "series"],
+      catalogs: [
+        { id: "popular", type: "movie", name: "Popular" },
+        {
+          id: "search",
+          type: "movie",
+          name: "Search",
+          extra: [{ name: "search", isRequired: true }],
+        },
+      ],
     },
   },
 ]
@@ -77,12 +85,14 @@ describe("AddonsView", () => {
   })
 
   async function render({
+    activeProfile = profile,
     installedAddons = addons,
     addonsLoading = false,
     addonsError = false,
     addonsRefreshing = false,
     onRefresh = () => {},
   }: {
+    activeProfile?: Profile
     installedAddons?: InstalledAddon[]
     addonsLoading?: boolean
     addonsError?: boolean
@@ -93,7 +103,7 @@ describe("AddonsView", () => {
       root.render(
         <QueryClientProvider client={client}>
           <AddonsView
-            profile={profile}
+            profile={activeProfile}
             addons={installedAddons}
             onRefresh={onRefresh}
             addonsLoading={addonsLoading}
@@ -125,7 +135,9 @@ describe("AddonsView", () => {
 
   it("shows an accessible update error and clears it after a successful retry", async () => {
     mocks.api
-      .mockRejectedValueOnce(new Error("Could not update add-on"))
+      .mockRejectedValueOnce(
+        new Error("Server unavailable for https://fixture.invalid/private/manifest.json?token=local"),
+      )
       .mockResolvedValueOnce(undefined)
 
     await render()
@@ -136,13 +148,18 @@ describe("AddonsView", () => {
     const alert = host.querySelector<HTMLElement>('[role="alert"]')
 
     expect(alert).not.toBeNull()
-    expect(alert?.textContent).toContain("Could not update add-on")
+    expect(alert?.textContent).toContain("Could not save add-on changes")
+    expect(alert?.textContent).not.toContain("fixture.invalid")
+    expect(alert?.textContent).not.toContain("local")
 
     await act(async () => toggle().click())
     await settle()
 
     expect(mocks.api).toHaveBeenCalledTimes(2)
     expect(host.querySelector('[role="alert"]')).toBeNull()
+    expect(host.querySelector('[role="status"]')?.textContent).toContain(
+      "Disabled Sample Add-on for Alex",
+    )
   })
 
   it("gives CORS guidance for a failed manifest request without echoing its URL", async () => {
@@ -205,6 +222,10 @@ describe("AddonsView", () => {
     expect(host.textContent).toContain("Stremio-compatible HTTPS manifest")
     expect(host.textContent).toContain("Browser playback needs CORS access and supported codecs")
     expect(host.textContent).toContain("byte-range support enables seeking")
+    expect(host.textContent).toContain("2 catalogs")
+    expect(host.textContent).toContain("Playback · Movies, Series")
+    expect(host.textContent).toContain("Enabled")
+    expect(host.textContent).toContain("Alex's profile")
     expect(host.textContent).not.toContain("Pengu")
   })
 
@@ -258,10 +279,13 @@ describe("AddonsView", () => {
 
     await render()
 
+    toggle().focus()
     await act(async () => toggle().click())
     await settle()
 
-    expect(toggle().disabled).toBe(true)
+    expect(toggle().disabled).toBe(false)
+    expect(toggle().getAttribute("aria-disabled")).toBe("true")
+    expect(document.activeElement).toBe(toggle())
 
     toggle().click()
 
@@ -288,13 +312,16 @@ describe("AddonsView", () => {
     const alert = host.querySelector<HTMLElement>('[role="alert"]')
 
     expect(alert).not.toBeNull()
-    expect(alert?.textContent).toContain("Could not uninstall add-on")
+    expect(alert?.textContent).toContain("Could not uninstall this add-on")
 
     await act(async () => uninstall().click())
     await settle()
 
     expect(mocks.api).toHaveBeenCalledTimes(2)
     expect(host.querySelector('[role="alert"]')).toBeNull()
+    expect(host.querySelector('[role="status"]')?.textContent).toContain(
+      "Removed Sample Add-on from this profile",
+    )
   })
 
   it("replaces a stale removal error once a later update succeeds", async () => {
@@ -310,7 +337,7 @@ describe("AddonsView", () => {
     await settle()
 
     expect(host.querySelector('[role="alert"]')?.textContent).toBe(
-      "Could not uninstall add-on: Server unavailable",
+      "Could not uninstall this add-on. Check your connection and retry.",
     )
 
     await act(async () => toggle().click())
@@ -332,10 +359,13 @@ describe("AddonsView", () => {
 
     await render()
 
+    uninstall().focus()
     await act(async () => uninstall().click())
     await settle()
 
-    expect(uninstall().disabled).toBe(true)
+    expect(uninstall().disabled).toBe(false)
+    expect(uninstall().getAttribute("aria-disabled")).toBe("true")
+    expect(document.activeElement).toBe(uninstall())
 
     uninstall().click()
 
@@ -345,5 +375,69 @@ describe("AddonsView", () => {
       resolveRemoval()
     })
     await settle()
+  })
+
+  it("keeps a pending change and its completion notice with the original profile", async () => {
+    const secondProfile = { ...profile, id: "second-profile", name: "Jamie" }
+    const invalidate = vi.spyOn(client, "invalidateQueries")
+    let finishUpdate!: () => void
+    mocks.api.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        finishUpdate = resolve
+      }),
+    )
+
+    await render()
+    await act(async () => toggle().click())
+    await settle()
+    expect(mocks.api).toHaveBeenCalledWith(
+      "/v1/profiles/profile/addons/addon",
+      expect.objectContaining({ method: "PATCH" }),
+    )
+    expect(host.querySelector('[role="status"]')?.textContent).toContain(
+      "Saving add-on changes",
+    )
+
+    await render({ activeProfile: secondProfile, installedAddons: [] })
+    expect(host.textContent).toContain("Jamie's profile")
+    expect(host.textContent).toContain("No add-ons installed for Jamie.")
+    expect(host.querySelector('[role="status"]')).toBeNull()
+    expect(host.querySelector('[role="alert"]')).toBeNull()
+
+    await act(async () => finishUpdate())
+    await settle()
+
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["addons", "profile"] })
+    expect(host.querySelector('[role="status"]')).toBeNull()
+    expect(host.querySelector('[role="alert"]')).toBeNull()
+
+    await render()
+    expect(host.querySelector('[role="status"]')?.textContent).toContain(
+      "Disabled Sample Add-on for Alex",
+    )
+  })
+
+  it("does not show one profile's change error inside another profile", async () => {
+    const secondProfile = { ...profile, id: "second-profile", name: "Jamie" }
+    mocks.api.mockRejectedValueOnce(
+      new Error("Failed request at https://fixture.invalid/private/manifest.json?token=local"),
+    )
+
+    await render()
+    await act(async () => toggle().click())
+    await settle()
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain(
+      "Could not save add-on changes",
+    )
+    expect(host.querySelector('[role="alert"]')?.textContent).not.toContain("fixture.invalid")
+
+    await render({ activeProfile: secondProfile, installedAddons: [] })
+    expect(host.querySelector('[role="alert"]')).toBeNull()
+
+    await render()
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain(
+      "Could not save add-on changes",
+    )
+    expect(host.querySelector('[role="alert"]')?.textContent).not.toContain("local")
   })
 })
