@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { AlertCircle, Check, Film, Info, LoaderCircle, Play, Trash2 } from "lucide-react"
 import { api, type InstalledAddon, type LibraryItem, type WatchProgress } from "../lib/api"
@@ -57,6 +57,12 @@ export function LibraryView({
   const [filter, setFilter] = useState<Filter>("all")
   const [sort, setSort] = useState<LibrarySort>("last-watched")
   const [page, setPage] = useState(0)
+  const libraryControlsRef = useRef<HTMLDivElement>(null)
+  const focusLibraryFilters = useCallback(() => {
+    libraryControlsRef.current
+      ?.querySelector<HTMLSelectElement>('select[aria-label="Media type"]')
+      ?.focus()
+  }, [])
   const library = useLibrary(profileId)
   const progress = useQuery({
     queryKey: ["progress", profileId, "status"],
@@ -166,7 +172,7 @@ export function LibraryView({
         description={profileName ? `Saved movies and series for ${profileName}.` : "Movies and series saved to this profile."}
       />
 
-      <div className="flex flex-wrap gap-3">
+      <div ref={libraryControlsRef} className="flex flex-wrap gap-3">
         <Select
           label="Media type"
           value={filter}
@@ -293,6 +299,7 @@ export function LibraryView({
                     item={catalogItem}
                     progress={progress.data ?? []}
                     onSelect={() => onSelect(catalogItem, resume)}
+                    onRemoveSuccess={focusLibraryFilters}
                   />
                 </div>
                 <div className="pointer-events-none absolute right-2 top-2">
@@ -324,11 +331,13 @@ function LibraryPosterMenu({
   item,
   progress,
   onSelect,
+  onRemoveSuccess,
 }: {
   profileId: string
   item: CatalogItem | MetaItem
   progress: WatchProgress[]
   onSelect: () => void
+  onRemoveSuccess: () => void
 }) {
   const library = useLibraryToggle(profileId, item)
   const queue = useQueueControls(profileId)
@@ -343,6 +352,9 @@ function LibraryPosterMenu({
         mediaProgress.some((entry) => entry.videoId === video.id && entry.watched),
       )
     : mediaProgress.some((entry) => entry.videoId === item.id && entry.watched)
+  useEffect(() => {
+    if (library.succeeded) onRemoveSuccess()
+  }, [library.succeeded, onRemoveSuccess])
   const watched = useMutation({
     mutationFn: () => item.type === "series"
       ? setVideosWatched(profileId, mediaForWatchActions(item), seriesVideos, mediaProgress, !complete)
@@ -359,6 +371,7 @@ function LibraryPosterMenu({
     <div className="relative inline-flex">
       <PosterActionMenu
         title={item.name}
+        restoreFocusOnSelect
         actions={[
           { label: "Play", icon: <Play size={16} />, onSelect },
           { label: "Details", icon: <Info size={16} />, onSelect },
