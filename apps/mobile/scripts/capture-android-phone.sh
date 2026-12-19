@@ -7,8 +7,9 @@ device_video=/sdcard/streamspace-phone-playback.mp4
 
 mkdir -p "$capture_dir"
 adb wait-for-device
-recorder_pid=$(adb shell 'screenrecord --bit-rate 2500000 --time-limit 60 /sdcard/streamspace-phone-playback.mp4 >/dev/null 2>&1 & echo $!' | tr -d '\r')
-sleep 1
+adb shell "screenrecord --bit-rate 2500000 --time-limit 45 $device_video >/dev/null 2>&1" >/dev/null 2>&1 &
+recorder_pid=$!
+sleep 2
 
 test_status=0
 (
@@ -17,10 +18,9 @@ test_status=0
     -Pandroid.testInstrumentationRunnerArguments.class=media.conduit.mobile.P2pPlaybackTest#media3PlaysAndSeeksSyntheticFixture
 ) || test_status=$?
 
-adb shell kill -2 "$recorder_pid" >/dev/null 2>&1 || true
-sleep 1
+wait "$recorder_pid" || true
 adb pull "$device_video" "$capture_dir/streamspace-phone-playback.mp4" || true
-adb pull "/sdcard/Android/data/$CONDUIT_APPLICATION_ID/files/streamspace-phone-player.png" "$capture_dir/streamspace-phone-player.png" || true
+adb exec-out run-as "$CONDUIT_APPLICATION_ID" cat files/streamspace-phone-player.png > "$capture_dir/streamspace-phone-player.png" || true
 
 cat > "$capture_dir/README.txt" <<'EOF'
 Streamspace phone capture
