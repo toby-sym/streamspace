@@ -1,0 +1,117 @@
+name: Streamspace Android TV capture
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: streamspace-android-tv-capture-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: github.repository == 'toby-sym/streamspace' && github.ref == 'refs/heads/feature/android-tv-smoke'
+    runs-on: ubuntu-24.04
+    env:
+      CONDUIT_APPLICATION_ID: uk.co.tobysym.streamspace
+      CONDUIT_VERSION_CODE: ${{ github.run_number }}
+      CONDUIT_VERSION_NAME: 0.1.0-tv-capture
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+          cache-dependency-path: apps/mobile/**/*.gradle*
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: platform-tools
+      - name: Install pinned Android SDK components
+        run: >-
+          sdkmanager
+          "platforms;android-36"
+          "build-tools;36.0.0"
+          "ndk;28.2.13676358"
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: .
+      - name: Install pinned Rust Android packager
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
+        with:
+          tool: cargo-ndk@3.5.4
+      - name: Build P2P-enabled Android bridge
+        run: ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358" CONDUIT_P2P=1 apps/mobile/scripts/build-rust-android.sh
+      - name: Assemble branded app and instrumentation APKs
+        working-directory: apps/mobile
+        env:
+          CONDUIT_P2P: "1"
+        run: |
+          ./gradlew --no-daemon :composeApp:assembleDebug
+          ./gradlew --no-daemon :composeApp:assembleDebugAndroidTest
+      - name: Stage the already-built app and instrumentation APKs
+        run: |
+          set -eu
+          capture_inputs=apps/mobile/build/streamspace-tv-inputs
+          mkdir -p "$capture_inputs"
+          cp apps/mobile/composeApp/build/outputs/apk/debug/composeApp-debug.apk "$capture_inputs/streamspace-debug.apk"
+          cp apps/mobile/composeApp/build/outputs/apk/androidTest/debug/composeApp-debug-androidTest.apk "$capture_inputs/streamspace-debug-androidTest.apk"
+          test -s "$capture_inputs/streamspace-debug.apk"
+          test -s "$capture_inputs/streamspace-debug-androidTest.apk"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: streamspace-android-tv-build-${{ github.sha }}
+          path: apps/mobile/build/streamspace-tv-inputs/*
+          if-no-files-found: error
+          retention-days: 14
+
+  capture:
+    if: github.repository == 'toby-sym/streamspace' && github.ref == 'refs/heads/feature/android-tv-smoke'
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [navigation, playback]
+    runs-on: ubuntu-24.04
+    env:
+      CAPTURE_INPUT_DIR: apps/mobile/build/streamspace-tv-inputs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: platform-tools
+      - name: Install Android build tools for APK metadata
+        run: sdkmanager "build-tools;36.0.0"
+      - uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
+        with:
+          name: streamspace-android-tv-build-${{ github.sha }}
+          path: apps/mobile/build/streamspace-tv-inputs
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Capture ${{ matrix.mode }} on Android TV emulator
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: 36
+          arch: x86_64
+          target: android-tv
+          disable-animations: true
+          script: sh apps/mobile/scripts/capture-android-tv.sh ${{ matrix.mode }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: streamspace-android-tv-${{ matrix.mode }}-${{ github.sha }}
+          path: apps/mobile/build/streamspace-tv-capture/${{ matrix.mode }}/*
+          if-no-files-found: warn
+          retention-days: 14

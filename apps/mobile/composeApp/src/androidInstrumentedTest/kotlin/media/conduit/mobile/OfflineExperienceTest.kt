@@ -131,6 +131,15 @@ class OfflineExperienceTest {
                 compose.onAllNodes(hasContentDescription("Interstellar")).fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithContentDescription("Interstellar").assertIsDisplayed()
+            val screenshot = instrumentation.uiAutomation.takeScreenshot()
+                ?: error("Unable to capture the Android TV navigation screen")
+            val destination = File(instrumentation.targetContext.filesDir, "streamspace-tv-navigation.png")
+            val written = try {
+                destination.outputStream().use { screenshot.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            } finally {
+                screenshot.recycle()
+            }
+            check(written) { "Unable to write the Android TV navigation screenshot" }
         }
     }
 

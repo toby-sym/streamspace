@@ -100,7 +100,12 @@ class P2pPlaybackTest {
             compose.waitForIdle()
             val screenshot = instrumentation.uiAutomation.takeScreenshot()
                 ?: error("Unable to capture the synthetic player screen")
-            val destination = File(instrumentation.targetContext.filesDir, "streamspace-phone-player.png")
+            val captureName = if (InstrumentationRegistry.getArguments().getString("captureDevice") == "tv") {
+                "streamspace-tv-player.png"
+            } else {
+                "streamspace-phone-player.png"
+            }
+            val destination = File(instrumentation.targetContext.filesDir, captureName)
             val written = try {
                 destination.outputStream().use { screenshot.compress(Bitmap.CompressFormat.PNG, 100, it) }
             } finally {
