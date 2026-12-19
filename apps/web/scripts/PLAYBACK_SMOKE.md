@@ -13,7 +13,7 @@ node scripts/playback-smoke-servers.mjs
 In another terminal, start the web app:
 
 ```sh
-node node_modules/vite/dist/vite/bin/vite.js --host 0.0.0.0 --port 3000 --strictPort
+pnpm dev --host 0.0.0.0 --port 3000 --strictPort
 ```
 
 Open `http://localhost:3000/playback-smoke.html` in a browser. Search for `local playback smoke`, open **Local Playback Smoke Series**, choose its episode, then choose **Generated H.264/AAC HTTP fixture**. Wait for the player to advance, then use the **Seek** slider or its arrow keys and confirm the displayed position changes. Stop both fixture servers and Vite with Ctrl+C; the generated clip is removed when the fixture server exits.
