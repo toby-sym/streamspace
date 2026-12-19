@@ -17,9 +17,8 @@ concurrency:
 
 jobs:
   build:
-    if: >-
-      github.repository == 'toby-sym/streamspace' &&
-      (github.ref == 'refs/heads/feature/fire-tv-download' || github.ref == 'refs/heads/release')
+    name: Build signed Streamspace Fire TV APK
+    if: ${{ github.repository == 'toby-sym/streamspace' && (github.ref == 'refs/heads/feature/fire-tv-download' || github.ref == 'refs/heads/release') }}
     runs-on: ubuntu-24.04
     env:
       CONDUIT_APPLICATION_ID: uk.co.tobysym.streamspace
