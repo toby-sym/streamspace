@@ -276,11 +276,10 @@ Exercise the same account, profile, add-on, catalog, playback, progress,
 subtitle, audio, and OAuth cases as Android. Also test background/foreground,
 lock-screen and Control Center commands, rotation, interruptions, repeated
 player open/close cycles, PiP, and memory cleanup on a physical iPhone and iPad.
-The Apple mobile target is GPLv3; see
-[`apps/mobile/iosApp/LICENSE`](../apps/mobile/iosApp/LICENSE),
-[`apps/mobile/iosApp/LICENSE-GPL-3.0.txt`](../apps/mobile/iosApp/LICENSE-GPL-3.0.txt),
-and [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md) before distributing
-an IPA.
+The Apple mobile target is GPLv3. Before distributing an IPA, read the
+[iOS app license](https://github.com/toby-sym/streamspace/blob/main/apps/mobile/iosApp/LICENSE),
+[full GPLv3 text](https://github.com/toby-sym/streamspace/blob/main/apps/mobile/iosApp/LICENSE-GPL-3.0.txt),
+and [third-party notices](https://github.com/toby-sym/streamspace/blob/main/THIRD_PARTY_NOTICES.md).
 
 ## Mobile authentication and storage
 
