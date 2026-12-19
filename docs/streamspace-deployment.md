@@ -1,21 +1,21 @@
 # Streamspace Coolify deployment runbook
 
-This runbook documents the source-built Compose definition on `release`. The
-current release ref is
-[`905061c1e0fe15352d458056c1bd1f3bee2804a8`](https://github.com/toby-sym/streamspace/commit/905061c1e0fe15352d458056c1bd1f3bee2804a8),
-whose only change from `23ae71cb888e719f8827528ebec1453a2bc40097` removes the
-floating Dockerfile frontend directive while retaining the optional BuildKit
-CA secret mounts. Its root `compose.yaml` still builds the fork-owned server
-and web images on the deployment host. The release baseline keeps Conduit's
-upstream application code; later Streamspace branding and product changes
-remain on [`main`](https://github.com/toby-sym/streamspace/tree/main).
+This runbook documents the source-built Compose definition on `release`. At
+the start of the main-to-release promotion, the release ref was
+[`1f3a92e8aefd5b4bd9fe89a6e072bdc3dbadfc06`](https://github.com/toby-sym/streamspace/commit/1f3a92e8aefd5b4bd9fe89a6e072bdc3dbadfc06).
+Its root `compose.yaml` builds the fork-owned server and web images, keeps the
+bundled Dockerfile frontend and stable update track, and does not pull upstream
+application images. The main branch contains Streamspace UI and workflow-safe
+changes; the release Compose file must remain the release-specific root file.
 
-A previous Coolify attempt failed in the build stage before services started.
-Toby authorized one retry by pushing `905061c`; he reported Coolify auto-deploy
-enabled. The outcome of that retry is not independently visible here. Do not
-infer a successful deployment or trigger another retry from this runbook.
-The hostname, DNS/TLS route, host architecture, registry packages, and pull
-credentials are not verified.
+Toby's deployment logs for `1f3a92e` showed PostgreSQL ready, the API healthy,
+and the web container started. Public readiness was still failing at 20:59 UK:
+HTTPS requests to `/`, `/health`, `/api/v3/health`, and `/robots.txt` each
+returned a 302 to the same HTTPS URL. The reported Coolify route is service
+`web`, HTTPS, internal port `8080`; the host-networked Tunnel targets the
+Coolify proxy on HTTP port `80`, and Coolify's HTTP-to-HTTPS redirect is
+reported disabled. The exact redirect source remains unidentified. No live
+proxy or Cloudflare settings were changed during this review.
 
 The configuration keeps the upstream PostgreSQL, server, and browser client
 layout. It preserves Conduit's Stremio-compatible add-on install and source
@@ -102,9 +102,9 @@ passed on the fork-owned `defect/release-runtime-smoke` branch at workflow
 commit [`c043d3a9d2b7fbde8f43a7781453f81303ef0bcb`](https://github.com/toby-sym/streamspace/commit/c043d3a9d2b7fbde8f43a7781453f81303ef0bcb).
 Its preflight verified the application and Compose tree matched patched
 candidate [`23ae71cb888e719f8827528ebec1453a2bc40097`](https://github.com/toby-sym/streamspace/commit/23ae71cb888e719f8827528ebec1453a2bc40097); the only added file was the
-runtime-smoke workflow. The candidate is the parent of current `release`
-commit `905061c1e0fe15352d458056c1bd1f3bee2804a8`; this isolated smoke did not
-test the exact release Dockerfile revision through Coolify.
+runtime-smoke workflow. The candidate is an ancestor of release at the start of this promotion
+(`1f3a92e8aefd5b4bd9fe89a6e072bdc3dbadfc06`); this isolated smoke did not
+test a Coolify route or the later release Compose update.
 
 On an ephemeral GitHub runner, the workflow built the server and web images,
 started Compose without public port mappings, and passed PostgreSQL readiness,
@@ -291,20 +291,20 @@ and [Docker multi-platform builds](https://docs.docker.com/build/building/multi-
 
 ## Deployment status and post-start checks
 
-The current `release` commit
-[`905061c1e0fe15352d458056c1bd1f3bee2804a8`](https://github.com/toby-sym/streamspace/commit/905061c1e0fe15352d458056c1bd1f3bee2804a8)
-contains the fork-safe definition as its root `compose.yaml`. The root
-`compose.yaml` on `main` remains the upstream-image configuration; use
-`compose.coolify.yaml` on `main` for source-build review. Both service images
-on release build from the fork checkout. No upstream application image,
-registry, publishing workflow, signing target, or update channel is involved.
+At the start of this promotion, `release` pointed to
+[`1f3a92e8aefd5b4bd9fe89a6e072bdc3dbadfc06`](https://github.com/toby-sym/streamspace/commit/1f3a92e8aefd5b4bd9fe89a6e072bdc3dbadfc06)
+and its root `compose.yaml` built both fork-owned services from the checkout.
+The root `compose.yaml` on `main` remains the upstream-image configuration; the
+release branch's root Compose definition is intentional and must be preserved.
+No upstream application image, registry, publishing workflow, signing target,
+or update channel is involved.
 
-The earlier first deployment attempt failed during the Coolify build stage,
-before services started. Toby authorized one retry by pushing `905061c`; he
-reported that auto-deploy is enabled. The result and live resource are not
-independently visible here. Do not manually redeploy, push another release
-commit, or change live settings from this runbook. Before any later update,
-verify the intended Coolify resource, public hostname, and permissions.
+Toby's logs for that release showed PostgreSQL and API health and a started web
+container, but public HTTPS requests still redirected back to the same URL.
+Toby reported that Coolify auto-deploy is enabled and requested this promotion;
+a release push may start a deployment. Do not manually redeploy or change live
+settings from this runbook. Verify the resulting deployment and public route
+separately; container health does not establish browser access.
 
 1. Confirm the existing Coolify Compose resource still uses the fork, `release`
    branch, base directory `/`, and root `compose.yaml`. Toby has reported
@@ -553,13 +553,12 @@ import coverage; it is not an end-to-end UI export/import test.
   it did not publish a package and its branch-scoped workflow is not a release
   publisher. Do not add publishing, signing, update-feed, or deployment jobs
   without separate review and authorization for this fork.
-- Toby reported Coolify auto-deploy enabled before the authorized retry of
-  `905061c`; the result and live resource settings are not independently
-  visible here. Do not activate another webhook or change auto-deploy. Before
-  any later release update, verify the exact Coolify resource and its branch
-  binding; a release push may deploy. Pin the resource to `release` and verify
-  that pushes to `main` or topic branches do not deploy. Keep TLS verification
-  on and any webhook secret out of this repository.
+- Toby reports Coolify auto-deploy enabled and requested promotion from `main`
+  to `release`. A release push can deploy. The observed self-redirect remains a
+  separate public-routing issue. Do not activate another webhook or change live
+  settings here. Before later releases, verify the exact Coolify resource and
+  branch binding; keep TLS verification on and any webhook secret out of this
+  repository.
 - Develop on `story/`, `capability/`, `defect/`, or `feature/` branches cut from
   `main`. Test and review there, then integrate the tested topic work into
   `main`. Keep release changes separate and verify the chosen commit, workflow
