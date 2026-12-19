@@ -40,7 +40,6 @@ actual_apk_sha256=$(sha256sum "$apk" | awk '{print $1}')
 grep -Fq 'Package: uk.co.tobysym.streamspace' "$verification"
 grep -Fq 'Launcher: phone and Leanback TV' "$verification"
 grep -Fq 'APK signature: cryptographically verified' "$verification"
-grep -Fq "APK certificate SHA-256: $signing_cert_sha256" "$verification"
 grep -Fxq "APK certificate SHA-256: $signing_cert_sha256" "$certificate"
 
 gh_args=(
