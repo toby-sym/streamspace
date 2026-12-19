@@ -7,16 +7,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.sp
 
-private fun conduitColors(amoledBlack: Boolean) = darkColorScheme(
-    primary = Color(0xFFFBBF24),
-    onPrimary = Color(0xFF09090B),
-    primaryContainer = Color(0xFF422006),
-    onPrimaryContainer = Color(0xFFFDE68A),
-    secondary = Color(0xFFFCD34D),
+private fun streamspaceColors(amoledBlack: Boolean) = darkColorScheme(
+    primary = Color(0xFF38BDF8),
+    onPrimary = Color(0xFF07111E),
+    primaryContainer = Color(0xFF12314A),
+    onPrimaryContainer = Color(0xFFBAE6FD),
+    secondary = Color(0xFF818CF8),
     onSecondary = Color(0xFF18181B),
-    secondaryContainer = Color(0xFF3D2B05),
-    onSecondaryContainer = Color(0xFFFDE68A),
-    tertiary = Color(0xFFF59E0B),
+    secondaryContainer = Color(0xFF242653),
+    onSecondaryContainer = Color(0xFFC7D2FE),
+    tertiary = Color(0xFFFBBF24),
     onTertiary = Color(0xFF18181B),
     tertiaryContainer = Color(0xFF451A03),
     onTertiaryContainer = Color(0xFFFED7AA),
@@ -39,7 +39,7 @@ private fun conduitColors(amoledBlack: Boolean) = darkColorScheme(
 )
 
 /** Material defaults with tracking removed from body, title, and label styles for a tighter, less stock look. */
-private val conduitTypography = Typography().run {
+private val streamspaceTypography = Typography().run {
     copy(
         bodyLarge = bodyLarge.copy(letterSpacing = 0.sp),
         bodyMedium = bodyMedium.copy(letterSpacing = 0.sp),
@@ -53,6 +53,6 @@ private val conduitTypography = Typography().run {
 }
 
 @Composable
-fun ConduitTheme(amoledBlack: Boolean = false, content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = conduitColors(amoledBlack), typography = conduitTypography, content = content)
+fun StreamspaceTheme(amoledBlack: Boolean = false, content: @Composable () -> Unit) {
+    MaterialTheme(colorScheme = streamspaceColors(amoledBlack), typography = streamspaceTypography, content = content)
 }

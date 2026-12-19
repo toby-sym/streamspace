@@ -3854,9 +3854,9 @@ internal fun ProfileSettingsScreen(
         ProfileRoute.HomeRows -> return HomeRowsSettingsScreen(activeProfile, profileSync.snapshot?.addons.orEmpty(), api, state, account, { route = ProfileRoute.Content }, onProfilesChanged, modifier)
         ProfileRoute.Playback -> return PlaybackSettingsScreen(platform, preferences, onPreferencesChanged, { route = ProfileRoute.Settings }, modifier)
         ProfileRoute.Advanced -> return AdvancedSettingsScreen(platform, preferences, onPreferencesChanged, { route = ProfileRoute.Settings }, { route = ProfileRoute.Diagnostics }, modifier)
-        ProfileRoute.Integrations -> return InformationalSettingsScreen("Integrations", "Connected services", listOf("Connect Trakt, Simkl, or MDBList from Settings > Integrations in the conduit web or desktop app. Playback on this device then scrobbles and syncs automatically.", "conduit uses your installed Stremio add-ons directly."), { route = ProfileRoute.Settings }, modifier)
-        ProfileRoute.Supporters -> return InformationalSettingsScreen("Supporters & contributors", "conduit is open source", listOf("Contributors are acknowledged through the project repository.", "https://github.com/davidvanderklay/conduit", "A server-funding goal will appear here once a verified funding source is configured."), { route = ProfileRoute.Settings }, modifier)
-        ProfileRoute.Privacy -> return InformationalSettingsScreen("Privacy policy", "Your server, your data", listOf("conduit stores account, profile, library, and viewing data on the server you choose.", "https://github.com/davidvanderklay/conduit#data-and-privacy-model"), { route = ProfileRoute.Settings }, modifier)
+        ProfileRoute.Integrations -> return InformationalSettingsScreen("Integrations", "Connected services", listOf("Connect Trakt, Simkl, or MDBList from Streamspace web Settings > Integrations. Playback on this device then scrobbles and syncs automatically.", "Streamspace uses your installed Stremio add-ons directly."), { route = ProfileRoute.Settings }, modifier)
+        ProfileRoute.Supporters -> return InformationalSettingsScreen("Supporters & contributors", "Streamspace is open source", listOf("Contributors are acknowledged through the project repository.", "https://github.com/toby-sym/streamspace", "Derived from Conduit; see Open-source notices for upstream attribution and license."), { route = ProfileRoute.Settings }, modifier)
+        ProfileRoute.Privacy -> return InformationalSettingsScreen("Privacy policy", "Your server, your data", listOf("Streamspace stores account, profile, library, and viewing data on Toby's self-hosted server.", "https://github.com/toby-sym/streamspace"), { route = ProfileRoute.Settings }, modifier)
         ProfileRoute.Licenses -> return InformationalSettingsScreen("Licenses & attribution", "Open-source software", licenseNotices, { route = ProfileRoute.Settings }, modifier)
         ProfileRoute.Diagnostics -> return DebugLogsScreen(
             platform = platform,
@@ -4041,7 +4041,7 @@ private fun DividedColumn(modifier: Modifier = Modifier, lineStart: Dp = 0.dp, l
 
 /** Switch colors that keep the off state visible on dark grouped surfaces. */
 @Composable
-internal fun conduitSwitchColors() = SwitchDefaults.colors(
+internal fun streamspaceSwitchColors() = SwitchDefaults.colors(
     // A dark thumb on amber, as in Material 3, keeps a column of on switches from glaring.
     checkedThumbColor = Color(0xFF3D2E00),
     checkedTrackColor = MaterialTheme.colorScheme.primary,
@@ -4058,7 +4058,7 @@ internal fun conduitSwitchColors() = SwitchDefaults.colors(
  */
 @Composable
 private fun ConduitSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, enabled: Boolean = true) {
-    Switch(checked, onCheckedChange, enabled = enabled, colors = conduitSwitchColors(), modifier = Modifier.graphicsLayer {
+    Switch(checked, onCheckedChange, enabled = enabled, colors = streamspaceSwitchColors(), modifier = Modifier.graphicsLayer {
         scaleX = .85f
         scaleY = .85f
         transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, .5f)
@@ -4116,7 +4116,7 @@ private fun AccountSettingsScreen(state: AppState, account: AccountStatus.Signed
     LaunchedEffect(account.session.token) { methods = runCatching { api.authenticationMethods(state.endpoint!!.baseUrl, account.session.token) }.getOrElse { message = it.message; null } }
     SettingsPage("Sign-in & security", onBack, modifier) {
         SettingsGroup("Status") {
-            ListItem(headlineContent = { Text("Signed in", fontWeight = FontWeight.SemiBold) }, supportingContent = { Text(account.bootstrap.user?.email ?: "conduit account") }, leadingContent = { Icon(Icons.Rounded.VerifiedUser, null, tint = Color(0xFF34D399)) }, colors = ListItemDefaults.colors(containerColor = Color.Transparent))
+            ListItem(headlineContent = { Text("Signed in", fontWeight = FontWeight.SemiBold) }, supportingContent = { Text(account.bootstrap.user?.email ?: "Streamspace account") }, leadingContent = { Icon(Icons.Rounded.VerifiedUser, null, tint = Color(0xFF34D399)) }, colors = ListItemDefaults.colors(containerColor = Color.Transparent))
             ListItem(headlineContent = { Text("Server") }, supportingContent = { Text(state.endpoint?.baseUrl.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis) }, colors = ListItemDefaults.colors(containerColor = Color.Transparent))
         }
         SettingsGroup("Security") {
@@ -4489,7 +4489,7 @@ private fun DebugLogsScreen(
     val visibleEntries = remember(filtered) { filtered.takeLast(80) }
     val reproductionText = {
         buildString {
-            appendLine("Conduit mobile diagnostic export")
+            appendLine("Streamspace mobile diagnostic export")
             appendLine("Platform: ${platform.name} ${platform.version} (${platform.device})")
             appendLine("Debug logging: ${if (debugLogging) "enabled" else "disabled"}")
             appendLine("Filters: category=$categoryFilter level=${levelFilter?.label ?: "All"}")
@@ -4912,7 +4912,7 @@ internal fun normalizeManifestUrl(value: String): String = value.trim()
 /** Open-source notices shown in settings; the Apple build ships a different player stack and license. */
 internal fun licenseNotices(platformName: String): List<String> = if (platformName.isIosPlatformName()) {
     listOf(
-        "conduit Apple mobile application - GNU GPLv3",
+        "Conduit upstream Apple mobile application - GNU GPLv3; Streamspace retains the upstream license and notices",
         "MPVKit and bundled libmpv/FFmpeg libraries - see upstream notices",
         "Ktor - Apache License 2.0",
         "Compose Multiplatform - Apache License 2.0",
@@ -4922,7 +4922,7 @@ internal fun licenseNotices(platformName: String): List<String> = if (platformNa
     )
 } else {
     listOf(
-        "conduit - MIT License",
+        "Conduit upstream - MIT License; Streamspace retains the upstream license and notices",
         "AndroidX Media3 - Apache License 2.0",
         "Ktor - Apache License 2.0",
         "Compose Multiplatform - Apache License 2.0",

@@ -125,7 +125,7 @@ fun App() {
         LocalReducedMotion provides (preferences.reduceAnimations || accessibility.reduceMotion),
         LocalScreenReader provides accessibility.screenReader,
     ) {
-    ConduitTheme(amoledBlack = preferences.amoledBlack) {
+    StreamspaceTheme(amoledBlack = preferences.amoledBlack) {
         val store = remember(services.settings, services.secure) {
             AppStore(services.settings, SessionVault(services.secure))
         }
@@ -141,11 +141,7 @@ fun App() {
         val systemTopPx = WindowInsets.statusBars.getTop(density)
         val missingTopInset = with(density) { (bridgedTopPx - systemTopPx).coerceAtLeast(0f).toDp() }
         Box(Modifier.fillMaxSize().padding(top = missingTopInset)) {
-            if (state.endpoint == null) {
-                ServerSetup(state, dispatch)
-            } else {
-                key(state.endpoint?.baseUrl) { AccountGate(state, services, preferences, updatePreferences, dispatch) }
-            }
+            key(state.endpoint?.baseUrl) { AccountGate(state, services, preferences, updatePreferences, dispatch) }
         }
     }
 }
@@ -255,9 +251,8 @@ private fun AccountGate(
     }
 
     when (val current = account) {
-        AccountStatus.Loading -> ConduitLoadingScreen("CONNECTING TO SERVER")
+        AccountStatus.Loading -> StreamspaceLoadingScreen("CONNECTING TO STREAMSPACE")
         is AccountStatus.SignedOut -> SignInScreen(
-            endpoint = endpoint,
             authentication = current.authentication,
             initialError = current.error,
             oauthPending = oauthPending,
@@ -321,20 +316,6 @@ private fun AccountGate(
                         oauthPending = repository.hasPendingOAuth(endpoint.baseUrl)
                         oauthLaunching = false
                     }
-                }
-            },
-            serverNotice = state.notice,
-            onDismissServerNotice = { dispatch(AppAction.DismissNotice) },
-            serverError = state.setupError,
-            serverPending = state.pendingEndpoint != null,
-            onConnectServer = { rawUrl ->
-                dispatch(AppAction.SetupInputChanged(rawUrl))
-                dispatch(AppAction.ConnectRequested)
-                val candidate = if (rawUrl.trimEnd('/') == DefaultServerEndpoint.baseUrl) DefaultServerEndpoint else (ServerEndpointValidator.validate(rawUrl) as? EndpointValidation.Valid)?.endpoint
-                if (candidate != null) accountScope.launch {
-                    runCatching { api.validate(candidate.baseUrl) }
-                        .onSuccess { dispatch(AppAction.ConnectionSucceeded(candidate)) }
-                        .onFailure { dispatch(AppAction.ConnectionFailed(it.message ?: "Unable to connect to this conduit server")) }
                 }
             },
             onStartTvPairing = { repository.startTvPairing(endpoint, oauthPlatform.createPkce()) },
@@ -424,7 +405,6 @@ private fun AccountGate(
                     }
                 }
             },
-            onChangeServer = { dispatch(AppAction.ForgetEndpoint) },
         )
     }
 }
@@ -484,11 +464,11 @@ private fun HouseholdSetup(onCreate: (String, String) -> Unit) {
             Text("Profiles, add-ons, and progress sync to this server.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.offset(y = (-6).dp).padding(bottom = 6.dp).widthIn(max = OnboardingCopyWidth))
             TextField(
                 household, { household = it }, label = { Text("Household name") },
-                singleLine = true, shape = RoundedCornerShape(12.dp), colors = conduitFilledFieldColors(), modifier = Modifier.fillMaxWidth(),
+                singleLine = true, shape = RoundedCornerShape(12.dp), colors = streamspaceFilledFieldColors(), modifier = Modifier.fillMaxWidth(),
             )
             TextField(
                 profile, { profile = it }, label = { Text("Your profile name") },
-                singleLine = true, shape = RoundedCornerShape(12.dp), colors = conduitFilledFieldColors(), modifier = Modifier.fillMaxWidth(),
+                singleLine = true, shape = RoundedCornerShape(12.dp), colors = streamspaceFilledFieldColors(), modifier = Modifier.fillMaxWidth(),
             )
             Button(
                 enabled = !pending && household.isNotBlank() && profile.isNotBlank(),
@@ -529,7 +509,7 @@ private fun OnboardingLink(lead: String, action: String) {
 private fun OnboardingBrand(modifier: Modifier = Modifier) {
     Row(modifier.height(OnboardingHeaderHeight), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         // The mark's amber body is inset in its square; trim that inset from layout so it sits on the gutter.
-        ConduitMark(
+        StreamspaceMark(
             Modifier.layout { measurable, constraints ->
                 val placeable = measurable.measure(constraints)
                 val inset = 8.dp.roundToPx()
@@ -538,19 +518,19 @@ private fun OnboardingBrand(modifier: Modifier = Modifier) {
             tile = false,
         )
         // Secondary to the page title below it.
-        Text("conduit", color = Color.White, style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp), fontWeight = FontWeight.SemiBold)
+        Text("Streamspace", color = Color.White, style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp), fontWeight = FontWeight.SemiBold)
     }
 }
 
 @Composable
-private fun ConduitLoadingScreen(
+private fun StreamspaceLoadingScreen(
     label: String,
     modifier: Modifier = Modifier,
 ) {
     Box(
         modifier.fillMaxSize().background(
             Brush.radialGradient(
-                colors = listOf(Color(0xFF1A1405), Color(0xFF080806), Color.Black),
+            colors = listOf(Color(0xFF0A1B2B), Color(0xFF08090D), Color.Black),
                 radius = 720f,
             ),
         ),
@@ -564,15 +544,15 @@ private fun ConduitLoadingScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                ConduitMark(Modifier.size(76.dp))
+                StreamspaceMark(Modifier.size(76.dp))
                 Text(
-                    "conduit",
+                    "Streamspace",
                     color = Color.White,
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold,
                 )
             }
-            ConduitLoadingIndicator()
+            StreamspaceLoadingIndicator()
         }
         Text(
             label,
@@ -587,10 +567,10 @@ private fun ConduitLoadingScreen(
 }
 
 @Composable
-private fun ConduitLoadingIndicator(modifier: Modifier = Modifier) {
+private fun StreamspaceLoadingIndicator(modifier: Modifier = Modifier) {
     LoadingIndicator(
         modifier = modifier.size(29.dp),
-        color = Color(0xFFFBBF24),
+        color = Color(0xFF38BDF8),
         trackColor = Color.White.copy(alpha = .12f),
         strokeWidth = 3.dp,
         strokeCap = StrokeCap.Round,
@@ -599,7 +579,6 @@ private fun ConduitLoadingIndicator(modifier: Modifier = Modifier) {
 
 @Composable
 private fun SignInScreen(
-    endpoint: ServerEndpoint,
     authentication: AuthenticationConfiguration,
     initialError: String?,
     oauthPending: Boolean,
@@ -612,19 +591,12 @@ private fun SignInScreen(
     onRegister: (String, String) -> Unit,
     onRecover: (String, String, String) -> Unit,
     onOAuth: () -> Unit,
-    serverNotice: String?,
-    onDismissServerNotice: () -> Unit,
-    serverError: String?,
-    serverPending: Boolean,
-    onConnectServer: (String) -> Unit,
     onStartTvPairing: suspend () -> TvPairing,
     onPollTvPairing: suspend (TvPairing) -> Boolean,
 ) {
     LocalTvPresentation.current?.let { tv ->
-        LaunchedEffect(serverNotice) { if (serverNotice != null) onDismissServerNotice() }
         tv.SignIn(
             TvSignInModel(
-                endpoint = endpoint,
                 authentication = authentication,
                 error = initialError,
                 authenticationLoading = authenticationLoading,
@@ -634,9 +606,6 @@ private fun SignInScreen(
                 onSignIn = onSignIn,
                 onRegister = onRegister,
                 onRecover = onRecover,
-                serverError = serverError,
-                serverPending = serverPending,
-                onConnectServer = onConnectServer,
                 onStartPairing = onStartTvPairing,
                 onPollPairing = onPollTvPairing,
             ),
@@ -650,21 +619,8 @@ private fun SignInScreen(
     var registering by remember { mutableStateOf(authentication.needsOwner) }
     var recovering by remember { mutableStateOf(false) }
     var recoveryCode by remember { mutableStateOf("") }
-    var showServerDialog by remember { mutableStateOf(false) }
-    val serverSnackbar = remember { SnackbarHostState() }
-    var useDefault by remember(endpoint.baseUrl) { mutableStateOf(endpoint == DefaultServerEndpoint) }
-    var customServer by remember(endpoint.baseUrl) { mutableStateOf(if (endpoint == DefaultServerEndpoint) "" else endpoint.baseUrl) }
     LaunchedEffect(authentication.needsOwner) {
         if (authentication.needsOwner) registering = true
-    }
-    LaunchedEffect(endpoint.baseUrl) {
-        showServerDialog = false
-    }
-    LaunchedEffect(serverNotice) {
-        val notice = serverNotice ?: return@LaunchedEffect
-        showServerDialog = false
-        serverSnackbar.showSnackbar(notice)
-        onDismissServerNotice()
     }
     // Top-aligned like the household and recovery steps, so the flow doesn't jump between screens.
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.TopCenter) {
@@ -672,8 +628,7 @@ private fun SignInScreen(
             Row(Modifier.fillMaxWidth().padding(bottom = 16.dp).height(OnboardingHeaderHeight), verticalAlignment = Alignment.CenterVertically) {
                 OnboardingBrand()
                 Spacer(Modifier.weight(1f))
-                Surface(onClick = { showServerDialog = true }, shape = RoundedCornerShape(12.dp), color = Color.Transparent, contentColor = Color.White, modifier = Modifier.offset(x = 6.dp)) {
-                    Row(Modifier.heightIn(min = 48.dp).padding(start = 8.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.heightIn(min = 48.dp).offset(x = 6.dp).padding(start = 8.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                         val serverColor = when {
                             authenticationError != null -> MaterialTheme.colorScheme.error
                             authenticationLoading -> Color(0xFFFBBF24)
@@ -681,16 +636,14 @@ private fun SignInScreen(
                         }
                         Box(Modifier.size(6.dp).background(serverColor, androidx.compose.foundation.shape.CircleShape))
                         Spacer(Modifier.width(8.dp))
-                        Text(if (endpoint == DefaultServerEndpoint) "Default server" else endpoint.label, color = Color(0xFFD4D4D8), style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp), fontWeight = FontWeight.Medium, maxLines = 1)
-                        Icon(Icons.Rounded.KeyboardArrowDown, null, Modifier.size(18.dp), tint = Color(0xFFD4D4D8))
-                    }
+                        Text("Streamspace", color = Color(0xFFD4D4D8), style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp), fontWeight = FontWeight.Medium, maxLines = 1)
                 }
             }
             // The form sits directly on the page; heading, subtitle and links center over the full-width fields.
             Box(Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(if (recovering) "Recover your account" else if (registering) if (authentication.needsOwner) "Set up conduit" else "Create your account" else "Welcome back", color = Color.White, style = OnboardingTitleStyle)
-            Text(if (recovering) "Enter one of the recovery codes you saved." else if (registering) "Create a private account for this conduit instance." else "Sign in to continue to your household.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center, modifier = Modifier.offset(y = (-6).dp).padding(bottom = 6.dp).widthIn(max = OnboardingCopyWidth))
+            Text(if (recovering) "Recover your account" else if (registering) if (authentication.needsOwner) "Set up Streamspace" else "Create your account" else "Welcome back", color = Color.White, style = OnboardingTitleStyle)
+            Text(if (recovering) "Enter one of the recovery codes you saved." else if (registering) "Create a private account for this Streamspace instance." else "Sign in to continue to your household.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center, modifier = Modifier.offset(y = (-6).dp).padding(bottom = 6.dp).widthIn(max = OnboardingCopyWidth))
             if (authenticationLoading && !authenticationReady) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                     LoadingIndicator(Modifier.size(17.dp), strokeWidth = 2.dp)
@@ -711,15 +664,15 @@ private fun SignInScreen(
                 value = email,
                 onValueChange = { email = it; error = null },
                 label = { Text("Email address") }, placeholder = { Text("you@example.com") },
-                singleLine = true, shape = RoundedCornerShape(12.dp), colors = conduitFilledFieldColors(),
+                singleLine = true, shape = RoundedCornerShape(12.dp), colors = streamspaceFilledFieldColors(),
                 modifier = Modifier.fillMaxWidth(),
             )
-            if (recovering) TextField(value = recoveryCode, onValueChange = { recoveryCode = it; error = null }, label = { Text("Recovery code") }, placeholder = { Text("XXXX-XXXX-XXXX-XXXX") }, singleLine = true, shape = RoundedCornerShape(12.dp), colors = conduitFilledFieldColors(), modifier = Modifier.fillMaxWidth())
+            if (recovering) TextField(value = recoveryCode, onValueChange = { recoveryCode = it; error = null }, label = { Text("Recovery code") }, placeholder = { Text("XXXX-XXXX-XXXX-XXXX") }, singleLine = true, shape = RoundedCornerShape(12.dp), colors = streamspaceFilledFieldColors(), modifier = Modifier.fillMaxWidth())
             TextField(
                 value = password,
                 onValueChange = { password = it; error = null },
                 label = { Text(if (recovering) "New password" else "Password") }, placeholder = { Text(if (registering || recovering) "At least 8 characters" else "Enter your password") },
-                singleLine = true, shape = RoundedCornerShape(12.dp), colors = conduitFilledFieldColors(),
+                singleLine = true, shape = RoundedCornerShape(12.dp), colors = streamspaceFilledFieldColors(),
                 visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -761,25 +714,6 @@ private fun SignInScreen(
                 }
             }
         }
-        if (showServerDialog) Dialog(onDismissRequest = { if (!serverPending) showServerDialog = false }) {
-            Surface(Modifier.fillMaxWidth().widthIn(max = 440.dp), shape = RoundedCornerShape(12.dp), color = Color(0xFF18181B), contentColor = Color.White, border = BorderStroke(1.dp, Color.White.copy(.12f)), tonalElevation = 8.dp) {
-              Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Rounded.Public, null, tint = MaterialTheme.colorScheme.primary); Spacer(Modifier.width(10.dp)); Column { Text("Choose your server", fontWeight = FontWeight.Bold); Text("Your choice stays on this device.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) } }
-                ServerChoiceRow("Default server", DefaultServerEndpoint.baseUrl, useDefault) { useDefault = true }
-                ServerChoiceRow("Self-hosted server", "Connect directly to your own instance", !useDefault) { useDefault = false }
-                if (!useDefault) OutlinedTextField(value = customServer, onValueChange = { customServer = it }, label = { Text("Server address") }, placeholder = { Text("https://conduit.example.com") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                serverError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
-                    TextButton(onClick = { showServerDialog = false }, enabled = !serverPending) { Text("Cancel", color = Color.White.copy(.7f)) }
-                    Button(onClick = { onConnectServer(if (useDefault) DefaultServerEndpoint.baseUrl else customServer) }, enabled = !serverPending && (useDefault || customServer.isNotBlank())) { if (serverPending) { LoadingIndicator(Modifier.size(18.dp), strokeWidth = 2.dp); Spacer(Modifier.width(8.dp)) }; Text(if (serverPending) "Checking…" else "Connect") }
-                }
-              }
-            }
-          }
-        SnackbarHost(
-            hostState = serverSnackbar,
-            modifier = Modifier.align(Alignment.BottomCenter).safeContentPadding().padding(12.dp),
-        ) { data -> ConduitSnackbar(data) }
     }
 }
 
@@ -813,13 +747,9 @@ private fun GoogleMark() {
 }
 
 @Composable
-private fun ServerChoiceRow(title: String, detail: String, selected: Boolean, onClick: () -> Unit) {
-    Surface(onClick = onClick, color = if (selected) MaterialTheme.colorScheme.primary.copy(.12f) else Color.White.copy(.035f), contentColor = Color.White, border = BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.primary.copy(.6f) else Color.White.copy(.08f)), shape = RoundedCornerShape(12.dp)) { Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(title, color = Color.White, fontWeight = FontWeight.SemiBold); Text(detail, color = Color.White.copy(.55f), style = MaterialTheme.typography.bodySmall, maxLines = 1) }; if (selected) Icon(Icons.Rounded.CheckCircle, null, tint = MaterialTheme.colorScheme.primary) } }
-}
-
 @Composable
-private fun ConnectionError(message: String, onRetry: () -> Unit, onChangeServer: () -> Unit) {
-    LocalTvPresentation.current?.let { it.ConnectionError(message, onRetry, onChangeServer); return }
+private fun ConnectionError(message: String, onRetry: () -> Unit) {
+    LocalTvPresentation.current?.let { it.ConnectionError(message, onRetry); return }
     Surface(Modifier.fillMaxSize()) {
         Column(
             Modifier.fillMaxSize().padding(24.dp),
@@ -828,69 +758,6 @@ private fun ConnectionError(message: String, onRetry: () -> Unit, onChangeServer
             Text("Server unavailable", style = OnboardingTitleStyle)
             Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp, bottom = 20.dp))
             Button(onClick = onRetry, modifier = Modifier.fillMaxWidth().height(PrimaryButtonHeight), shape = RoundedCornerShape(12.dp)) { Text("Retry", fontWeight = FontWeight.SemiBold) }
-            TextButton(onClick = onChangeServer, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) { Text("Use another server") }
-        }
-    }
-}
-
-@Composable
-private fun ServerSetup(state: AppState, dispatch: (AppAction) -> Unit) {
-    val api = remember { ConduitApi() }
-    DisposableEffect(api) { onDispose(api::close) }
-    LaunchedEffect(state.pendingEndpoint) {
-        val endpoint = state.pendingEndpoint ?: return@LaunchedEffect
-        runCatching { api.validate(endpoint.baseUrl) }
-            .onSuccess { dispatch(AppAction.ConnectionSucceeded(endpoint)) }
-            .onFailure { cause ->
-                dispatch(
-                    AppAction.ConnectionFailed(
-                        cause.message ?: "Unable to connect to this conduit server",
-                    ),
-                )
-            }
-    }
-    LocalTvPresentation.current?.let { it.ServerSetup(state, dispatch); return }
-    Surface(Modifier.fillMaxSize()) {
-        BoxWithConstraints(Modifier.fillMaxSize().safeContentPadding().imePadding()) {
-            Column(
-                Modifier.widthIn(max = 560.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                Text("conduit", style = MaterialTheme.typography.displaySmall)
-                Text("Connect to your server", style = MaterialTheme.typography.headlineSmall)
-                Text(
-                    "Use HTTPS for hosted or self-hosted instances. HTTP is limited to local development hosts.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                OutlinedTextField(
-                    value = state.setupInput,
-                    onValueChange = { dispatch(AppAction.SetupInputChanged(it)) },
-                    label = { Text("Server URL") },
-                    placeholder = { Text("https://conduit.example") },
-                    supportingText = state.setupError?.let { message -> { Text(message) } },
-                    isError = state.setupError != null,
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Button(
-                    onClick = { dispatch(AppAction.ConnectRequested) },
-                    enabled = state.pendingEndpoint == null,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    if (state.pendingEndpoint != null) {
-                        LoadingIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Checking server…")
-                    } else {
-                        Text("Continue")
-                    }
-                }
-                Text(
-                    "conduit checks server health and authentication capabilities before saving it.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
         }
     }
 }
@@ -1555,7 +1422,7 @@ private fun AppShell(
                 modifier = Modifier.fillMaxSize(),
                 color = Color.Transparent,
             ) {
-                ConduitLoadingScreen("LOADING YOUR HOME")
+                StreamspaceLoadingScreen("LOADING YOUR HOME")
             }
         }
     }
@@ -2897,7 +2764,7 @@ private fun MainTopBar(
                 }.size(48.dp),
             ) {
                 Box(Modifier.padding(4.dp), contentAlignment = Alignment.Center) {
-                    ConduitMark(Modifier.fillMaxSize(), tile = false)
+                    StreamspaceMark(Modifier.fillMaxSize(), tile = false)
                 }
             }
             PillSearchField(
@@ -3150,9 +3017,8 @@ private fun SettingsFoundation(
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Server", style = MaterialTheme.typography.titleLarge)
-            Text(state.endpoint?.label.orEmpty())
+            Text("Streamspace")
             Text(state.endpoint?.baseUrl.orEmpty(), style = MaterialTheme.typography.bodySmall)
-            OutlinedButton(onClick = { dispatch(AppAction.ForgetEndpoint) }) { Text("Change server") }
         }
     }
     Card(Modifier.fillMaxWidth()) {

@@ -32,14 +32,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import media.conduit.mobile.PlatformBackHandler
 import media.conduit.mobile.TvSignInModel
 import media.conduit.mobile.account.TvPairing
 import kotlinx.coroutines.delay
-import media.conduit.mobile.foundation.AppAction
-import media.conduit.mobile.foundation.AppState
-import media.conduit.mobile.foundation.ConduitMark
-import media.conduit.mobile.foundation.DefaultServerEndpoint
+import media.conduit.mobile.foundation.StreamspaceMark
 
 /** Brand on the left, a narrow form on the right: the frame for every signed-out TV screen. */
 @Composable
@@ -55,8 +51,8 @@ private fun TvAccountFrame(
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                ConduitMark(Modifier.size(44.dp))
-                Text("conduit", color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                StreamspaceMark(Modifier.size(44.dp))
+                Text("Streamspace", color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             }
             Text(title, color = Color.White, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.SemiBold)
             Text(detail, color = TvColors.Muted, style = MaterialTheme.typography.bodyLarge)
@@ -75,31 +71,6 @@ private fun TvFormError(message: String?) {
 }
 
 @Composable
-internal fun TvServerSetup(state: AppState, dispatch: (AppAction) -> Unit) {
-    val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) { first.requestFocus() }
-    TvAccountFrame("Connect to your server", "Use HTTPS for hosted or self-hosted instances.") {
-        TvTextField(
-            value = state.setupInput,
-            onValueChange = { dispatch(AppAction.SetupInputChanged(it)) },
-            label = "Server URL",
-            placeholder = "https://conduit.example",
-            keyboardType = KeyboardType.Uri,
-            imeAction = ImeAction.Done,
-            onImeAction = { dispatch(AppAction.ConnectRequested) },
-            modifier = Modifier.fillMaxWidth().focusRequester(first),
-        )
-        TvFormError(state.setupError)
-        TvButton(
-            if (state.pendingEndpoint != null) "Checking server…" else "Continue",
-            onClick = { dispatch(AppAction.ConnectRequested) },
-            primary = true,
-            enabled = state.pendingEndpoint == null,
-            modifier = Modifier.fillMaxWidth(),
-        )
-    }
-}
-
 @Composable
 internal fun TvSignIn(model: TvSignInModel) {
     var email by remember { mutableStateOf("") }
@@ -108,58 +79,22 @@ internal fun TvSignIn(model: TvSignInModel) {
     var pending by remember(model.error) { mutableStateOf(false) }
     var registering by remember(model.authentication.needsOwner) { mutableStateOf(model.authentication.needsOwner) }
     var recovering by remember { mutableStateOf(false) }
-    var choosingServer by remember(model.endpoint.baseUrl) { mutableStateOf(false) }
-    var pairing by remember(model.endpoint.baseUrl) { mutableStateOf(false) }
+    var pairing by remember { mutableStateOf(false) }
     if (pairing) {
         TvPhoneSignIn(model, onCancel = { pairing = false })
         return
     }
     val first = remember { FocusRequester() }
-    LaunchedEffect(choosingServer) { first.requestFocus() }
-
-    if (choosingServer) {
-        var customServer by remember {
-            mutableStateOf(if (model.endpoint == DefaultServerEndpoint) "" else model.endpoint.baseUrl)
-        }
-        PlatformBackHandler(enabled = !model.serverPending, onBack = { choosingServer = false })
-        TvAccountFrame("Choose your server", "Your choice stays on this device.") {
-            TvButton(
-                "Default server",
-                onClick = { model.onConnectServer(DefaultServerEndpoint.baseUrl) },
-                enabled = !model.serverPending,
-                modifier = Modifier.fillMaxWidth().focusRequester(first),
-            )
-            TvTextField(
-                value = customServer,
-                onValueChange = { customServer = it },
-                label = "Self-hosted server",
-                placeholder = "https://conduit.example.com",
-                keyboardType = KeyboardType.Uri,
-                imeAction = ImeAction.Done,
-                onImeAction = { if (customServer.isNotBlank()) model.onConnectServer(customServer) },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            TvFormError(model.serverError)
-            TvButton(
-                if (model.serverPending) "Checking…" else "Connect",
-                onClick = { model.onConnectServer(customServer) },
-                primary = true,
-                enabled = !model.serverPending && customServer.isNotBlank(),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            TvButton("Cancel", onClick = { choosingServer = false }, enabled = !model.serverPending, modifier = Modifier.fillMaxWidth())
-        }
-        return
-    }
+    LaunchedEffect(Unit) { first.requestFocus() }
 
     val title = when {
         recovering -> "Recover your account"
-        registering -> if (model.authentication.needsOwner) "Set up conduit" else "Create your account"
+        registering -> if (model.authentication.needsOwner) "Set up Streamspace" else "Create your account"
         else -> "Welcome back"
     }
     val detail = when {
         recovering -> "Enter one of the recovery codes you saved."
-        registering -> "Create a private account for this conduit instance."
+        registering -> "Create a private account for this Streamspace instance."
         else -> "Sign in to continue to your household."
     }
     val canSubmit = model.authenticationReady && !pending && email.isNotBlank() && password.length >= 8 &&
@@ -245,11 +180,6 @@ internal fun TvSignIn(model: TvSignInModel) {
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        TvButton(
-            "Server: ${if (model.endpoint == DefaultServerEndpoint) "Default" else model.endpoint.label}",
-            onClick = { choosingServer = true },
-            modifier = Modifier.fillMaxWidth(),
-        )
     }
 }
 
@@ -267,7 +197,7 @@ internal fun TvHouseholdSetup(onCreate: (String, String) -> Unit) {
             onCreate(household, profile)
         }
     }
-    TvAccountFrame("Create your household", "Profiles, add-ons, and watch state synchronize through your conduit server.") {
+    TvAccountFrame("Create your household", "Profiles, add-ons, and watch state sync with Streamspace.") {
         TvTextField(household, { household = it }, "Household name", Modifier.fillMaxWidth().focusRequester(first))
         TvTextField(
             profile, { profile = it }, "Your profile name", Modifier.fillMaxWidth(),
@@ -296,12 +226,11 @@ internal fun TvRecoveryCodes(codes: List<String>, onSaved: () -> Unit) {
 }
 
 @Composable
-internal fun TvConnectionError(message: String, onRetry: () -> Unit, onChangeServer: () -> Unit) {
+internal fun TvConnectionError(message: String, onRetry: () -> Unit) {
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { first.requestFocus() }
     TvAccountFrame("Server unavailable", message) {
         TvButton("Retry", onClick = onRetry, primary = true, modifier = Modifier.fillMaxWidth().focusRequester(first))
-        TvButton("Use another server", onClick = onChangeServer, modifier = Modifier.fillMaxWidth())
     }
 }
 

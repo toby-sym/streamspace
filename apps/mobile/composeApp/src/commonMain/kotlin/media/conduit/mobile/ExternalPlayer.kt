@@ -2,7 +2,7 @@ package media.conduit.mobile
 
 import androidx.compose.runtime.Composable
 
-internal const val ExternalPlayerDescription = "Open direct sources in VLC, mpv, or another app. P2P sources and watch parties stay in Conduit."
+internal const val ExternalPlayerDescription = "Open direct sources in VLC, mpv, or another compatible app. P2P sources and watch parties stay in Streamspace."
 
 /** A resolved direct stream handed to another installed player. */
 internal data class ExternalPlayerRequest(

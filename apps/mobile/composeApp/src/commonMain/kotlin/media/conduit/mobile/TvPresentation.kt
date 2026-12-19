@@ -25,7 +25,6 @@ import media.conduit.mobile.foundation.AppAction
 import media.conduit.mobile.foundation.AppState
 import media.conduit.mobile.foundation.DevicePreferences
 import media.conduit.mobile.foundation.PlatformInfo
-import media.conduit.mobile.foundation.ServerEndpoint
 
 /**
  * Render points that Android TV replaces with a D-pad presentation. The shared
@@ -33,11 +32,10 @@ import media.conduit.mobile.foundation.ServerEndpoint
  * resulting state here. Phones and iOS leave [LocalTvPresentation] unset.
  */
 internal interface TvPresentation {
-    @Composable fun ServerSetup(state: AppState, dispatch: (AppAction) -> Unit)
     @Composable fun SignIn(model: TvSignInModel)
     @Composable fun HouseholdSetup(onCreate: (household: String, profile: String) -> Unit)
     @Composable fun RecoveryCodes(codes: List<String>, onSaved: () -> Unit)
-    @Composable fun ConnectionError(message: String, onRetry: () -> Unit, onChangeServer: () -> Unit)
+    @Composable fun ConnectionError(message: String, onRetry: () -> Unit)
     @Composable fun Shell(model: TvShellModel)
     @Composable fun Details(model: TvDetailsModel)
     @Composable fun PlayerOverlays(scope: BoxScope, model: TvPlayerModel)
@@ -49,7 +47,6 @@ internal interface TvPresentation {
 internal val LocalTvPresentation = staticCompositionLocalOf<TvPresentation?> { null }
 
 internal class TvSignInModel(
-    val endpoint: ServerEndpoint,
     val authentication: AuthenticationConfiguration,
     val error: String?,
     val authenticationLoading: Boolean,
@@ -59,9 +56,6 @@ internal class TvSignInModel(
     val onSignIn: (email: String, password: String) -> Unit,
     val onRegister: (email: String, password: String) -> Unit,
     val onRecover: (email: String, code: String, password: String) -> Unit,
-    val serverError: String?,
-    val serverPending: Boolean,
-    val onConnectServer: (String) -> Unit,
     /** Starts a sign-in that is approved from a phone browser. */
     val onStartPairing: suspend () -> TvPairing,
     /** Returns true once the phone approved and this device is signed in. */

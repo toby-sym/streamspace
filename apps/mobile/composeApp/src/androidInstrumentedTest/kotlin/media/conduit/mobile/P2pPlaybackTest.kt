@@ -11,7 +11,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import media.conduit.mobile.account.StreamItem
-import media.conduit.mobile.foundation.ConduitTheme
+import media.conduit.mobile.foundation.StreamspaceTheme
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -46,7 +46,7 @@ class P2pPlaybackTest {
         val playbackStarted = android.os.SystemClock.elapsedRealtime()
         try {
             compose.setContent {
-                ConduitTheme(amoledBlack = true) {
+                StreamspaceTheme(amoledBlack = true) {
                     NativePlayer(url = prepared.url, active = true, loadId = prepared.requestId,
                         androidPlaybackEngine = engine, command = command,
                         contentTitle = "Conduit P2P fixture", modifier = Modifier.fillMaxSize(),

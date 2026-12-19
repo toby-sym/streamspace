@@ -677,7 +677,7 @@ class ConduitApi(private val client: HttpClient = createPlatformHttpClient()) {
     } catch (cause: Throwable) {
         if (cause is CancellationException) throw cause
         throw ServerRequestException(
-            "Could not connect to this conduit server. Check that it is running and that the address is correct.",
+            "Could not connect to Streamspace. Check your network connection and try again.",
         )
     }
 

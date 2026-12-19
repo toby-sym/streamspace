@@ -717,7 +717,7 @@ private fun TvAccountSettings(model: TvShellModel) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         TvSectionLabel("Status", Modifier.padding(start = 14.dp, top = 12.dp, bottom = 4.dp))
         Column(Modifier.padding(horizontal = 14.dp, vertical = 4.dp)) {
-            Text(model.account.bootstrap.user?.email ?: "conduit account", color = Color.White, fontWeight = FontWeight.SemiBold)
+            Text(model.account.bootstrap.user?.email ?: "Streamspace account", color = Color.White, fontWeight = FontWeight.SemiBold)
             Text(baseUrl, color = TvColors.Muted, style = MaterialTheme.typography.bodySmall)
         }
         TvSectionLabel("Security", Modifier.padding(start = 14.dp, top = 12.dp, bottom = 4.dp))
@@ -883,14 +883,14 @@ private fun LazyListScope.aboutSettings(model: TvShellModel) {
     sectionLabel("This device")
     item {
         Column(Modifier.padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("conduit for Android TV", color = Color.White, fontWeight = FontWeight.SemiBold)
+            Text("Streamspace for Android TV", color = Color.White, fontWeight = FontWeight.SemiBold)
             Text("${platform.name} ${platform.version} · ${platform.device}", color = TvColors.Muted, style = MaterialTheme.typography.bodySmall)
             Text(model.state.endpoint?.baseUrl.orEmpty(), color = TvColors.Muted, style = MaterialTheme.typography.bodySmall)
         }
     }
     sectionLabel("Privacy")
-    item { TvAboutLine("conduit stores account, profile, library, and viewing data on the server you choose.") }
-    item { TvAboutLine("github.com/davidvanderklay/conduit#data-and-privacy-model") }
+    item { TvAboutLine("Streamspace stores account, profile, library, and viewing data on Toby's self-hosted server.") }
+    item { TvAboutLine("github.com/toby-sym/streamspace") }
     sectionLabel("Open source")
     item { TvAboutLine("Contributors are acknowledged through the project repository.") }
     items(licenseNotices(platform.name)) { notice -> TvAboutLine(notice.removePrefix("https://")) }
