@@ -27,6 +27,7 @@ sealed interface AppAction {
 
 class AppStore(
     private val settings: SettingsStore,
+    private val serverEndpoint: ServerEndpoint = DefaultServerEndpoint,
 ) {
     private val activeProfileKey = "account.active-profile.v1"
 
@@ -51,7 +52,7 @@ class AppStore(
 
     private fun loadState(): AppState {
         return AppState(
-            endpoint = DefaultServerEndpoint,
+            endpoint = serverEndpoint,
             activeProfileId = settings.get(activeProfileKey),
             richActionsHintShown = settings.get("mobile.rich-actions-hint.v1") == "true",
         )

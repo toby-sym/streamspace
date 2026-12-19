@@ -1882,7 +1882,7 @@ internal fun MediaDetailsScreen(
         } else {
             meta?.name ?: item.name
         }
-        // Torrents need Conduit's P2P engine and watch parties need its player, so both stay in-app.
+        // Torrents need Streamspace's P2P engine and watch parties need its player, so both stay in-app.
         if (preferences.externalPlayer && externalPlayer != null && !torrent && watchParty?.party == null) {
             val launched = externalPlayer(ExternalPlayerRequest(streamUrl, mediaName, requestHeaders, position))
             playing = null

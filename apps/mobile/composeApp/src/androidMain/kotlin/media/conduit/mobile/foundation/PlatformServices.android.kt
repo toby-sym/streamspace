@@ -44,7 +44,7 @@ actual fun rememberPlatformServices(): PlatformServices {
                     putExtra(Intent.EXTRA_TEXT, text)
                 }
                 context.startActivity(
-                    Intent.createChooser(intent, "Share conduit debug logs")
+                    Intent.createChooser(intent, "Share Streamspace debug logs")
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 )
             },

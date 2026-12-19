@@ -86,7 +86,9 @@ class MetadataBrowseTest {
             SessionVault(secure).apply { save(session); saveBootstrap(session, bootstrap) }
             ProfileSyncRepository(ConduitApi(), secure, profileCacheScope(endpoint.baseUrl, "fixture@example.test"))
                 .save(ProfileSnapshot("profile", listOf(addon), emptyList(), emptyList(), emptyList(), emptyList()))
-            ActivityScenario.launch(MainActivity::class.java).use {
+            ActivityScenario.launch(FixtureAppActivity.intent(
+                InstrumentationRegistry.getInstrumentation().targetContext, endpoint,
+            )).use {
                 compose.waitUntil(15_000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
                 compose.onNode(hasSetTextAction()).performTextReplacement("Original show")
                 waitForText("Shows · Series · Fixture")
