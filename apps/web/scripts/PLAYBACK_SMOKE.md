@@ -16,7 +16,11 @@ In another terminal, start the web app:
 node node_modules/vite/dist/vite/bin/vite.js --host 0.0.0.0 --port 3000 --strictPort
 ```
 
-Open `http://localhost:3000/playback-smoke.html` in a browser. Search for `local playback smoke`, open **Local Playback Smoke Series**, choose its episode, then choose **Generated H.264/AAC local fixture**. Wait for the player to advance, then use the **Seek** slider or its arrow keys and confirm the displayed position changes. Stop both fixture servers and Vite with Ctrl+C; the generated clip is removed when the fixture server exits.
+Open `http://localhost:3000/playback-smoke.html` in a browser. Search for `local playback smoke`, open **Local Playback Smoke Series**, choose its episode, then choose **Generated H.264/AAC HTTP fixture**. Wait for the player to advance, then use the **Seek** slider or its arrow keys and confirm the displayed position changes. Stop both fixture servers and Vite with Ctrl+C; the generated clip is removed when the fixture server exits.
+
+The repeatable Chromium browser check is `node scripts/playback-browser-smoke.mjs` from this directory, after the repository's frozen dependency install. It generates a disposable localhost TLS certificate and media clip, launches Vite, the synthetic API/add-on/media fixtures, and headless Chrome, then follows Search → title → episode → source through the actual web player. It asserts H.264/AAC decode and advancing playback, seeks to ten seconds, and confirms the media element's current source remains on the separate fixture origin. It then selects an HTTP-only source from the HTTPS app and checks the rendered mixed-content recovery message does not reveal the source URL. CI runs this check from the existing quality workflow. The test requires `openssl`, `ffmpeg`, and a Chrome/Chromium binary.
+
+The existing `playback-compatibility` and player component tests separately assert unsupported-format/decode guidance and its difference from mixed-content guidance. The browser smoke does not force a codec failure or claim that every browser can decode every container. CI currently runs this browser path in Chromium; a WebKit binary/provider is not configured. This is not a physical iPhone Safari test.
 
 The fixture server logs destinations separately:
 

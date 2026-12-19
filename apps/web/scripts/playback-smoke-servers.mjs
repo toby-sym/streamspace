@@ -1,15 +1,25 @@
 import { spawnSync } from "node:child_process"
+import { createServer as createHttpsServer } from "node:https"
 import { createServer } from "node:http"
 import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-const appOrigin = "http://localhost:3000"
-const mediaOrigin = "http://127.0.0.1:3001"
-const addonOrigin = "http://127.0.0.1:3002"
-const apiOrigin = "http://127.0.0.1:3003"
+const secure = Boolean(process.env.STREAMSPACE_PLAYBACK_SMOKE_TLS_KEY && process.env.STREAMSPACE_PLAYBACK_SMOKE_TLS_CERT)
+const protocol = secure ? "https" : "http"
+const appOrigin = `${protocol}://localhost:3000`
+const mediaOrigin = `${protocol}://127.0.0.1:3001`
+const addonOrigin = `${protocol}://127.0.0.1:3002`
+const apiOrigin = `${protocol}://127.0.0.1:3003`
+const httpMediaOrigin = "http://127.0.0.1:3004"
 const tempDir = mkdtempSync(join(tmpdir(), "streamspace-playback-smoke-"))
 const mediaPath = join(tempDir, "fixture.mp4")
+const tls = secure
+  ? {
+      key: readFileSync(process.env.STREAMSPACE_PLAYBACK_SMOKE_TLS_KEY),
+      cert: readFileSync(process.env.STREAMSPACE_PLAYBACK_SMOKE_TLS_CERT),
+    }
+  : undefined
 
 const generated = spawnSync(
   "ffmpeg",
@@ -134,7 +144,9 @@ function handleOptions(request, response, credentials = false) {
   return true
 }
 
-const apiServer = createServer(async (request, response) => {
+const makeServer = (handler) => (secure ? createHttpsServer(tls, handler) : createServer(handler))
+
+const apiServer = makeServer(async (request, response) => {
   allowCors(response, true)
   if (handleOptions(request, response, true)) return
   const url = new URL(request.url ?? "/", apiOrigin)
@@ -204,7 +216,7 @@ const apiServer = createServer(async (request, response) => {
   json(response, { message: "Unknown local smoke fixture endpoint." }, 404)
 })
 
-const addonServer = createServer((request, response) => {
+const addonServer = makeServer((request, response) => {
   allowCors(response)
   if (handleOptions(request, response)) return
   const url = new URL(request.url ?? "/", addonOrigin)
@@ -222,9 +234,14 @@ const addonServer = createServer((request, response) => {
     json(response, {
       streams: [
         {
-          name: "Generated H.264/AAC local fixture",
-          description: "Thirty-second synthetic clip served directly from a separate local origin.",
+          name: `Generated H.264/AAC ${secure ? "HTTPS" : "HTTP"} fixture`,
+          description: `Thirty-second synthetic clip served directly from a separate ${protocol.toUpperCase()} origin.`,
           url: `${mediaOrigin}/fixture.mp4`,
+        },
+        {
+          name: "Generated HTTP-only fixture",
+          description: "Synthetic direct source available only over HTTP to exercise secure-page guidance.",
+          url: `${httpMediaOrigin}/fixture.mp4`,
         },
       ],
     })
@@ -235,7 +252,7 @@ const addonServer = createServer((request, response) => {
   }
 })
 
-const mediaServer = createServer((request, response) => {
+const mediaServer = makeServer((request, response) => {
   allowCors(response)
   response.setHeader("Content-Type", "video/mp4")
   response.setHeader("Accept-Ranges", "bytes")
@@ -278,19 +295,37 @@ const mediaServer = createServer((request, response) => {
   response.end(request.method === "HEAD" ? undefined : media)
 })
 
-const servers = [apiServer, addonServer, mediaServer]
+const httpMediaServer = secure
+  ? createServer((request, response) => {
+      response.setHeader("Content-Type", "video/mp4")
+      response.setHeader("Accept-Ranges", "bytes")
+      response.setHeader("Cache-Control", "no-store")
+      if (new URL(request.url ?? "/", httpMediaOrigin).pathname !== "/fixture.mp4") {
+        response.statusCode = 404
+        response.end()
+        return
+      }
+      console.log(`[http-media] ${request.method} /fixture.mp4`)
+      response.statusCode = 200
+      response.setHeader("Content-Length", media.length)
+      response.end(request.method === "HEAD" ? undefined : media)
+    })
+  : undefined
+
+const servers = [apiServer, addonServer, mediaServer, ...(httpMediaServer ? [httpMediaServer] : [])]
 await Promise.all(
   servers.map(
     (server, index) =>
       new Promise((resolve, reject) => {
         server.once("error", reject)
-        server.listen([3003, 3002, 3001][index], "0.0.0.0", resolve)
+        server.listen([3003, 3002, 3001, 3004][index], "0.0.0.0", resolve)
       }),
   ),
 )
 
 console.log(`Generated H.264/AAC fixture: ${statSync(mediaPath).size} bytes`)
 console.log(`Synthetic API: ${apiOrigin}; add-on: ${addonOrigin}; direct media: ${mediaOrigin}/fixture.mp4`)
+if (secure) console.log(`HTTP-only synthetic source: ${httpMediaOrigin}/fixture.mp4`)
 console.log(`Open ${appOrigin}/playback-smoke.html after starting the Streamspace Vite dev server.`)
 console.log("All accounts, API responses, add-on responses and media are disposable local fixtures.")
 

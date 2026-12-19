@@ -1,4 +1,5 @@
 import path from "node:path"
+import { readFileSync } from "node:fs"
 import tailwindcss from "@tailwindcss/vite"
 import react from "@vitejs/plugin-react"
 import { defineConfig } from "vite"
@@ -10,6 +11,15 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
     port: 5173,
+    ...(process.env.STREAMSPACE_PLAYBACK_SMOKE_TLS_KEY &&
+    process.env.STREAMSPACE_PLAYBACK_SMOKE_TLS_CERT
+      ? {
+          https: {
+            key: readFileSync(process.env.STREAMSPACE_PLAYBACK_SMOKE_TLS_KEY),
+            cert: readFileSync(process.env.STREAMSPACE_PLAYBACK_SMOKE_TLS_CERT),
+          },
+        }
+      : {}),
     fs: {
       allow: [path.resolve(__dirname, "../..")],
     },
