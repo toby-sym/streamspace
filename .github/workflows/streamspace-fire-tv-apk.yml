@@ -106,3 +106,52 @@ jobs:
           path: ${{ runner.temp }}/streamspace-android/*
           if-no-files-found: error
           retention-days: 14
+
+  smoke-tv:
+    name: Install and launch on Android TV emulator
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: platform-tools
+      - uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
+        with:
+          name: streamspace-fire-tv-${{ github.sha }}
+          path: ${{ runner.temp }}/streamspace-android
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install signed APK and open its Leanback activity
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: 36
+          arch: x86_64
+          target: android-tv
+          disable-animations: true
+          script: |
+            set -eu
+            apk="$RUNNER_TEMP/streamspace-android/Streamspace-Android-TV.apk"
+            adb install -r "$apk"
+            adb shell am start -a android.intent.action.MAIN \
+              -c android.intent.category.LEANBACK_LAUNCHER \
+              -n uk.co.tobysym.streamspace/.MainActivity
+            for attempt in $(seq 1 30); do
+              if adb shell dumpsys activity activities \
+                | grep -E 'mResumedActivity|topResumedActivity' \
+                | grep -q 'uk.co.tobysym.streamspace'; then
+                echo "Signed APK installed and its Leanback activity resumed."
+                exit 0
+              fi
+              sleep 1
+            done
+            adb shell dumpsys activity activities \
+              | grep -E 'mResumedActivity|topResumedActivity' || true
+            exit 1
+      - name: Record emulator result
+        run: echo "Android TV emulator installed the signed APK and resumed its Leanback activity; this is not physical Fire TV evidence." >> "$GITHUB_STEP_SUMMARY"
