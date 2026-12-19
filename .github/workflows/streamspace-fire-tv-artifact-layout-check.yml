@@ -1,0 +1,84 @@
+name: Verify signed Fire TV artifact layout
+
+on:
+  push:
+    branches:
+      - defect/fire-tv-artifact-path-check
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  verify-artifact:
+    name: Download and verify the existing signed APK
+    runs-on: ubuntu-24.04
+    env:
+      SOURCE_RUN_ID: '50507123666'
+      SOURCE_SHA: de8ad3156b1d36e9924c113d11ce0945cd1425cc
+      SOURCE_ARTIFACT_ID: '17317612320'
+      SOURCE_ARTIFACT_NAME: streamspace-fire-tv-de8ad3156b1d36e9924c113d11ce0945cd1425cc
+      SOURCE_ARTIFACT_DIGEST: sha256:4202426530fde78dd31097c16d01b2f360a3cb0f949e8fb425d5258a84d4834d
+      TV_SMOKE_RUN_ID: '50510679221'
+      TV_SMOKE_SHA: cf6f516ba05554f6d6df34344697150cffd822c8
+      SIGNING_CERT_SHA256: 2C561A3C999188C46FECEBF2A761D55F72C72B62A79622A660AFC78F62C0558C
+      APK_SHA256: 00b0a685dbbc58430772257b87afc38a6d9102a5038fa9926938a59c4bf7feee
+    steps:
+      - name: Verify source build, artifact digest and successful TV smoke
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REPOSITORY" == "toby-sym/streamspace" ]]
+          [[ "$GITHUB_REF" == "refs/heads/defect/fire-tv-artifact-path-check" ]]
+          release_run=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${SOURCE_RUN_ID}")
+          jq -e --arg sha "$SOURCE_SHA" --arg repo "$GITHUB_REPOSITORY"             '.status == "completed" and .event == "workflow_dispatch" and
+             .head_branch == "release" and .head_sha == $sha and
+             .head_repository.full_name == $repo and
+             .path == ".github/workflows/streamspace-fire-tv-release.yml"'             <<<"$release_run" >/dev/null
+          release_jobs=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${SOURCE_RUN_ID}/jobs?per_page=100")
+          jq -e '.jobs[] | select(.name == "Build and verify signed Fire TV APK" and .conclusion == "success")'             <<<"$release_jobs" >/dev/null
+          jq -e '.jobs[] | select(.name == "Verify exact release ref" and .conclusion == "success")'             <<<"$release_jobs" >/dev/null
+          jq -e '[.jobs[] | select(.conclusion == "failure") | .name] == ["Install and launch on Android TV emulator"]'             <<<"$release_jobs" >/dev/null
+          artifact_list=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${SOURCE_RUN_ID}/artifacts?per_page=100")
+          jq -e --argjson id "$SOURCE_ARTIFACT_ID" --arg name "$SOURCE_ARTIFACT_NAME"             --arg digest "$SOURCE_ARTIFACT_DIGEST"             '.artifacts[] | select(.id == $id and .name == $name and .expired == false and .digest == $digest)'             <<<"$artifact_list" >/dev/null
+          smoke_run=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${TV_SMOKE_RUN_ID}")
+          jq -e --arg repo "$GITHUB_REPOSITORY" --arg sha "$TV_SMOKE_SHA"             '.status == "completed" and .conclusion == "success" and .event == "workflow_dispatch" and
+             .head_repository.full_name == $repo and .head_sha == $sha and
+             .path == ".github/workflows/streamspace-fire-tv-artifact-smoke.yml"'             <<<"$smoke_run" >/dev/null
+          smoke_jobs=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${TV_SMOKE_RUN_ID}/jobs?per_page=100")
+          jq -e '.jobs[] | select(.name == "Install signed APK on Android TV emulator" and .conclusion == "success")'             <<<"$smoke_jobs" >/dev/null
+          current_release=$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}.git" refs/heads/release | awk 'NR == 1 {print $1}')
+          [[ "$current_release" == "$SOURCE_SHA" ]]
+          echo "Source build and emulator smoke provenance checks passed."
+
+      - uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
+        name: Download only the pinned artifact
+        with:
+          name: ${{ env.SOURCE_ARTIFACT_NAME }}
+          path: ${{ runner.temp }}/streamspace-fire-tv/${{ env.SOURCE_ARTIFACT_NAME }}
+          repository: ${{ github.repository }}
+          run-id: ${{ env.SOURCE_RUN_ID }}
+          github-token: ${{ github.token }}
+
+      - name: Verify expected extraction path, APK checksum and signature
+        shell: bash
+        run: |
+          set -euo pipefail
+          artifact_dir="$RUNNER_TEMP/streamspace-fire-tv/$SOURCE_ARTIFACT_NAME"
+          test -d "$artifact_dir"
+          test -s "$artifact_dir/Streamspace-Android-TV.apk"
+          test ! -e "$artifact_dir/$SOURCE_ARTIFACT_NAME"
+          expected_files=$'Streamspace-Android-TV.apk\nStreamspace-Android-TV.apk.sha256\ncertificate-sha256.txt\nverification.txt'
+          actual_files=$(find "$artifact_dir" -mindepth 1 -maxdepth 1 -type f -printf '%f\n' | sort)
+          [[ "$actual_files" == "$expected_files" ]]
+          cd "$artifact_dir"
+          sha256sum --check Streamspace-Android-TV.apk.sha256
+          actual_apk_sha256=$(sha256sum Streamspace-Android-TV.apk | awk '{print $1}')
+          [[ "$actual_apk_sha256" == "$APK_SHA256" ]]
+          grep -Fq 'Package: uk.co.tobysym.streamspace' verification.txt
+          grep -Fq 'Launcher: phone and Leanback TV' verification.txt
+          grep -Fq 'APK signature: cryptographically verified' verification.txt
+          grep -Fxq "APK certificate SHA-256: $SIGNING_CERT_SHA256" certificate-sha256.txt
+          echo "Expected named-artifact extraction layout, APK digest and signing metadata verified."
