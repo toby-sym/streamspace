@@ -41,9 +41,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             pkg-config \
+            ffmpeg \
             libmpv-dev \
             libegl1-mesa-dev \
-            libx11-dev
+            libx11-dev \
+            openssl
       - run: pnpm install --frozen-lockfile
       - name: Check package version policy
         run: pnpm check:deps

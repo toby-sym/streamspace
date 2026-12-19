@@ -18,7 +18,10 @@ function run(command, args, options = {}) {
 
 function requireCommand(command, args = ["--version"]) {
   const result = spawnSync(command, args, { encoding: "utf8" })
-  if (result.status !== 0) throw new Error(`${command} is required for the browser playback smoke.`)
+  if (result.status !== 0) {
+    const reason = result.error?.message ?? `command exited with status ${result.status}`
+    throw new Error(`${command} is required for the browser playback smoke (${reason}).`)
+  }
 }
 
 function findBrowser() {
