@@ -76,7 +76,7 @@ jobs:
           retention-days: 14
 
   capture:
-    if: github.repository == 'toby-sym/streamspace' && github.ref == 'refs/heads/feature/android-tv-smoke'
+    if: github.repository == 'toby-sym/streamspace' && github.ref == 'refs/heads/feature/android-tv-smoke' && (github.event_name != 'push' || matrix.mode == 'navigation')
     needs: build
     strategy:
       fail-fast: false

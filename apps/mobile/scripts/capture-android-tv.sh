@@ -70,6 +70,35 @@ if ! adb shell "pm path $test_package" >/dev/null; then
 fi
 adb shell "rm -f $device_video $device_recorder_log"
 
+capture_device_state() {
+  label=$1
+  bounded_adb() {
+    timeout 8s adb "$@" 2>&1 || true
+  }
+  {
+    printf '\n=== Android TV device state: %s ===\n' "$label"
+    printf '%s\n' '-- adb devices --'
+    bounded_adb devices -l
+    printf '%s\n' '-- boot state --'
+    bounded_adb shell getprop sys.boot_completed
+    printf '%s\n' '-- resumed activity --'
+    bounded_adb shell dumpsys activity activities \
+      | grep -E 'mResumedActivity|topResumedActivity|Resumed:|mFocusedApp' | tail -n 20 || true
+    printf '%s\n' '-- focused window --'
+    bounded_adb shell dumpsys window windows \
+      | grep -E 'mCurrentFocus|mFocusedApp|mFocusedWindow|Window #[0-9]+' | tail -n 30 || true
+    printf '%s\n' '-- focused input target --'
+    bounded_adb shell dumpsys input \
+      | grep -E 'FocusedApplications|FocusedWindows|mFocusedApplication|mFocusedWindow' | head -n 30 || true
+    printf '%s\n' '-- lifecycle and input errors --'
+    bounded_adb logcat -d -t 1200 -s ActivityTaskManager:I WindowManager:I InputDispatcher:E AndroidRuntime:E \
+      | tail -n 100 || true
+  } >> "$capture_dir/device-diagnostics.txt"
+}
+
+capture_device_state before-instrumentation
+timeout 8s adb exec-out screencap -p > "$capture_dir/screen-before-instrumentation.png" 2>/dev/null || true
+
 test_status=0
 recorder_pid=$(adb shell "screenrecord --bit-rate 4000000 --time-limit 60 $device_video >$device_recorder_log 2>&1 & echo \$!" | tr -d '\r')
 case "$recorder_pid" in
@@ -90,6 +119,8 @@ adb shell kill -2 "$recorder_pid" >/dev/null 2>&1 || true
 sleep 1
 adb pull "$device_video" "$capture_dir/$output_name" || true
 adb pull "$device_recorder_log" "$capture_dir/screenrecord.log" || true
+capture_device_state after-instrumentation
+timeout 8s adb exec-out screencap -p > "$capture_dir/screen-after-instrumentation.png" 2>/dev/null || true
 screenshot_status=0
 adb exec-out run-as "$app_package" cat "files/$screenshot_name" \
   > "$capture_dir/$screenshot_name" || screenshot_status=$?
