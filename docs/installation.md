@@ -98,6 +98,11 @@ choice never upgrades the server.
 
 ## Android phones and tablets
 
+For Streamspace's current test APK, open
+[`https://streamspace.toby-sym.co.uk/download/tv`](https://streamspace.toby-sym.co.uk/download/tv).
+It redirects to the versioned Android APK asset; the same universal package
+includes the phone and Leanback TV launchers.
+
 Download `conduit-<version>-android-universal.apk` and its `.sha256` file from
 an `android/v<version>` release. On a computer, verify the download with:
 
@@ -108,7 +113,10 @@ sha256sum -c conduit-<version>-android-universal.apk.sha256
 Replace `<version>` with the downloaded version in both filenames. Transfer the
 APK to your device, allow installation from your chosen file manager or browser
 when Android prompts, and open the APK. Android 8.0 / API 26 or newer is required.
-The APK includes ARM64, 32-bit ARM (armeabi-v7a), and x86_64 libraries.
+The APK includes ARM64, 32-bit ARM (armeabi-v7a), and x86_64 libraries. Its
+minimum Android API is 26. Fire OS 7 (API 28) and newer meet that requirement;
+Fire OS 6 (API 25) and older do not. See Amazon's
+[Fire OS version mapping](https://developer.amazon.com/docs/fire-tv/fire-os-overview).
 Google Play distribution is not available yet.
 
 Install later APKs over the existing app to retain its data. Android updates
@@ -119,7 +127,8 @@ local app data.
 
 ## Android TV and Google TV
 
-Use the same signed universal APK as Android phones. Choose an Android release
+Use the same signed universal APK as Android phones, available from the
+Streamspace test-download path above. Choose an Android release
 whose notes include TV support; older releases do not gain it automatically.
 Sideload using a TV file manager or, with Android debugging enabled and ADB
 connected to your TV:
