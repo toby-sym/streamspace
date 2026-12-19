@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from "react"
 import {
   Captions,
+  ExternalLink,
   Languages,
   Pause,
   PictureInPicture,
@@ -77,6 +78,7 @@ import { SubtitleSyncByEar } from "./subtitle-sync-by-ear"
 import { autoSyncSubtitle, fetchVideoRange } from "../lib/subtitle-auto-sync"
 import { AudioTrackRow } from "./audio-track-row"
 import { audioTrackDisplay, type AudioTrackDisplay } from "../lib/audio-track-display"
+import { directVlcMediaUrl, vlcStreamHandoffUrl } from "../lib/vlc-handoff"
 import { partyPositionAt, type WatchPartySession, type WatchPartyMedia } from "../lib/watch-party"
 
 interface PlayerSubtitle extends Subtitle {
@@ -293,6 +295,13 @@ function WebPlayer({
   const [volume, setVolume] = useState(preferences.volume / 100)
   const [muted, setMuted] = useState(false)
   const [trackMenu, setTrackMenu] = useState<TrackMenu>()
+  const [vlcFallbackVisible, setVlcFallbackVisible] = useState(false)
+  const [vlcCopyMessage, setVlcCopyMessage] = useState<string>()
+  const vlcHandoffUrl = vlcStreamHandoffUrl(url)
+  useEffect(() => {
+    setVlcFallbackVisible(false)
+    setVlcCopyMessage(undefined)
+  }, [url])
   const trackMenuPanelId = `player-track-menu-${useId()}`
   const trackMenuTitleId = `${trackMenuPanelId}-title`
   const trackMenuPanel = useRef<HTMLDivElement>(null)
@@ -434,6 +443,21 @@ function WebPlayer({
       void saveProgress(video.currentTime, video.duration, true).catch(() => undefined)
     }
     onClose()
+  }
+
+  const copySelectedStreamLink = async () => {
+    const directUrl = directVlcMediaUrl(url)
+    if (!directUrl) {
+      setVlcCopyMessage("This source cannot be handed off as a direct web stream.")
+      return
+    }
+
+    try {
+      await navigator.clipboard.writeText(directUrl)
+      setVlcCopyMessage("Selected stream link copied. Paste it into VLC.")
+    } catch {
+      setVlcCopyMessage("This browser did not allow copying the link. Try opening VLC again.")
+    }
   }
 
   const retryPlayback = () => {
@@ -1463,6 +1487,20 @@ function WebPlayer({
           >
             <Languages size={21} />
           </Control>
+          {vlcHandoffUrl && (
+            <a
+              href={vlcHandoffUrl}
+              className="grid size-11 shrink-0 place-items-center rounded-lg text-zinc-200 hover:bg-white/15 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+              aria-label="Open selected stream in VLC"
+              title="Open selected stream in VLC"
+              onClick={() => {
+                setVlcCopyMessage(undefined)
+                setVlcFallbackVisible(true)
+              }}
+            >
+              <ExternalLink size={21} />
+            </a>
+          )}
           <Control
             label={`Subtitles: ${selectedSubtitleLabel}`}
             active={trackMenu === "subtitles"}
@@ -1487,6 +1525,39 @@ function WebPlayer({
           />
         </div>
       </div>
+      {vlcFallbackVisible && (
+        <div className="absolute bottom-24 left-3 right-3 z-20 mx-auto max-w-lg rounded-xl border border-white/15 bg-zinc-950/95 p-4 shadow-2xl sm:bottom-28">
+          <p className="text-sm font-medium text-zinc-100">VLC handoff</p>
+          <p className="mt-1 text-xs leading-5 text-zinc-400">
+            If VLC did not open, copy the selected stream link and paste it into VLC. The link is
+            not displayed or sent to Streamspace.
+          </p>
+          {vlcCopyMessage && (
+            <p className="mt-2 text-xs text-zinc-300" role="status">
+              {vlcCopyMessage}
+            </p>
+          )}
+          <div className="mt-3 flex gap-2">
+            <button
+              type="button"
+              className="min-h-11 rounded-lg bg-white/10 px-3 text-xs font-semibold text-white hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+              onClick={() => void copySelectedStreamLink()}
+            >
+              Copy link for VLC
+            </button>
+            <button
+              type="button"
+              className="min-h-11 rounded-lg px-3 text-xs text-zinc-300 hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+              onClick={() => {
+                setVlcFallbackVisible(false)
+                setVlcCopyMessage(undefined)
+              }}
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
       {/* Shows with the bottom controls; not positioned, so the bar places itself against the shell. */}
       <div className="web-player-controls opacity-0 transition group-hover:opacity-100 focus-within:opacity-100">
         <DesktopPlayerChromeTop
