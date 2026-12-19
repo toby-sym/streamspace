@@ -77,7 +77,7 @@ sleep 1
 adb pull "$device_video" "$capture_dir/streamspace-phone-playback.mp4" || true
 adb pull "$device_recorder_log" "$capture_dir/screenrecord.log" || true
 screenshot_status=0
-adb exec-out run-as "$app_package" cat "/sdcard/Android/data/$app_package/files/streamspace-phone-player.png" \
+adb exec-out run-as "$app_package" cat files/streamspace-phone-player.png \
   > "$capture_dir/streamspace-phone-player.png" || screenshot_status=$?
 
 cat > "$capture_dir/README.txt" <<'EOF'
