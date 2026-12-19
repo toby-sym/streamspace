@@ -4,8 +4,10 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -131,8 +133,20 @@ class OfflineExperienceTest {
                 compose.onAllNodes(hasContentDescription("Interstellar")).fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithContentDescription("Interstellar").assertIsDisplayed()
-            val screenshot = instrumentation.uiAutomation.takeScreenshot()
-                ?: error("Unable to capture the Android TV navigation screen")
+            compose.onNodeWithText("Library").assertIsSelected()
+            // Capture the Compose tree directly while the Library destination is
+            // still active. UiAutomation.takeScreenshot() returned an all-black
+            // frame on the hosted Android TV emulator despite passing semantics.
+            val screenshot = compose.onRoot().captureToImage().asAndroidBitmap()
+            val brightPixels = (0 until screenshot.height).sumOf { y ->
+                (0 until screenshot.width).count { x ->
+                    val pixel = screenshot.getPixel(x, y)
+                    Color.red(pixel) > 80 || Color.green(pixel) > 80 || Color.blue(pixel) > 80
+                }
+            }
+            check(brightPixels > screenshot.width * screenshot.height / 100) {
+                "Android TV Library screenshot appears blank ($brightPixels visible pixels)"
+            }
             val destination = File(instrumentation.targetContext.filesDir, "streamspace-tv-navigation.png")
             val written = try {
                 destination.outputStream().use { screenshot.compress(Bitmap.CompressFormat.PNG, 100, it) }
