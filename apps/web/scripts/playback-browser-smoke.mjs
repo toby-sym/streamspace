@@ -271,8 +271,8 @@ try {
     if (child === chrome && process.platform !== "win32" && child.pid) {
       try {
         process.kill(-child.pid, "SIGTERM")
-      } catch (error) {
-        if (error.code !== "ESRCH") throw error
+      } catch {
+        child.kill("SIGTERM")
       }
     } else {
       child.kill("SIGTERM")
