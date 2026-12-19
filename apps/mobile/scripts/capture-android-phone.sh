@@ -14,8 +14,7 @@ test_status=0
 (
   cd "$repo_root/apps/mobile"
   CONDUIT_P2P=1 ./gradlew --no-daemon :composeApp:connectedDebugAndroidTest \
-    -Pandroid.testInstrumentationRunnerArguments.class=media.conduit.mobile.P2pPlaybackTest#media3PlaysAndSeeksSyntheticFixture \
-    -Pandroid.testInstrumentationRunnerArguments.captureScreenshot=true
+    -Pandroid.testInstrumentationRunnerArguments.class=media.conduit.mobile.P2pPlaybackTest#media3PlaysAndSeeksSyntheticFixture
 ) || test_status=$?
 
 adb shell kill -2 "$recorder_pid" >/dev/null 2>&1 || true

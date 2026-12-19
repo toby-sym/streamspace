@@ -97,19 +97,17 @@ class P2pPlaybackTest {
             compose.runOnIdle { command = SequencedPlaybackCommand(2, PlaybackCommand.Pause) }
             compose.waitUntil(10_000) { !state.playing }
             assertNull(state.error)
-            if (InstrumentationRegistry.getArguments().getString("captureScreenshot") == "true") {
-                compose.waitForIdle()
-                val screenshot = instrumentation.uiAutomation.takeScreenshot()
-                    ?: error("Unable to capture the synthetic player screen")
-                val directory = requireNotNull(instrumentation.targetContext.getExternalFilesDir(null))
-                val destination = File(directory, "streamspace-phone-player.png")
-                val written = try {
-                    destination.outputStream().use { screenshot.compress(Bitmap.CompressFormat.PNG, 100, it) }
-                } finally {
-                    screenshot.recycle()
-                }
-                check(written) { "Unable to write the synthetic player screenshot" }
+            compose.waitForIdle()
+            val screenshot = instrumentation.uiAutomation.takeScreenshot()
+                ?: error("Unable to capture the synthetic player screen")
+            val directory = requireNotNull(instrumentation.targetContext.getExternalFilesDir(null))
+            val destination = File(directory, "streamspace-phone-player.png")
+            val written = try {
+                destination.outputStream().use { screenshot.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            } finally {
+                screenshot.recycle()
             }
+            check(written) { "Unable to write the synthetic player screenshot" }
         } finally {
             server.close()
             serving.join(2_000)
