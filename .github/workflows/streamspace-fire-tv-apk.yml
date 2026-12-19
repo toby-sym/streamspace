@@ -21,7 +21,6 @@ jobs:
     env:
       CONDUIT_APPLICATION_ID: uk.co.tobysym.streamspace
       CONDUIT_P2P: "1"
-      CONDUIT_VERSION_CODE: ${{ 1000000 + github.run_number }}
       CONDUIT_VERSION_NAME: 0.1.0
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -56,6 +55,16 @@ jobs:
         uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
         with:
           tool: cargo-ndk@3.5.4
+      - name: Set a unique Android build code
+        shell: bash
+        run: |
+          set -euo pipefail
+          build_code=$((1000000 + GITHUB_RUN_NUMBER))
+          if (( build_code > 2100000000 )); then
+            echo "::error::Android version code exceeds the platform limit"
+            exit 1
+          fi
+          echo "CONDUIT_VERSION_CODE=$build_code" >> "$GITHUB_ENV"
       - name: Require the existing Android release signing key
         shell: bash
         run: |
