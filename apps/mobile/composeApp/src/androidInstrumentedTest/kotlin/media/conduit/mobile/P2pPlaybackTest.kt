@@ -97,7 +97,7 @@ class P2pPlaybackTest {
             compose.runOnIdle { command = SequencedPlaybackCommand(2, PlaybackCommand.Pause) }
             compose.waitUntil(10_000) { !state.playing }
             assertNull(state.error)
-            if (instrumentation.arguments.getString("captureScreenshot") == "true") {
+            if (InstrumentationRegistry.getArguments().getString("captureScreenshot") == "true") {
                 compose.waitForIdle()
                 val screenshot = instrumentation.uiAutomation.takeScreenshot()
                     ?: error("Unable to capture the synthetic player screen")
