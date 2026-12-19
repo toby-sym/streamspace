@@ -5,11 +5,13 @@ mode=${1:?Usage: capture-android-tv.sh navigation|playback}
 case "$mode" in
   navigation)
     test_class=media.conduit.mobile.OfflineExperienceTest#televisionRemoteCanNavigateFromHomeToLibrary
+    visual_test_class=media.conduit.mobile.OfflineExperienceTest#televisionLibraryCanBeCapturedWhileVisible
     screenshot_name=streamspace-tv-navigation.png
     output_name=streamspace-tv-navigation.mp4
     ;;
   playback)
     test_class=media.conduit.mobile.P2pPlaybackTest#media3PlaysAndSeeksSyntheticFixture
+    visual_test_class=
     screenshot_name=streamspace-tv-player.png
     output_name=streamspace-tv-playback.mp4
     ;;
@@ -111,8 +113,18 @@ if ! adb shell "kill -0 $recorder_pid" >/dev/null 2>&1; then
   exit 1
 fi
 
-adb shell am instrument -w -r -e class "$test_class" -e captureDevice tv \
-  "$test_package/$runner_class" > "$capture_dir/instrumentation.txt" 2>&1 || test_status=$?
+run_instrumentation() {
+  class_name=$1
+  {
+    printf '\n=== %s ===\n' "$class_name"
+    adb shell am instrument -w -r -e class "$class_name" -e captureDevice tv \
+      "$test_package/$runner_class"
+  } >> "$capture_dir/instrumentation.txt" 2>&1 || test_status=$?
+}
+run_instrumentation "$test_class"
+if [ -n "$visual_test_class" ]; then
+  run_instrumentation "$visual_test_class"
+fi
 cat "$capture_dir/instrumentation.txt"
 
 adb shell kill -2 "$recorder_pid" >/dev/null 2>&1 || true
@@ -134,23 +146,33 @@ H.264/AAC media only. It does not use a production server or add-on and
 does not prove behavior on a physical television device.
 EOF
 
+if [ -s "$capture_dir/$screenshot_name" ]; then
+  python3 - "$capture_dir/$screenshot_name" <<'PY'
+import sys
+from pathlib import Path
+
+png_path = Path(sys.argv[1])
+if png_path.read_bytes()[:8] != b"\x89PNG\r\n\x1a\n":
+    raise SystemExit("Android TV screenshot is not a PNG image")
+print(f"Verified Android TV screenshot PNG ({png_path.stat().st_size} bytes)")
+PY
+fi
+
 if [ "$test_status" -eq 0 ]; then
   test -s "$capture_dir/$output_name"
   test -s "$capture_dir/$screenshot_name"
   test "$screenshot_status" -eq 0
-  python3 - "$capture_dir/$screenshot_name" "$capture_dir/$output_name" <<'PY'
+  python3 - "$capture_dir/$output_name" <<'PY'
 import sys
 from pathlib import Path
 
-png_path, mp4_path = map(Path, sys.argv[1:])
-if png_path.read_bytes()[:8] != b"\x89PNG\r\n\x1a\n":
-    raise SystemExit("Android TV screenshot is not a PNG image")
+mp4_path = Path(sys.argv[1])
 recording = mp4_path.read_bytes()
 if len(recording) < 1_000 or recording[4:8] != b"ftyp":
     raise SystemExit("Android TV screen recording is not a valid MP4 container")
 if any(box not in recording for box in (b"moov", b"mdat", b"avc1")):
     raise SystemExit("Android TV MP4 is missing movie, media, or H.264 video data")
-print(f"Verified paired Android TV capture: PNG screenshot and H.264 MP4 container ({len(recording)} bytes)")
+print(f"Verified Android TV H.264 MP4 container ({len(recording)} bytes)")
 PY
 fi
 if [ "$test_status" -ne 0 ]; then

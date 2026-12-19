@@ -135,27 +135,52 @@ class OfflineExperienceTest {
             }
             compose.onNodeWithContentDescription("Interstellar").assertIsDisplayed()
             compose.onNodeWithText("Library").assertIsSelected()
-            // Capture the Compose tree directly while the Library destination is
-            // still active. UiAutomation.takeScreenshot() returned an all-black
-            // frame on the hosted Android TV emulator despite passing semantics.
-            val screenshot = compose.onRoot().captureToImage().asAndroidBitmap()
-            val brightPixels = (0 until screenshot.height).sumOf { y ->
-                (0 until screenshot.width).count { x ->
-                    val pixel = screenshot.getPixel(x, y)
-                    Color.red(pixel) > 80 || Color.green(pixel) > 80 || Color.blue(pixel) > 80
-                }
-            }
-            check(brightPixels > screenshot.width * screenshot.height / 100) {
-                "Android TV Library screenshot appears blank ($brightPixels visible pixels)"
-            }
-            val destination = File(instrumentation.targetContext.filesDir, "streamspace-tv-navigation.png")
-            val written = try {
-                destination.outputStream().use { screenshot.compress(Bitmap.CompressFormat.PNG, 100, it) }
-            } finally {
-                screenshot.recycle()
-            }
-            check(written) { "Unable to write the Android TV navigation screenshot" }
+            captureTvLibraryScreenshot(instrumentation)
         }
+    }
+
+    @Test
+    fun televisionLibraryCanBeCapturedWhileVisible() {
+        org.junit.Assume.assumeTrue(
+            "Library capture is exercised on an Android TV system image",
+            InstrumentationRegistry.getInstrumentation().targetContext.isTelevision(),
+        )
+        seedAccount()
+        ActivityScenario.launch(MainActivity::class.java).use {
+            compose.waitUntil(20_000) {
+                compose.onAllNodes(hasContentDescription("Arrival")).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Library").performClick()
+            compose.waitUntil(20_000) {
+                compose.onAllNodes(hasContentDescription("Interstellar")).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Library").assertIsSelected()
+            compose.onNodeWithContentDescription("Interstellar").assertIsDisplayed()
+            captureTvLibraryScreenshot(InstrumentationRegistry.getInstrumentation())
+        }
+    }
+
+    private fun captureTvLibraryScreenshot(instrumentation: android.app.Instrumentation) {
+        // Capture the Compose tree directly while Library is still active.
+        // UiAutomation.takeScreenshot() returned an all-black frame on the
+        // hosted Android TV emulator despite passing semantics.
+        val screenshot = compose.onRoot().captureToImage().asAndroidBitmap()
+        val brightPixels = (0 until screenshot.height).sumOf { y ->
+            (0 until screenshot.width).count { x ->
+                val pixel = screenshot.getPixel(x, y)
+                Color.red(pixel) > 80 || Color.green(pixel) > 80 || Color.blue(pixel) > 80
+            }
+        }
+        check(brightPixels > screenshot.width * screenshot.height / 100) {
+            "Android TV Library screenshot appears blank ($brightPixels visible pixels)"
+        }
+        val destination = File(instrumentation.targetContext.filesDir, "streamspace-tv-navigation.png")
+        val written = try {
+            destination.outputStream().use { screenshot.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        } finally {
+            screenshot.recycle()
+        }
+        check(written) { "Unable to write the Android TV Library screenshot" }
     }
 
     private fun seedAccount(
