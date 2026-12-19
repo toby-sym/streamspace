@@ -21,6 +21,8 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.runtime.CompositionLocalProvider
 import media.conduit.mobile.account.MobileOAuthCallbacks
+import media.conduit.mobile.foundation.DefaultServerEndpoint
+import media.conduit.mobile.foundation.ServerEndpoint
 import media.conduit.mobile.tv.ConduitTvPresentation
 import media.conduit.mobile.tv.isTelevision
 import java.lang.ref.WeakReference
@@ -45,7 +47,11 @@ class MainActivity : ComponentActivity() {
         )
         MobileOAuthCallbacks.capture(intent)
         val tv = ConduitTvPresentation.takeIf { isTelevision() }
-        setContent { CompositionLocalProvider(LocalTvPresentation provides tv) { App() } }
+        val fixtureUrl = if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+            intent.getStringExtra(EXTRA_TEST_SERVER_URL)
+        } else null
+        val endpoint = fixtureUrl?.let { ServerEndpoint(it, "Local test fixture") } ?: DefaultServerEndpoint
+        setContent { CompositionLocalProvider(LocalTvPresentation provides tv) { StreamspaceApp(endpoint) } }
     }
 
     internal fun setConduitImmersivePlayback(enabled: Boolean) {
@@ -192,6 +198,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val ACTION_TOGGLE_PLAYBACK = "media.conduit.mobile.action.TOGGLE_PLAYBACK"
+        internal const val EXTRA_TEST_SERVER_URL = "media.streamspace.test.SERVER_URL"
     }
 }
 

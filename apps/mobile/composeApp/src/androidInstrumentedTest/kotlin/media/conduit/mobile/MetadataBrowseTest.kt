@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import android.content.Intent
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -86,9 +87,10 @@ class MetadataBrowseTest {
             SessionVault(secure).apply { save(session); saveBootstrap(session, bootstrap) }
             ProfileSyncRepository(ConduitApi(), secure, profileCacheScope(endpoint.baseUrl, "fixture@example.test"))
                 .save(ProfileSnapshot("profile", listOf(addon), emptyList(), emptyList(), emptyList(), emptyList()))
-            ActivityScenario.launch<FixtureAppActivity>(FixtureAppActivity.intent(
-                InstrumentationRegistry.getInstrumentation().targetContext, endpoint,
-            )).use {
+            ActivityScenario.launch<MainActivity>(Intent(
+                InstrumentationRegistry.getInstrumentation().targetContext,
+                MainActivity::class.java,
+            ).putExtra(MainActivity.EXTRA_TEST_SERVER_URL, endpoint.baseUrl)).use {
                 compose.waitUntil(15_000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
                 compose.onNode(hasSetTextAction()).performTextReplacement("Original show")
                 waitForText("Shows · Series · Fixture")
