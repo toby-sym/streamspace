@@ -27,6 +27,20 @@ class AndroidReleaseVersionTests(unittest.TestCase):
         self.assertEqual(result["version_code"], 1_000_002)
         self.assertFalse(result["already_published"])
 
+    def test_github_matching_ref_objects_count_toward_next_version(self):
+        result = resolve_release_version(
+            [],
+            [{"ref": "refs/tags/android/v0.1.0", "object": {"type": "commit"}}],
+            SHA,
+            "",
+            2,
+        )
+        self.assertEqual(result["tag"], "android/v0.1.1")
+
+    def test_unsupported_github_tag_ref_shape_fails_closed(self):
+        with self.assertRaisesRegex(ValueError, "unsupported shape"):
+            resolve_release_version([], [{"name": "refs/tags/android/v0.1.0"}], SHA, "", 2)
+
     def test_explicit_version_must_be_valid_and_increase(self):
         existing = [{"tag_name": "android/v0.1.0", "body": "legacy release", "draft": False}]
         result = resolve_release_version(existing, [], SHA, "0.2.0", 3)
