@@ -1,0 +1,56 @@
+name: Streamspace candidate image check
+
+on:
+  push:
+    branches:
+      - feature/streamspace-release-baseline
+
+permissions:
+  contents: read
+
+concurrency:
+  group: candidate-image-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-images:
+    if: >-
+      github.repository == 'toby-sym/streamspace' &&
+      github.ref == 'refs/heads/feature/streamspace-release-baseline' &&
+      github.event_name == 'push'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      POSTGRES_PASSWORD: compose-preflight-only
+      BETTER_AUTH_SECRET: compose-preflight-only
+      ADDON_ENCRYPTION_KEY: 0000000000000000000000000000000000000000000000000000000000000000
+      CONDUIT_URL: https://streamspace.example.invalid
+      CONDUIT_BOOTSTRAP_MODE: manual
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate Compose and build both candidate images
+        env:
+          EXPECTED_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+
+          # Check retired-token/manual mode and initial setup-token mode using
+          # disposable values only. The server separately enforces the token.
+          env -u CONDUIT_BOOTSTRAP_TOKEN \
+            docker compose --env-file /dev/null -f compose.yaml config --quiet
+          env CONDUIT_BOOTSTRAP_MODE=setup-token \
+            CONDUIT_BOOTSTRAP_TOKEN=compose-preflight-only \
+            docker compose --env-file /dev/null -f compose.yaml config --quiet
+
+          docker compose --env-file /dev/null -f compose.yaml config --format json |
+            python3 -c 'import json,sys; s=json.load(sys.stdin)["services"]; assert s["postgres"].get("image")=="postgres:17-alpine"; assert s["server"]["build"]["target"]=="server"; assert s["web"]["build"]["target"]=="web-coolify"; assert all(not s[n].get("ports") for n in ("postgres","server","web")); assert all(not s[n].get("image") for n in ("server","web")); print("Compose targets and private service ports validated")'
+
+          # Build locally on this ephemeral runner; no registry login, cache
+          # export, image push, or deployment is configured.
+          docker compose --env-file /dev/null -f compose.yaml build --pull --no-cache server web
