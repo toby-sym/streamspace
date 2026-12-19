@@ -156,7 +156,7 @@ describe("browser player shortcuts", () => {
       if (originalClipboard) {
         Object.defineProperty(navigator, "clipboard", originalClipboard)
       } else {
-        delete (navigator as Navigator & { clipboard?: Clipboard }).clipboard
+        Reflect.deleteProperty(navigator, "clipboard")
       }
     }
   })
