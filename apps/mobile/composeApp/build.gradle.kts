@@ -131,7 +131,6 @@ sqldelight {
 android {
     namespace = "media.conduit.mobile"
     compileSdk = 36
-    sourceSets["main"].res.srcDir("../../desktop/icons/android")
     val releaseSigning = if (
         androidReleaseKeystore != null &&
         androidReleaseStorePassword != null &&
@@ -148,7 +147,7 @@ android {
         null
     }
     defaultConfig {
-        applicationId = providers.environmentVariable("CONDUIT_APPLICATION_ID").orElse("media.conduit.mobile").get()
+        applicationId = providers.environmentVariable("CONDUIT_APPLICATION_ID").orElse("uk.co.tobysym.streamspace").get()
         minSdk = 26
         targetSdk = 36
         versionCode = providers.environmentVariable("CONDUIT_VERSION_CODE").orNull?.toIntOrNull() ?: 1
