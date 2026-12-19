@@ -7,9 +7,9 @@ import android.graphics.Paint
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -114,8 +114,12 @@ class OfflineExperienceTest {
         )
         seedAccount()
         ActivityScenario.launch(MainActivity::class.java).use {
-            compose.waitForIdle()
-            compose.onRoot().assertIsDisplayed()
+            // Wait for Home's first real, focusable title before sending remote keys.
+            // A root-only wait can pass while profile restoration and the initial
+            // focus request are still pending, making the D-pad sequence a no-op.
+            compose.waitUntil(20_000) {
+                compose.onAllNodes(hasContentDescription("Arrival")).fetchSemanticsNodes().isNotEmpty()
+            }
 
             val instrumentation = InstrumentationRegistry.getInstrumentation()
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT)
@@ -123,10 +127,10 @@ class OfflineExperienceTest {
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
 
-            compose.waitUntil(15_000) {
-                compose.onAllNodes(androidx.compose.ui.test.hasText("Interstellar")).fetchSemanticsNodes().isNotEmpty()
+            compose.waitUntil(20_000) {
+                compose.onAllNodes(hasContentDescription("Interstellar")).fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onNodeWithText("Interstellar").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Interstellar").assertIsDisplayed()
         }
     }
 
