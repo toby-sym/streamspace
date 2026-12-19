@@ -223,7 +223,7 @@ async function testMixedContentGuidance(port) {
 
 let chrome
 try {
-  requireCommand("openssl")
+  requireCommand("openssl", ["version"])
   requireCommand("ffmpeg", ["-version"])
   const browser = findBrowser()
   const cert = spawnSync(
