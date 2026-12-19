@@ -19,6 +19,7 @@ import kotlinx.serialization.json.jsonObject
 import media.conduit.mobile.account.*
 import media.conduit.mobile.foundation.AndroidSecureStore
 import media.conduit.mobile.foundation.ServerEndpoint
+import media.conduit.mobile.tv.isTelevision
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -106,6 +107,10 @@ class OfflineExperienceTest {
 
     @Test
     fun televisionRemoteCanNavigateFromHomeToLibraryAndHistory() {
+        org.junit.Assume.assumeTrue(
+            "D-pad navigation is exercised on an Android TV system image",
+            InstrumentationRegistry.getInstrumentation().targetContext.isTelevision(),
+        )
         seedAccount()
         ActivityScenario.launch(MainActivity::class.java).use {
             compose.waitUntil(15_000) {
