@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.content.Intent
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -63,9 +64,7 @@ class OfflineExperienceTest {
                 Json.parseToJsonElement("""{"name":"Fixture","catalogs":[{"id":"test","type":"movie"}]}""").jsonObject,
                 position = 0, enabled = true)
             seedAccount(endpoint, listOf(addon))
-            ActivityScenario.launch<FixtureAppActivity>(FixtureAppActivity.intent(
-                InstrumentationRegistry.getInstrumentation().targetContext, endpoint,
-            )).use {
+            ActivityScenario.launch<MainActivity>(fixtureIntent(endpoint)).use {
                 assertTrue("Home catalog request started", catalogRequested.await(15, TimeUnit.SECONDS))
                 compose.onNodeWithText("LOADING YOUR HOME").assertIsDisplayed()
                 release.countDown()
@@ -85,9 +84,7 @@ class OfflineExperienceTest {
     fun coldLaunchStartsOnHomeAndKeepsCachedLibraryAndHistoryAccessible() {
         seedAccount()
         val endpoint = ServerEndpoint("http://127.0.0.1:18745", "Local hardening fixture")
-        ActivityScenario.launch<FixtureAppActivity>(FixtureAppActivity.intent(
-            InstrumentationRegistry.getInstrumentation().targetContext, endpoint,
-        )).use {
+        ActivityScenario.launch<MainActivity>(fixtureIntent(endpoint)).use {
             compose.waitUntil(15_000) { compose.onAllNodes(androidx.compose.ui.test.hasText("Offline · showing saved activity")).fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithText("Home").assertIsSelected()
             compose.onNodeWithText("Library").performClick()
@@ -152,5 +149,10 @@ class OfflineExperienceTest {
         ProfileSyncRepository(ConduitApi(), secure, scope).save(ProfileSnapshot("issue45-profile", addons, library, history, history, history))
         secure.put("profile.snapshot.time.v1.${scope.length}:$scope.issue45-profile", "2026-10-05T15:42:00Z")
     }
+
+    private fun fixtureIntent(endpoint: ServerEndpoint) = Intent(
+        InstrumentationRegistry.getInstrumentation().targetContext,
+        MainActivity::class.java,
+    ).putExtra(MainActivity.EXTRA_TEST_SERVER_URL, endpoint.baseUrl)
 
 }
