@@ -796,7 +796,7 @@ class ConduitApi(private val client: HttpClient = createPlatformHttpClient()) {
             buildJsonObject {
                 put("email", email.trim())
                 put("password", password)
-                put("name", "conduit account")
+                put("name", "Streamspace account")
             },
         )
     }
