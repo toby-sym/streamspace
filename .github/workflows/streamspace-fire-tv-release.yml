@@ -250,6 +250,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
           script: |
+            exec bash -euo pipefail <<'BASH'
             set -euo pipefail
             apk="$RUNNER_TEMP/streamspace-fire-tv/Streamspace-Android-TV.apk"
             test -s "$apk"
@@ -269,6 +270,7 @@ jobs:
             adb shell dumpsys activity activities \
               | grep -E 'mResumedActivity|topResumedActivity' || true
             exit 1
+            BASH
       - name: Record emulator result
         run: echo "Android TV emulator installed the signed APK and resumed its Leanback activity. This is not physical Fire TV evidence." >> "$GITHUB_STEP_SUMMARY"
 
