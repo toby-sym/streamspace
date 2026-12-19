@@ -17,10 +17,11 @@ import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.net.InetAddress
+import java.net.ServerSocket
 import java.net.URL
 
-/** Exercises the packaged JNI engine against the developer's isolated swarm,
- * then decodes real video with both native Android players. */
+/** Exercises native Android playback with a local generated clip and optional isolated P2P fixtures. */
 @RunWith(AndroidJUnit4::class)
 class P2pPlaybackTest {
     @get:Rule val compose = createComposeRule()
@@ -29,6 +30,78 @@ class P2pPlaybackTest {
 
     @Test fun media3StreamsAndSeeks() = exercise(AndroidPlaybackEngine.Media3)
     @Test fun libmpvStreamsAndSeeks() = exercise(AndroidPlaybackEngine.Libmpv)
+
+    /** Uses the locally generated H.264/AAC test pattern, never a third-party stream. */
+    @Test fun media3PlaysAndSeeksSyntheticFixture() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val media = instrumentation.context.assets.open("streamspace-synthetic-tv.mp4").use { it.readBytes() }
+        val server = ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"))
+        val serving = Thread {
+            while (!server.isClosed) {
+                val socket = runCatching { server.accept() }.getOrNull() ?: break
+                socket.use { client ->
+                    val reader = client.getInputStream().bufferedReader()
+                    val requestLine = reader.readLine().orEmpty()
+                    val headers = mutableListOf<String>()
+                    while (true) {
+                        val line = reader.readLine() ?: break
+                        if (line.isEmpty()) break
+                        headers += line
+                    }
+                    val range = headers.firstOrNull { it.startsWith("range:", ignoreCase = true) }
+                        ?.substringAfter("bytes=", "")?.substringBefore('-')?.toLongOrNull()
+                    val start = range?.coerceIn(0L, media.lastIndex.toLong())?.toInt() ?: 0
+                    val length = media.size - start
+                    val response = buildString {
+                        append("HTTP/1.1 ${if (range == null) "200 OK" else "206 Partial Content"}\r\n")
+                        append("Content-Type: video/mp4\r\nAccept-Ranges: bytes\r\n")
+                        append("Content-Length: $length\r\n")
+                        if (range != null) append("Content-Range: bytes $start-${media.lastIndex}/${media.size}\r\n")
+                        append("Connection: close\r\n\r\n")
+                    }
+                    val output = client.getOutputStream()
+                    output.write(response.toByteArray(Charsets.US_ASCII))
+                    if (!requestLine.startsWith("HEAD ")) output.write(media, start, length)
+                    output.flush()
+                }
+            }
+        }
+        serving.isDaemon = true
+        serving.start()
+        try {
+            compose.setContent {
+                ConduitTheme(amoledBlack = true) {
+                    NativePlayer(
+                        url = "http://127.0.0.1:${server.localPort}/streamspace-synthetic-tv.mp4",
+                        active = true,
+                        loadId = "synthetic-tv-fixture",
+                        androidPlaybackEngine = AndroidPlaybackEngine.Media3,
+                        command = command,
+                        contentTitle = "Synthetic playback fixture",
+                        modifier = Modifier.fillMaxSize(),
+                        onState = { state = it },
+                    )
+                }
+            }
+            compose.waitUntil(30_000) { state.error != null || (state.videoWidth > 0 && state.durationMs >= 5_000) }
+            assertNull(state.error)
+            assertEquals(NativePlaybackEngine.Media3, state.engine)
+            compose.waitUntil(10_000) { state.error != null || state.positionMs >= 500 }
+            assertNull(state.error)
+
+            compose.runOnIdle { command = SequencedPlaybackCommand(1, PlaybackCommand.SeekTo(3_000)) }
+            compose.waitUntil(10_000) { state.error != null || state.positionMs in 3_000..5_000 }
+            assertNull(state.error)
+            compose.runOnIdle { command = SequencedPlaybackCommand(2, PlaybackCommand.Pause) }
+            compose.waitUntil(10_000) { !state.playing }
+            assertNull(state.error)
+        } finally {
+            compose.setContent { }
+            compose.waitForIdle()
+            server.close()
+            serving.join(2_000)
+        }
+    }
 
     private fun exercise(engine: AndroidPlaybackEngine) {
         assumeTrue(p2pCompiled)

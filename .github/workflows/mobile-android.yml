@@ -112,7 +112,10 @@ jobs:
           arch: x86_64
           target: android-tv
           disable-animations: true
-          script: cd apps/mobile && CONDUIT_P2P=1 ./gradlew --no-daemon :composeApp:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=media.conduit.mobile.OfflineExperienceTest#televisionRemoteCanNavigateFromHomeToLibrary
+          script: >-
+            cd apps/mobile &&
+            CONDUIT_P2P=1 ./gradlew --no-daemon :composeApp:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=media.conduit.mobile.OfflineExperienceTest#televisionRemoteCanNavigateFromHomeToLibrary &&
+            CONDUIT_P2P=1 ./gradlew --no-daemon :composeApp:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=media.conduit.mobile.P2pPlaybackTest#media3PlaysAndSeeksSyntheticFixture
       - name: Verify APK identity, ABIs, and phone/TV launcher metadata
         run: |
           mkdir -p "$RUNNER_TEMP/streamspace-android"

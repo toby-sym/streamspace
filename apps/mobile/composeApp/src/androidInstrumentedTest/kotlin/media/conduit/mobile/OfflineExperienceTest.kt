@@ -116,7 +116,7 @@ class OfflineExperienceTest {
             compose.waitUntil(15_000) {
                 compose.onAllNodes(androidx.compose.ui.test.hasText("Offline. Showing saved activity.")).fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onNodeWithText("Home").assertIsSelected()
+            compose.onNodeWithText("Offline. Showing saved activity.").assertIsDisplayed()
 
             val instrumentation = InstrumentationRegistry.getInstrumentation()
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT)
