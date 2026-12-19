@@ -23,6 +23,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import android.view.KeyEvent
 import java.io.File
 import java.net.ServerSocket
 import java.util.concurrent.CountDownLatch
@@ -100,6 +101,28 @@ class OfflineExperienceTest {
             compose.waitUntil(15_000) { compose.onAllNodes(androidx.compose.ui.test.hasText("Offline · showing saved activity")).fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithText("Home").assertIsSelected()
             compose.onNodeWithText("Offline · showing saved activity").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun televisionRemoteCanNavigateFromHomeToLibraryAndHistory() {
+        seedAccount()
+        ActivityScenario.launch(MainActivity::class.java).use {
+            compose.waitUntil(15_000) {
+                compose.onAllNodes(androidx.compose.ui.test.hasText("Offline · showing saved activity")).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Home").assertIsSelected()
+
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT)
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+
+            compose.waitUntil(15_000) {
+                compose.onAllNodes(androidx.compose.ui.test.hasText("Watch history")).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Watch history").assertIsDisplayed()
         }
     }
 
