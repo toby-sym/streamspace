@@ -249,28 +249,9 @@ jobs:
           target: android-tv
           emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
-          script: |
-            exec bash -euo pipefail <<'BASH'
-            set -euo pipefail
-            apk="$RUNNER_TEMP/streamspace-fire-tv/Streamspace-Android-TV.apk"
-            test -s "$apk"
-            adb install -r "$apk"
-            adb shell am start -a android.intent.action.MAIN \
-              -c android.intent.category.LEANBACK_LAUNCHER \
-              -n uk.co.tobysym.streamspace/media.conduit.mobile.MainActivity
-            for attempt in $(seq 1 30); do
-              if adb shell dumpsys activity activities \
-                | grep -E 'mResumedActivity|topResumedActivity' \
-                | grep -q 'media.conduit.mobile.MainActivity'; then
-                echo "Signed Streamspace APK installed and its Leanback activity resumed on the emulator."
-                exit 0
-              fi
-              sleep 1
-            done
-            adb shell dumpsys activity activities \
-              | grep -E 'mResumedActivity|topResumedActivity' || true
-            exit 1
-            BASH
+          working-directory: ${{ runner.temp }}/streamspace-fire-tv
+          script: >-
+            bash -euo pipefail -c 'apk="./Streamspace-Android-TV.apk"; test -s "$apk"; adb install -r "$apk"; adb shell am start -a android.intent.action.MAIN -c android.intent.category.LEANBACK_LAUNCHER -n uk.co.tobysym.streamspace/media.conduit.mobile.MainActivity; for attempt in $(seq 1 30); do if adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity" | grep -q "media.conduit.mobile.MainActivity"; then echo "Signed Streamspace APK installed and its Leanback activity resumed on the emulator."; exit 0; fi; sleep 1; done; adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity" || true; exit 1'
       - name: Record emulator result
         run: echo "Android TV emulator installed the signed APK and resumed its Leanback activity. This is not physical Fire TV evidence." >> "$GITHUB_STEP_SUMMARY"
 
