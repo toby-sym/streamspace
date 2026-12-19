@@ -11,6 +11,8 @@ pub struct StreamBehaviorHints {
     pub filename: Option<String>,
     #[serde(default)]
     pub binge_group: Option<String>,
+    #[serde(default)]
+    pub not_web_ready: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -199,6 +201,16 @@ pub fn rank_streams_with_p2p(
     saved: Option<&PlaybackSource>,
     p2p_available: bool,
 ) -> Vec<usize> {
+    rank_streams_with_readiness(streams, previous, saved, p2p_available, false)
+}
+
+pub fn rank_streams_with_readiness(
+    streams: &[StreamCandidate],
+    previous: Option<&PlaybackSource>,
+    saved: Option<&PlaybackSource>,
+    p2p_available: bool,
+    prefer_web_ready: bool,
+) -> Vec<usize> {
     let target_resolution = previous.and_then(playback_source_resolution);
     let previous_group = previous
         .and_then(|source| source.binge_group.as_deref())
@@ -215,6 +227,7 @@ pub fn rank_streams_with_p2p(
             previous_group
                 .is_none_or(|group| stream_binge_group(&left_stream.stream) != Some(group)),
             previous.is_none_or(|source| source.addon_id != left_stream.addon_id),
+            web_readiness_rank(&left_stream.stream, prefer_web_ready),
             resolution_rank(stream_resolution(&left_stream.stream), target_resolution),
             left,
         );
@@ -225,6 +238,7 @@ pub fn rank_streams_with_p2p(
             previous_group
                 .is_none_or(|group| stream_binge_group(&right_stream.stream) != Some(group)),
             previous.is_none_or(|source| source.addon_id != right_stream.addon_id),
+            web_readiness_rank(&right_stream.stream, prefer_web_ready),
             resolution_rank(stream_resolution(&right_stream.stream), target_resolution),
             right,
         );
@@ -236,6 +250,19 @@ pub fn rank_streams_with_p2p(
         .into_iter()
         .filter(|&index| seen.insert(stream_source_key(&streams[index].stream)))
         .collect()
+}
+
+fn web_readiness_rank(stream: &Stream, prefer_web_ready: bool) -> u8 {
+    if prefer_web_ready
+        && stream
+            .behavior_hints
+            .as_ref()
+            .is_some_and(|hints| hints.not_web_ready)
+    {
+        1
+    } else {
+        0
+    }
 }
 
 pub fn is_playable_stream_url(value: Option<&str>) -> bool {
@@ -606,6 +633,7 @@ mod tests {
         binge.stream.behavior_hints = Some(StreamBehaviorHints {
             filename: None,
             binge_group: Some("show-release".into()),
+            not_web_ready: false,
         });
         let mut lower = candidate("current", "https://example/720");
         lower.stream.name = Some("720p".into());
@@ -628,6 +656,33 @@ mod tests {
         assert_eq!(
             rank_streams(&streams, Some(&previous), Some(&saved)),
             vec![3, 2, 1, 0]
+        );
+    }
+
+    #[test]
+    fn web_ranking_prefers_sources_not_flagged_as_not_web_ready_but_keeps_all_sources() {
+        let mut app_first = candidate("provider", "https://media.example/app-first.mkv");
+        app_first.stream.behavior_hints = Some(StreamBehaviorHints {
+            filename: Some("app-first.mkv".into()),
+            binge_group: None,
+            not_web_ready: true,
+        });
+        let web_ready = candidate("provider", "https://media.example/web-ready.mp4");
+        let streams = vec![app_first, web_ready];
+
+        assert_eq!(rank_streams(&streams, None, None), vec![0, 1]);
+        assert_eq!(
+            rank_streams_with_readiness(&streams, None, None, false, true),
+            vec![1, 0]
+        );
+        assert_eq!(
+            rank_streams_with_readiness(&streams, None, None, false, false),
+            vec![0, 1]
+        );
+        let saved = playback_source("provider".into(), &streams[0].stream);
+        assert_eq!(
+            rank_streams_with_readiness(&streams, None, Some(&saved), false, true),
+            vec![0, 1]
         );
     }
 }

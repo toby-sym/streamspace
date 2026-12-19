@@ -22,6 +22,17 @@ The repeatable Chromium browser check is `node scripts/playback-browser-smoke.mj
 
 The existing `playback-compatibility` and player component tests separately assert unsupported-format/decode guidance and its difference from mixed-content guidance. The browser smoke does not force a codec failure or claim that every browser can decode every container. CI currently runs this browser path in Chromium; a WebKit binary/provider is not configured. This is not a physical iPhone Safari test.
 
+## Physical iPhone Safari checklist
+
+Run this only against a test Streamspace instance and a disposable profile. The app, add-on fixture, and generated media must be reachable from the iPhone over HTTPS with certificates trusted by iOS. The media fixture should be generated H.264/AAC MP4, return `Content-Type: video/mp4`, support byte ranges, and allow the test app origin through CORS. Do not use production accounts, private add-on URLs, or signed real media links.
+
+1. In iPhone Safari, sign into the disposable profile, search for the synthetic title, select its episode and the known HTTPS fixture source.
+2. Confirm the picture appears, playback advances, and seeking moves to a later timestamp. Using Safari Web Inspector from a Mac, confirm the media request goes directly to the fixture host rather than through the app/API origin.
+3. Select the HTTP-only fixture and confirm Streamspace explains mixed content or HTTPS upgrade failure. Confirm no source URL or token is exposed in the error message.
+4. Try a separate authorized clip in a container/codec unsupported by that iOS version. Record the iOS/Safari version and clip's container/codecs; distinguish decode failure from a network/CORS/range failure.
+
+Record whether decode, seek, direct request destination, mixed-content guidance, and unsupported-format guidance each passed. Chromium and WebKitGTK results do not substitute for this physical Safari check.
+
 The fixture server logs destinations separately:
 
 - `127.0.0.1:3003`: synthetic app API and auth responses.

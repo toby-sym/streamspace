@@ -416,6 +416,30 @@ describe("MediaDetails source lifecycle", () => {
     expect(host.textContent).not.toContain("external player")
   })
 
+  it("shows the add-on web-readiness hint while keeping direct browser play available", async () => {
+    const url = "https://media.fixture.invalid/flagged.mp4"
+    mocks.loadStreams.mockResolvedValue([
+      { name: "Provider flagged fixture", url, behaviorHints: { notWebReady: true } },
+    ])
+
+    await render([addon("addon-a")])
+    await click('[data-select-episode="episode-1"]')
+
+    expect(host.querySelector('[data-source-readiness="not-web-ready"]')?.textContent).toContain(
+      "Add-on marks this source as not web-ready",
+    )
+    const play = host.querySelector<HTMLButtonElement>(
+      '[aria-label="Play Provider flagged fixture"]',
+    )
+    expect(play).not.toBeNull()
+    await click('[aria-label="Play Provider flagged fixture"]')
+    expect(
+      host
+        .querySelector("[data-player-selected-source]")
+        ?.getAttribute("data-player-selected-source"),
+    ).toBe(url)
+  })
+
   it("passes the add-on-resolved direct media URL to the player, not the manifest URL", async () => {
     const resolvedMediaUrl =
       "https://media.fixture.invalid/resolved/episode-1.m3u8?sig=fixture-signature%2Fvalue"

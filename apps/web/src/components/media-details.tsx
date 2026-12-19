@@ -817,6 +817,7 @@ export function MediaDetails({
         resolved,
         playing ? playbackSourceForStream(playing) : undefined,
         savedSource,
+        true,
       )[0]
       if (!candidate) {
         showSources("No automatic source was available. Choose a source below.")
@@ -1626,6 +1627,15 @@ function StreamRail({
                   >
                     {compatibility.label}
                   </p>
+                  {stream.behaviorHints?.notWebReady && (
+                    <p
+                      data-source-readiness="not-web-ready"
+                      className="mt-1 text-[10px] leading-4 text-amber-200/90"
+                    >
+                      Add-on marks this source as not web-ready. You can still try it in the
+                      browser.
+                    </p>
+                  )}
                 </div>
                 {playbackUrl ? (
                   <div className="flex shrink-0 gap-1.5">

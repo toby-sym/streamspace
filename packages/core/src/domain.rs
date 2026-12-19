@@ -66,6 +66,8 @@ enum DomainAction {
         saved: Option<PlaybackSource>,
         #[serde(default)]
         p2p_available: bool,
+        #[serde(default)]
+        prefer_web_ready: bool,
     },
     EpisodeWatchState {
         progress: Option<Progress>,
@@ -214,11 +216,13 @@ pub fn evaluate_json(json: &str) -> String {
             previous,
             saved,
             p2p_available,
-        } => value_response(crate::playback::rank_streams_with_p2p(
+            prefer_web_ready,
+        } => value_response(crate::playback::rank_streams_with_readiness(
             &streams,
             previous.as_ref(),
             saved.as_ref(),
             p2p_available,
+            prefer_web_ready,
         )),
         DomainAction::EpisodeWatchState { progress } => {
             value_response(episode_watch_state(progress.as_ref()))

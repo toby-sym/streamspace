@@ -166,6 +166,27 @@ describe("stream selection", () => {
     expect(selectSingleAutoStream([saved, fallback])).toBeUndefined()
   })
 
+  it("prefers add-on sources not flagged as non-web-ready without overriding a saved choice", () => {
+    const appFirst = stream("app-first", "Provider", {
+      addonId: "addon-1",
+      behaviorHints: { notWebReady: true },
+    })
+    const webReady = stream("web-ready", "Provider", { addonId: "addon-1" })
+
+    expect(rankAutomaticStreams([appFirst, webReady]).map(({ key }) => key)).toEqual([
+      "app-first",
+      "web-ready",
+    ])
+    expect(
+      rankAutomaticStreams([appFirst, webReady], undefined, undefined, true).map(({ key }) => key),
+    ).toEqual(["web-ready", "app-first"])
+
+    const saved = playbackSourceForStream(appFirst)
+    expect(
+      rankAutomaticStreams([appFirst, webReady], undefined, saved, true).map(({ key }) => key),
+    ).toEqual(["app-first", "web-ready"])
+  })
+
   it("plays torrents as magnets only where the shell supports P2P", () => {
     const torrent = stream("torrent", "Torrentio", {
       url: undefined,

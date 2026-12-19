@@ -26,6 +26,7 @@ export interface AutoSelectableStream {
   behaviorHints?: {
     bingeGroup?: string
     filename?: string
+    notWebReady?: boolean
   }
 }
 
@@ -72,6 +73,7 @@ export function rankAutomaticStreams<T extends AutoSelectableStream>(
   streams: T[],
   previousSource?: PlaybackSource,
   savedSource?: PlaybackSource,
+  preferWebReady = false,
 ): T[] {
   const indexes = coreValue<number[]>({
     type: "rankStreams",
@@ -79,6 +81,7 @@ export function rankAutomaticStreams<T extends AutoSelectableStream>(
     streams: streams.map(coreCandidate),
     previous: previousSource ?? null,
     saved: savedSource ?? null,
+    preferWebReady,
   })
   return indexes.flatMap((index) => (streams[index] ? [streams[index]] : []))
 }
@@ -140,6 +143,7 @@ function coreStream(stream: AutoSelectableStream) {
       ? {
           filename: stream.behaviorHints.filename,
           bingeGroup: stream.behaviorHints.bingeGroup,
+          notWebReady: stream.behaviorHints.notWebReady === true,
         }
       : undefined,
   }
