@@ -1,6 +1,10 @@
 export function browserPlaybackError(code?: number, sourceUrl?: string, pageUrl?: string): string {
-  if (code === 2 && isMixedContent(sourceUrl, pageUrl)) {
+  const mixedContent = isMixedContent(sourceUrl, pageUrl)
+  if (code === 2 && mixedContent) {
     return "This source uses HTTP while Streamspace is loaded over HTTPS, so the browser may block it as mixed content. Retry with an HTTPS source that allows this site, or choose another source."
+  }
+  if (code === 4 && mixedContent) {
+    return "This source uses HTTP while Streamspace is loaded over HTTPS. The browser may upgrade it to HTTPS or block it as mixed content, so the source host must support HTTPS. If it does and loading still fails, the browser may also reject the format. Retry with an HTTPS source or choose another source."
   }
 
   switch (code) {

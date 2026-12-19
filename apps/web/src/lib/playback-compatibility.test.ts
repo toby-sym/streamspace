@@ -22,6 +22,27 @@ describe("browserPlaybackError", () => {
     ).toContain("mixed content")
   })
 
+  it("keeps mixed-content context when the browser reports an unsupported-source error", () => {
+    const message = browserPlaybackError(
+      4,
+      "http://media.example/private/sample.mkv",
+      "https://stream.example/",
+    )
+
+    expect(message).toContain("upgrade it to HTTPS")
+    expect(message).toContain("source host must support HTTPS")
+    expect(message).toContain("may also reject the format")
+    expect(message).toContain("choose another source")
+    expect(message).not.toContain("media.example")
+    expect(message).not.toContain("private")
+  })
+
+  it("does not call a decode failure mixed content just because the source URL uses HTTP", () => {
+    expect(
+      browserPlaybackError(3, "http://media.example/sample.mp4", "https://stream.example/"),
+    ).toContain("could not decode")
+  })
+
   it("offers browser recovery when the browser gives no useful error", () => {
     expect(browserPlaybackError()).toContain("Retry this source")
     expect(browserPlaybackError()).toMatch(/choose another source/i)
