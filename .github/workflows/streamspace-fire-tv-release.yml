@@ -1,0 +1,229 @@
+name: Streamspace Fire TV release APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_sha:
+        description: Full commit SHA at the current release branch head
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: streamspace-fire-tv-release-${{ inputs.release_sha }}
+  cancel-in-progress: false
+
+jobs:
+  validate-release:
+    name: Verify exact release ref
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require the selected release branch head
+        env:
+          REQUESTED_SHA: ${{ inputs.release_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" != "refs/heads/release" ]]; then
+            echo "::error::Select the release branch when starting this workflow."
+            exit 1
+          fi
+          if [[ ! "$REQUESTED_SHA" =~ ^[0-9a-f]{40}$ || "$REQUESTED_SHA" != "$GITHUB_SHA" ]]; then
+            echo "::error::release_sha must exactly match the full commit SHA selected for this run."
+            exit 1
+          fi
+          current_release=$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}.git" refs/heads/release | awk 'NR == 1 {print $1}')
+          if [[ "$current_release" != "$REQUESTED_SHA" ]]; then
+            echo "::error::The release branch moved; start a new run with its current full SHA."
+            exit 1
+          fi
+          echo "Verified the requested commit is the current release branch head: $REQUESTED_SHA"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.release_sha }}
+          persist-credentials: false
+      - name: Require the Streamspace Fire TV source files
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fq 'uk.co.tobysym.streamspace' apps/mobile/composeApp/build.gradle.kts
+          grep -Fq 'Streamspace' apps/mobile/composeApp/src/androidMain/res/values/strings.xml
+          grep -Fq 'android.intent.category.LEANBACK_LAUNCHER' apps/mobile/composeApp/src/androidMain/AndroidManifest.xml
+          test -x apps/mobile/scripts/verify-android-apk.sh
+          grep -Fq 'location = /download/tv' docker/nginx.coolify.conf
+          echo "The requested release commit contains the Streamspace Fire TV app and download-route files."
+
+  build:
+    name: Build and verify signed Fire TV APK
+    needs: validate-release
+    if: github.ref == 'refs/heads/release' && inputs.release_sha == github.sha
+    environment:
+      name: android-signing
+    runs-on: ubuntu-24.04
+    env:
+      CONDUIT_APPLICATION_ID: uk.co.tobysym.streamspace
+      CONDUIT_P2P: "1"
+      CONDUIT_VERSION_NAME: 0.1.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.release_sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+          cache-dependency-path: apps/mobile/**/*.gradle*
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: platform-tools
+      - name: Install pinned Android SDK components
+        run: >-
+          sdkmanager
+          "platforms;android-36"
+          "build-tools;36.0.0"
+          "ndk;28.2.13676358"
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: .
+      - name: Install pinned Rust Android packager
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
+        with:
+          tool: cargo-ndk@3.5.4
+      - name: Set a unique Android build code
+        shell: bash
+        run: |
+          set -euo pipefail
+          build_code=$((1000000 + GITHUB_RUN_NUMBER))
+          if (( build_code > 2100000000 )); then
+            echo "::error::Android version code exceeds the platform limit"
+            exit 1
+          fi
+          echo "CONDUIT_VERSION_CODE=$build_code" >> "$GITHUB_ENV"
+      - name: Build P2P-enabled Android native libraries
+        run: ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358" apps/mobile/scripts/build-rust-android.sh
+      - name: Run Android unit tests
+        working-directory: apps/mobile
+        run: ./gradlew --no-daemon :composeApp:testDebugUnitTest
+      - name: Sign and verify the release APK
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "::error::The android-signing environment is missing required secret: $name"
+              exit 1
+            fi
+          done
+          if [[ "$ANDROID_KEY_ALIAS" != "streamspace" ]]; then
+            echo "::error::The android-signing PKCS12 key alias must be streamspace."
+            exit 1
+          fi
+
+          set +x
+          umask 077
+          keystore="$RUNNER_TEMP/streamspace-android-release.p12"
+          output="$RUNNER_TEMP/streamspace-fire-tv"
+          mkdir -p "$output"
+          trap 'rm -f "$keystore"' EXIT
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          chmod 600 "$keystore"
+          test -s "$keystore"
+          keytool -list -storetype PKCS12 -keystore "$keystore" \
+            -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null
+          unset ANDROID_KEYSTORE_BASE64
+
+          export ANDROID_KEYSTORE_FILE="$keystore"
+          cd apps/mobile
+          ./gradlew --no-daemon :composeApp:assembleRelease
+          cd ../..
+
+          apk=apps/mobile/composeApp/build/outputs/apk/release/composeApp-release.apk
+          report="$output/verification.txt"
+          apps/mobile/scripts/verify-android-apk.sh "$apk" "$report"
+          expected_cert=$(keytool -exportcert -storetype PKCS12 \
+            -keystore "$keystore" -storepass "$ANDROID_KEYSTORE_PASSWORD" \
+            -alias "$ANDROID_KEY_ALIAS" | sha256sum | awk '{print toupper($1)}')
+          actual_cert=$("$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$apk" \
+            | sed -n 's/.*certificate SHA-256 digest: //p' \
+            | head -n 1 | tr -d ':' | tr '[:lower:]' '[:upper:]')
+          test -n "$expected_cert"
+          test "$expected_cert" = "$actual_cert"
+          cp "$apk" "$output/Streamspace-Android-TV.apk"
+          (cd "$output" && sha256sum Streamspace-Android-TV.apk > Streamspace-Android-TV.apk.sha256)
+          {
+            echo "Source commit: $GITHUB_SHA"
+            echo "Version: $CONDUIT_VERSION_NAME / build $CONDUIT_VERSION_CODE"
+            cat "$report"
+            echo "Release signing certificate SHA-256: $actual_cert"
+            echo "APK signing certificate matches the android-signing environment key."
+          } >> "$GITHUB_STEP_SUMMARY"
+          printf 'APK certificate SHA-256: %s\n' "$actual_cert" > "$output/certificate-sha256.txt"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: streamspace-fire-tv-${{ inputs.release_sha }}
+          path: ${{ runner.temp }}/streamspace-fire-tv/*
+          if-no-files-found: error
+          retention-days: 14
+
+  smoke-tv:
+    name: Install and launch on Android TV emulator
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.release_sha }}
+          persist-credentials: false
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: platform-tools
+      - uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
+        with:
+          name: streamspace-fire-tv-${{ inputs.release_sha }}
+          path: ${{ runner.temp }}/streamspace-fire-tv
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install signed APK and open its Leanback activity
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: 36
+          arch: x86_64
+          target: android-tv
+          disable-animations: true
+          script: |
+            set -eu
+            apk="$RUNNER_TEMP/streamspace-fire-tv/Streamspace-Android-TV.apk"
+            adb install -r "$apk"
+            adb shell am start -a android.intent.action.MAIN \
+              -c android.intent.category.LEANBACK_LAUNCHER \
+              -n uk.co.tobysym.streamspace/.MainActivity
+            for attempt in $(seq 1 30); do
+              if adb shell dumpsys activity activities \
+                | grep -E 'mResumedActivity|topResumedActivity' \
+                | grep -q 'uk.co.tobysym.streamspace'; then
+                echo "Signed APK installed and its Leanback activity resumed."
+                exit 0
+              fi
+              sleep 1
+            done
+            adb shell dumpsys activity activities \
+              | grep -E 'mResumedActivity|topResumedActivity' || true
+            exit 1
+      - name: Record emulator result
+        run: echo "Android TV emulator installed the signed APK and resumed its Leanback activity; this is not physical Fire TV evidence." >> "$GITHUB_STEP_SUMMARY"
