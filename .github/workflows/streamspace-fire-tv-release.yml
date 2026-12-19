@@ -247,6 +247,7 @@ jobs:
           api-level: 36
           arch: x86_64
           target: android-tv
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
           script: |
             set -euo pipefail
