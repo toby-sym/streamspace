@@ -15,7 +15,7 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "16E0C0C45F548BE31E9E18EA"
-               BuildableName = "conduit.app"
+               BuildableName = "Streamspace.app"
                BlueprintName = "ConduitMobileSpike"
                ReferencedContainer = "container:ConduitMobileSpike.xcodeproj">
             </BuildableReference>
@@ -31,7 +31,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "16E0C0C45F548BE31E9E18EA"
-            BuildableName = "conduit.app"
+            BuildableName = "Streamspace.app"
             BlueprintName = "ConduitMobileSpike"
             ReferencedContainer = "container:ConduitMobileSpike.xcodeproj">
          </BuildableReference>
@@ -65,7 +65,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "16E0C0C45F548BE31E9E18EA"
-            BuildableName = "conduit.app"
+            BuildableName = "Streamspace.app"
             BlueprintName = "ConduitMobileSpike"
             ReferencedContainer = "container:ConduitMobileSpike.xcodeproj">
          </BuildableReference>
@@ -82,7 +82,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "16E0C0C45F548BE31E9E18EA"
-            BuildableName = "conduit.app"
+            BuildableName = "Streamspace.app"
             BlueprintName = "ConduitMobileSpike"
             ReferencedContainer = "container:ConduitMobileSpike.xcodeproj">
          </BuildableReference>

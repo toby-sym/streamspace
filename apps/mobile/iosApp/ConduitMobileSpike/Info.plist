@@ -6,11 +6,11 @@
 	<array>
 		<string>audio</string>
 	</array>
-    <key>CFBundleDisplayName</key><string>conduit</string>
+    <key>CFBundleDisplayName</key><string>Streamspace</string>
     <key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
     <key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-    <key>CFBundleName</key><string>conduit</string>
+    <key>CFBundleName</key><string>Streamspace</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
     <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
@@ -18,7 +18,7 @@
     <key>CFBundleURLTypes</key>
     <array>
         <dict>
-            <key>CFBundleURLName</key><string>media.conduit.oauth</string>
+            <key>CFBundleURLName</key><string>uk.co.tobysym.streamspace.oauth</string>
             <key>CFBundleURLSchemes</key>
             <array><string>conduit</string></array>
         </dict>

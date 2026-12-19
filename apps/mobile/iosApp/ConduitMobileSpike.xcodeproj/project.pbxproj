@@ -345,10 +345,10 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = media.conduit.mobile.tests;
+				PRODUCT_BUNDLE_IDENTIFIER = uk.co.tobysym.streamspace.tests;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/conduit.app/conduit";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Streamspace.app/Streamspace";
 			};
 			name = Release;
 		};
@@ -428,10 +428,10 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = media.conduit.mobile.tests;
+				PRODUCT_BUNDLE_IDENTIFIER = uk.co.tobysym.streamspace.tests;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/conduit.app/conduit";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Streamspace.app/Streamspace";
 			};
 			name = Debug;
 		};
@@ -440,7 +440,6 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				DEVELOPMENT_TEAM = PYG6R5S4Q7;
 				FRAMEWORK_SEARCH_PATHS = "$(SRCROOT)/../composeApp/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)";
 				INFOPLIST_FILE = ConduitMobileSpike/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -449,8 +448,8 @@
 				);
 				"OTHER_LDFLAGS[sdk=iphoneos*]" = "-framework ComposeApp -lsqlite3 $(SRCROOT)/../native/ios/iosArm64/libconduit_mobile.a";
 				"OTHER_LDFLAGS[sdk=iphonesimulator*]" = "-framework ComposeApp -lsqlite3 $(SRCROOT)/../native/ios/iosSimulatorArm64/libconduit_mobile.a";
-				PRODUCT_BUNDLE_IDENTIFIER = media.conduit.mobile;
-				PRODUCT_NAME = conduit;
+				PRODUCT_BUNDLE_IDENTIFIER = uk.co.tobysym.streamspace;
+				PRODUCT_NAME = Streamspace;
 				SDKROOT = iphoneos;
 				SWIFT_OBJC_BRIDGING_HEADER = "ConduitMobileSpike/ConduitMobileSpike-Bridging-Header.h";
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -462,7 +461,6 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				DEVELOPMENT_TEAM = PYG6R5S4Q7;
 				FRAMEWORK_SEARCH_PATHS = "$(SRCROOT)/../composeApp/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)";
 				INFOPLIST_FILE = ConduitMobileSpike/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -471,8 +469,8 @@
 				);
 				"OTHER_LDFLAGS[sdk=iphoneos*]" = "-framework ComposeApp -lsqlite3 $(SRCROOT)/../native/ios/iosArm64/libconduit_mobile.a";
 				"OTHER_LDFLAGS[sdk=iphonesimulator*]" = "-framework ComposeApp -lsqlite3 $(SRCROOT)/../native/ios/iosSimulatorArm64/libconduit_mobile.a";
-				PRODUCT_BUNDLE_IDENTIFIER = media.conduit.mobile;
-				PRODUCT_NAME = conduit;
+				PRODUCT_BUNDLE_IDENTIFIER = uk.co.tobysym.streamspace;
+				PRODUCT_NAME = Streamspace;
 				SDKROOT = iphoneos;
 				SWIFT_OBJC_BRIDGING_HEADER = "ConduitMobileSpike/ConduitMobileSpike-Bridging-Header.h";
 				TARGETED_DEVICE_FAMILY = "1,2";

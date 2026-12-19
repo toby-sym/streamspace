@@ -208,17 +208,12 @@ Use `pnpm lint:fix` for safe JavaScript/TypeScript lint fixes and `pnpm format`
 to format the repository. CI only verifies code; it never pushes formatting
 changes back to a branch.
 
-Mobile development has platform-specific toolchains and a separate release
-path. Use [Mobile development and release](mobile-development.md) for Android
-and iOS prerequisites, native library setup, device checks, OAuth testing, and
-APK/IPA packaging. The mobile CI workflows are:
-
-- `.github/workflows/mobile-android.yml`, which builds the Android Rust
-  libraries, runs unit tests, and assembles a debug APK;
-- `.github/workflows/mobile-ios.yml`, which builds the Apple Rust libraries and
-  runs the iOS simulator tests; and
-- `.github/workflows/release-android.yml` and `release-ios.yml`, which package
-  Android and iOS independently from their component tags.
+Mobile development has platform-specific toolchains. Use
+[Streamspace mobile development](mobile-development.md) for Android and iOS
+prerequisites, native library setup, device checks, OAuth testing, and APK/IPA
+packaging. The fork-scoped mobile workflows build every commit SHA in a branch
+push and upload per-commit artifacts; they do not sign iOS, publish a release,
+or deploy.
 
 Desktop packaging uses `.github/workflows/release.yml`; server and web use
 `container-release.yml`. See [Releases](releases.md) for tag formats and

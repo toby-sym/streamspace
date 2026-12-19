@@ -1,49 +1,49 @@
-name: iOS CI
+name: Streamspace iOS package
 
 on:
-  pull_request:
-    branches: [main]
-    paths:
-      - "apps/mobile/**"
-      - "packages/mobile-bridge/**"
-      - "packages/core/**"
-      - "packages/p2p/**"
-      - "vendor/librqbit-dualstack-sockets/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - ".github/workflows/mobile-ios.yml"
   push:
-    branches: [main, release, "story/**", "capability/**", "defect/**", "feature/**"]
-    paths:
-      - "apps/mobile/**"
-      - "packages/mobile-bridge/**"
-      - "packages/core/**"
-      - "packages/p2p/**"
-      - "vendor/librqbit-dualstack-sockets/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - ".github/workflows/mobile-ios.yml"
+    branches: ["**"]
+  workflow_dispatch:
+    inputs:
+      commit_sha:
+        description: "Optional full commit SHA to build; blank uses the selected branch head"
+        required: false
+        type: string
 
 permissions:
   contents: read
 
-concurrency:
-  group: ios-ci-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  test:
-    name: Test iOS simulator build (P2P ${{ matrix.p2p }})
+  resolve-commits:
+    if: github.repository == 'toby-sym/streamspace'
+    runs-on: ubuntu-24.04
+    outputs:
+      has_commits: ${{ steps.resolve.outputs.has_commits }}
+      matrix: ${{ steps.resolve.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test per-commit fan-out
+        run: node --test scripts/mobile-commit-matrix.test.mjs
+      - name: Resolve every commit in this branch push
+        id: resolve
+        env:
+          MOBILE_COMMIT_SHA: ${{ inputs.commit_sha }}
+        run: node scripts/mobile-commit-matrix.mjs
+
+  build:
+    if: github.repository == 'toby-sym/streamspace' && needs.resolve-commits.outputs.has_commits == 'true'
+    needs: resolve-commits
     strategy:
       fail-fast: false
-      matrix:
-        p2p: ["0", "1"]
-    env:
-      CONDUIT_P2P: ${{ matrix.p2p }}
+      matrix: ${{ fromJSON(needs.resolve-commits.outputs.matrix) }}
+    name: iOS arm64 ${{ matrix.sha }}
     runs-on: macos-15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ matrix.sha }}
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
@@ -57,15 +57,24 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: .
-      - name: Build iOS Rust libraries
-        run: apps/mobile/scripts/build-rust-ios.sh
       - name: Install XcodeGen
         run: brew install xcodegen
-      - name: Run iOS unit tests
-        working-directory: apps/mobile
-        run: ./gradlew --no-daemon :composeApp:iosSimulatorArm64Test
-      - name: Run iOS bridge policy tests
+      - name: Build and test both Rust feature modes
+        shell: bash
+        run: |
+          set -euo pipefail
+          for p2p in 0 1; do
+            echo "Building and testing iOS P2P mode $p2p"
+            CONDUIT_P2P="$p2p" apps/mobile/scripts/build-rust-ios.sh
+            (
+              cd apps/mobile
+              CONDUIT_P2P="$p2p" ./gradlew --no-daemon :composeApp:iosSimulatorArm64Test
+            )
+          done
+      - name: Run native bridge and player policy tests
         working-directory: apps/mobile/iosApp
+        env:
+          CONDUIT_P2P: "1"
         run: |
           xcodegen generate
           xcodebuild test \
@@ -74,3 +83,46 @@ jobs:
             -destination 'platform=iOS Simulator,name=iPad (10th generation),OS=latest' \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO
+      - name: Package unsigned device IPA and corresponding source
+        env:
+          CONDUIT_P2P: "1"
+          STREAMSPACE_IOS_BUNDLE_ID: uk.co.tobysym.streamspace
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/streamspace-ios"
+          mkdir -p "$output"
+          apps/mobile/scripts/package-ios-ipa.sh "${{ matrix.version }}" "${{ matrix.build_number }}" "$output"
+          ipa="$output/Streamspace-${{ matrix.version }}-ios-arm64-unsigned.ipa"
+          (cd "$output" && shasum -a 256 -c "$(basename "$ipa").sha256")
+          ipa_members="$(unzip -Z1 "$ipa")"
+          grep -Fq 'Payload/Streamspace.app/Info.plist' <<<"$ipa_members"
+          grep -Fq 'Payload/Streamspace.app/Streamspace' <<<"$ipa_members"
+          source="$output/Streamspace-ios-source-${{ matrix.sha }}.tar.gz"
+          git archive --format=tar.gz --prefix="Streamspace-source-${{ matrix.sha }}/" "${{ matrix.sha }}" > "$source"
+          (cd "$output" && shasum -a 256 "$(basename "$source")" > "$(basename "$source").sha256")
+          source_members="$(tar -tzf "$source")"
+          grep -Fq "/apps/mobile/iosApp/LICENSE-GPL-3.0.txt" <<<"$source_members"
+          grep -Fq "/docs/mobile-development.md" <<<"$source_members"
+          grep -Fq "/THIRD_PARTY_NOTICES.md" <<<"$source_members"
+          mpvkit_revision="$(sed -n 's/^[[:space:]]*revision:[[:space:]]*//p' apps/mobile/iosApp/project.yml | head -n 1)"
+          cat > "$output/CORRESPONDING-SOURCE.txt" <<EOF
+          Streamspace iOS package source
+          Source commit: ${{ matrix.sha }}
+          Source archive: $(basename "$source")
+          App identifier: uk.co.tobysym.streamspace
+          Package: unsigned arm64 iPhone/iPad IPA; no Apple signing identity was used.
+          Build instructions: docs/mobile-development.md, including the iOS packaging section.
+          GPL boundary and full license: apps/mobile/iosApp/LICENSE and apps/mobile/iosApp/LICENSE-GPL-3.0.txt.
+          Third-party notices: THIRD_PARTY_NOTICES.md.
+          MPVKit source revision: $mpvkit_revision (apps/mobile/iosApp/project.yml).
+          EOF
+          echo "Built commit: ${{ matrix.sha }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "IPA: $(basename "$ipa") (unsigned, arm64 device target)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Corresponding source archive: $(basename "$source")" >> "$GITHUB_STEP_SUMMARY"
+          echo "MPVKit revision: $mpvkit_revision" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: streamspace-ios-${{ matrix.sha }}
+          path: ${{ runner.temp }}/streamspace-ios/*
+          if-no-files-found: error
+          retention-days: 90

@@ -1,51 +1,53 @@
-name: Android CI
+name: Streamspace Android package
 
 on:
-  pull_request:
-    branches: [main]
-    paths:
-      - "apps/mobile/**"
-      - "apps/desktop/icon.svg"
-      - "packages/mobile-bridge/**"
-      - "packages/core/**"
-      - "packages/p2p/**"
-      - "vendor/librqbit-dualstack-sockets/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - ".github/workflows/mobile-android.yml"
   push:
-    branches: [main, release, "story/**", "capability/**", "defect/**", "feature/**"]
-    paths:
-      - "apps/mobile/**"
-      - "apps/desktop/icon.svg"
-      - "packages/mobile-bridge/**"
-      - "packages/core/**"
-      - "packages/p2p/**"
-      - "vendor/librqbit-dualstack-sockets/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - ".github/workflows/mobile-android.yml"
+    branches: ["**"]
+  workflow_dispatch:
+    inputs:
+      commit_sha:
+        description: "Optional full commit SHA to build; blank uses the selected branch head"
+        required: false
+        type: string
 
 permissions:
   contents: read
 
-concurrency:
-  group: android-ci-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  test:
-    name: Android debug validation (P2P ${{ matrix.p2p }})
-    strategy:
-      fail-fast: false
-      matrix:
-        p2p: ["0", "1"]
-    env:
-      CONDUIT_P2P: ${{ matrix.p2p }}
+  resolve-commits:
+    if: github.repository == 'toby-sym/streamspace'
     runs-on: ubuntu-24.04
+    outputs:
+      has_commits: ${{ steps.resolve.outputs.has_commits }}
+      matrix: ${{ steps.resolve.outputs.matrix }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
+      - name: Test per-commit fan-out
+        run: node --test scripts/mobile-commit-matrix.test.mjs
+      - name: Resolve every commit in this branch push
+        id: resolve
+        env:
+          MOBILE_COMMIT_SHA: ${{ inputs.commit_sha }}
+        run: node scripts/mobile-commit-matrix.mjs
+
+  build:
+    if: github.repository == 'toby-sym/streamspace' && needs.resolve-commits.outputs.has_commits == 'true'
+    needs: resolve-commits
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.resolve-commits.outputs.matrix) }}
+    name: Android ${{ matrix.sha }}
+    runs-on: ubuntu-24.04
+    env:
+      CONDUIT_APPLICATION_ID: uk.co.tobysym.streamspace
+      CONDUIT_VERSION_CODE: ${{ matrix.build_number }}
+      CONDUIT_VERSION_NAME: ${{ matrix.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ matrix.sha }}
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
@@ -72,21 +74,50 @@ jobs:
         uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
         with:
           tool: cargo-ndk@3.5.4
-      - name: Build Rust JNI libraries
-        run: ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358" apps/mobile/scripts/build-rust-android.sh
-      - name: Run unit tests and assemble debug APK
+      - name: Build and test both Rust feature modes
+        shell: bash
+        run: |
+          set -euo pipefail
+          for p2p in 0 1; do
+            echo "Building and testing Android P2P mode $p2p"
+            ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358" \
+              CONDUIT_P2P="$p2p" apps/mobile/scripts/build-rust-android.sh
+            (
+              cd apps/mobile
+              CONDUIT_P2P="$p2p" ./gradlew --no-daemon :composeApp:testDebugUnitTest
+            )
+          done
+      - name: Assemble branded P2P-enabled sideload APK
         working-directory: apps/mobile
-        run: ./gradlew --no-daemon :composeApp:testDebugUnitTest :composeApp:assembleDebug
+        env:
+          CONDUIT_P2P: "1"
+        run: ./gradlew --no-daemon :composeApp:assembleDebug
       - name: Enable emulator acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Verify offline startup and cached UI on Android
+      - name: Verify cached startup on Android emulator
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
           api-level: 35
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: cd apps/mobile && ./gradlew --no-daemon :composeApp:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=media.conduit.mobile.OfflineExperienceTest
+          script: cd apps/mobile && CONDUIT_P2P=1 ./gradlew --no-daemon :composeApp:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=media.conduit.mobile.OfflineExperienceTest
+      - name: Verify APK identity, ABIs, and phone/TV launcher metadata
+        run: |
+          mkdir -p "$RUNNER_TEMP/streamspace-android"
+          apk=apps/mobile/composeApp/build/outputs/apk/debug/composeApp-debug.apk
+          apps/mobile/scripts/verify-android-apk.sh "$apk" "$RUNNER_TEMP/streamspace-android/verification.txt"
+          cp "$apk" "$RUNNER_TEMP/streamspace-android/Streamspace-${{ matrix.sha }}.apk"
+          (cd "$RUNNER_TEMP/streamspace-android" && sha256sum "Streamspace-${{ matrix.sha }}.apk" > "Streamspace-${{ matrix.sha }}.apk.sha256")
+          cat "$RUNNER_TEMP/streamspace-android/verification.txt" >> "$GITHUB_STEP_SUMMARY"
+          echo "Commit: ${{ matrix.sha }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Version: ${{ matrix.version }} / build ${{ matrix.build_number }}" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: streamspace-android-${{ matrix.sha }}
+          path: ${{ runner.temp }}/streamspace-android/*
+          if-no-files-found: error
+          retention-days: 90

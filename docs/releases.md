@@ -1,5 +1,11 @@
 # Releases
 
+This inherited release guide describes Conduit's upstream publishing workflow.
+Streamspace's current mobile workflows are build-only; use
+[Streamspace mobile development](mobile-development.md) for per-commit APK/IPA
+artifacts and their source companion. Do not use upstream component tags to
+publish Streamspace packages.
+
 Conduit has independent server, web, desktop, Android, and iOS release streams.
 Only the component named in a tag builds and publishes. Historical `v*` tags and
 artifacts remain available, but new `v*` tags no longer trigger releases.

@@ -1,9 +1,31 @@
-# Install Conduit
+# Install Streamspace
 
-Conduit is under active development. Stable is the default release track;
-Nightly is for trying recent changes and may contain regressions. Keep profile
-exports and, for self-hosted servers, database and configuration backups.
-Android TV and Google TV support is very experimental on either track.
+Streamspace is Toby Symons's self-hosted Conduit fork. Native Streamspace
+packages are built by this repository's GitHub Actions and are documented
+below. The component release tracks later on this page refer to upstream
+Conduit; those downloads are not branded Streamspace builds.
+
+## Streamspace mobile builds
+
+Open the `toby-sym/streamspace` repository's Actions page and download the
+`streamspace-android-<commit-sha>` or `streamspace-ios-<commit-sha>` artifact
+for the exact commit to install. Each includes a SHA-256 checksum. These are
+build artifacts, not published store releases.
+
+The Android APK is debug-signed for sideloading and supports Android 8.0 / API
+26 or newer. Verify its checksum before installing. Android TV and Google TV
+use the same APK; there is no separate TV package. The manifest and TV-specific
+presentation are in the APK, but physical TV and remote testing is still
+required. Each CI APK may have a different debug signature, so uninstall an
+older CI APK before installing a later artifact; uninstalling clears that
+installation's local data.
+
+The iOS IPA is an unsigned arm64 device build and cannot be installed directly
+by iOS. It requires a sideloading tool or signing process that accepts unsigned
+IPAs. Keep the matching `Streamspace-ios-source-<commit-sha>.tar.gz` source
+companion and correspondence note with each copied IPA. That artifact includes
+the matching source, GPLv3 terms, third-party notices, and build instructions.
+The build workflow does not test device sideloading or live server sign-in.
 
 ## Choose a release track
 

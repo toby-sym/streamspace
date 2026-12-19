@@ -23,33 +23,28 @@ add-on access or third-party media playback.
 
 ## Project status
 
-- The `release` branch currently points to
-  [905061c](https://github.com/toby-sym/streamspace/commit/905061c1e0fe15352d458056c1bd1f3bee2804a8),
-  a source-build baseline with the bundled Dockerfile frontend fix. A later
-  [candidate image-build run](https://github.com/toby-sym/streamspace/actions/runs/50322807948)
+- The [`release` branch](https://github.com/toby-sym/streamspace/tree/release)
+  currently points to [`5e88cec`](https://github.com/toby-sym/streamspace/commit/5e88ceca18db4a0113fa05caaaffca50b34e5ab1).
+  `main` and `release` are maintained separately because the release branch
+  carries different Compose, Docker, deployment-guide, and workflow files.
+  Do not merge the entire `main` tree into `release` without preserving those
+  deployment files.
+- The fork's prior [candidate image-build run](https://github.com/toby-sym/streamspace/actions/runs/50322807948)
   for [`6c321fa`](https://github.com/toby-sym/streamspace/commit/6c321fa0a17963fcb6ac85b09342e51c2ae0abf4)
-  passed Compose validation and built both images. That candidate's Dockerfile
-  blob matches release, but the run did not publish images to a registry. This
-  is a branch update, not a GitHub Release.
-- The release baseline keeps Conduit's upstream application code and adds the
-  fork's source-built Compose and Docker configuration. Later Streamspace
-  branding and product changes remain on [`main`](https://github.com/toby-sym/streamspace/tree/main)
-  and are not part of this release baseline.
-- An earlier Coolify deployment attempt failed during the build stage. Toby
-  authorized one retry by pushing `905061c` and reported auto-deploy enabled;
-  the result and live resource were not independently verified here.
+  passed Compose validation and built both images. It did not publish images
+  to a registry. This build result does not establish the current live
+  Coolify deployment status; Toby later reported the public route working, but
+  this workspace has not independently checked it.
 
 The highest-priority remaining gaps are:
 
-- The release baseline still uses Conduit's upstream application UI; the
-  Streamspace branding and product work on `main` has not been reviewed or
-  promoted.
 - No successful live-app acceptance has checked first-owner setup, profile
   continuity, hosted profile-export compatibility, add-on manifest/source
   listing, or direct browser decode and seek. The image build and synthetic
   screenshots do not establish those behaviors.
-- The Coolify hostname/TLS route and runtime secrets remain unverified. No
-  successful live deployment or public-route check has been verified.
+- Live Coolify runtime behavior and production runtime secrets remain
+  unverified here. Toby's report that the public route works is not a runtime
+  acceptance test.
 
 ## What it includes
 
@@ -58,8 +53,9 @@ The highest-priority remaining gaps are:
   selection
 - Browser playback directly from a compatible selected source
 - Local account setup and portable profile export and import
-- Web, desktop, and mobile client code inherited from Conduit; Streamspace
-  release packaging for those clients is not published
+- Native Android and iOS clients remain based on Conduit's upstream apps.
+  Fork-scoped GitHub Actions build sideload APK and unsigned IPA artifacts;
+  see the [mobile build guide](docs/mobile-development.md).
 
 Add-ons and media sources are configured by the instance owner or profile
 holder. Streamspace does not bundle add-ons or media. Browser compatibility

@@ -1,11 +1,11 @@
-# Mobile development and release
+# Streamspace mobile development and CI packages
 
-Conduit has a shared Compose Multiplatform client for Android and iOS. The
-mobile app is no longer an architecture-only spike: it has the product account,
-profile, catalog, library, history, and playback flows and is in release
-preparation. The current distribution path is a signed universal Android APK
-and an unsigned iOS IPA. Neither build is published to Google Play or the App
-Store yet.
+Streamspace retains Conduit's native Compose Multiplatform client for Android
+and iOS. It uses the existing server accounts, profiles, catalogs, library,
+history, and native playback implementations; it is not a web wrapper. The
+fork's build-only GitHub Actions workflows provide a debug-signed universal
+Android APK and an unsigned iOS IPA. They do not publish to an app store, create
+a GitHub Release, or deploy the server.
 
 ## Current product scope
 
@@ -72,9 +72,13 @@ The following are deliberately outside the current mobile release scope:
   library, calendar, and track policy; and
 - `apps/mobile/scripts`: native Rust library and iOS IPA packaging helpers.
 
-The iOS host directory and target retain the historical `ConduitMobileSpike`
-name. The product bundle identifier on both platforms is
-`media.conduit.mobile`.
+The iOS host directory, Xcode target, and Kotlin packages retain their upstream
+Conduit names. The displayed app name is **Streamspace** and both platform
+bundle/application identifiers are `uk.co.tobysym.streamspace`. The existing
+`conduit://` OAuth callback remains unchanged for server compatibility. The
+new application identifier installs Streamspace separately from a Conduit
+install; server-synced account data is available after signing in, but local
+app-only files and caches are not migrated between installations.
 
 The shared app uses Kotlin 2.3.0, Compose Multiplatform 1.10.0, Android Gradle
 Plugin 8.10.1, and Ktor 3.5.1. Android playback uses Media3 1.10.1 with an
@@ -94,16 +98,33 @@ cd apps/mobile
 ```
 
 The Gradle tasks require JDK 17. iOS compilation and packaging require macOS
-and Xcode. The mobile workflows run common checks in CI through the Android and
-iOS-specific workflows:
+and Xcode. The fork-scoped mobile workflows are:
 
-- `.github/workflows/mobile-android.yml` builds the Rust Android libraries,
-  runs JVM tests, and assembles a debug APK;
-- `.github/workflows/mobile-ios.yml` builds the Rust Apple libraries and runs
-  the iOS simulator test target; and
-- `.github/workflows/release-android.yml` packages the universal Android APK;
-- `.github/workflows/release-ios.yml` packages the iOS IPA. Each accepts its own
-  component tag or a manual build-only run.
+- `.github/workflows/mobile-android.yml` builds and tests both P2P feature
+  modes, runs an Android emulator smoke test, checks the sideload APK, and
+  uploads it with its SHA-256 checksum;
+- `.github/workflows/mobile-ios.yml` builds and tests both P2P feature modes,
+  runs Xcode simulator tests, and uploads the unsigned device IPA, checksum,
+  and corresponding-source archive.
+
+Both workflows run only in `toby-sym/streamspace`, have `contents: read`, and
+use push and manual-dispatch events. They do not handle pull requests, use
+repository secrets, sign iOS, publish packages or images, create tags/releases,
+or deploy. A branch push starts one matrix build for each distinct commit SHA
+listed in that push event, not one build of only the final branch head. The
+workflow summary lists all scheduled SHAs; each SHA gets a separately named
+artifact and a unique build number. A manual run accepts one full `commit_sha`
+or builds the selected branch head. Each platform supports up to 255 commit
+SHAs per run, reserving one of GitHub's 256 workflow-job slots for resolving
+the push payload. A larger push fails before building with an explicit
+message; split it into smaller pushes or dispatch individual SHAs. Per-commit
+Android and macOS builds use runner time in proportion to the number of commits.
+
+Artifacts are retained by GitHub for 90 days. The iOS artifact includes a
+source archive of the exact built repository commit, build instructions, the
+GPLv3 license files, and third-party notices. Keep the source archive with any
+copied IPA. The corresponding source is also available from the named
+Streamspace commit in this repository.
 
 ## Android development
 
@@ -117,7 +138,7 @@ ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358" \
   apps/mobile/scripts/build-rust-android.sh
 cd apps/mobile
 ./gradlew :composeApp:installDebug
-adb shell am start -n media.conduit.mobile/.MainActivity
+adb shell am start -n uk.co.tobysym.streamspace/media.conduit.mobile.MainActivity
 ```
 
 Android supports API 26 and newer. The debug build includes ARM64, 32-bit
@@ -163,11 +184,13 @@ the Gradle command inside an appropriate `steam-run` or equivalent FHS shell.
 Android TV and Google TV support is very experimental. For installation and
 phone sign-in, see [TV setup](installation.md#android-tv-and-google-tv).
 
-The same APK runs on Android TV and Google TV. `MainActivity` detects the
+The same Streamspace APK runs on Android TV and Google TV. `MainActivity` detects the
 television UI mode and installs the TV presentation
 (`composeApp/src/androidMain/kotlin/media/conduit/mobile/tv`); phones and tablets
-keep the mobile interface. The manifest declares the Leanback launcher entry, a
-home-screen banner, and optional touch input.
+keep the mobile interface. The manifest declares both phone and Leanback
+launcher entries, a Streamspace home-screen banner, and optional touch input.
+There is no separate TV APK because the same application already has a TV
+launcher entry and TV-specific Compose presentation.
 
 The TV screens are a separate presentation over the shared logic. Account,
 profile sync, stream resolution, and the playback session stay in the shared
@@ -252,10 +275,12 @@ audio paused in another app.
 Exercise the same account, profile, add-on, catalog, playback, progress,
 subtitle, audio, and OAuth cases as Android. Also test background/foreground,
 lock-screen and Control Center commands, rotation, interruptions, repeated
-player open/close cycles, PiP, and memory cleanup on a physical iPhone and iPad. The Apple mobile target is
-GPLv3; see [`apps/mobile/iosApp/LICENSE`](https://github.com/davidvanderklay/conduit/blob/main/apps/mobile/iosApp/LICENSE) and
-[`THIRD_PARTY_NOTICES.md`](https://github.com/davidvanderklay/conduit/blob/main/THIRD_PARTY_NOTICES.md) before distributing a
-release.
+player open/close cycles, PiP, and memory cleanup on a physical iPhone and iPad.
+The Apple mobile target is GPLv3; see
+[`apps/mobile/iosApp/LICENSE`](../apps/mobile/iosApp/LICENSE),
+[`apps/mobile/iosApp/LICENSE-GPL-3.0.txt`](../apps/mobile/iosApp/LICENSE-GPL-3.0.txt),
+and [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md) before distributing
+an IPA.
 
 ## Mobile authentication and storage
 
@@ -280,38 +305,44 @@ a session.
 The server-side authentication model is documented in
 [Authentication and account recovery](authentication.md).
 
-## Release packaging
+## CI sideload packages
 
-Create a component tag to release one mobile app:
+Pushes containing this workflow produce per-commit artifacts from
+`.github/workflows/mobile-android.yml` and
+`.github/workflows/mobile-ios.yml`. A manual workflow run can build one selected
+full commit SHA. The Android artifact is a debug-signed sideload APK; the iOS
+artifact is an unsigned arm64 device IPA and its exact corresponding-source
+archive. The iOS artifact is not signed for installation and neither artifact
+is published as a release or sent to a store.
+
+To reproduce the package locally, build the native Rust libraries and use the
+same P2P-enabled app configuration as CI:
 
 ```sh
-git tag android/v0.2.0
-git push origin android/v0.2.0
-# Use ios/v0.2.0 for an independent iOS release.
+# Android, after installing JDK 17, Android SDK 36, NDK 28.2.13676358,
+# Rust Android targets, and cargo-ndk 3.5.4.
+CONDUIT_P2P=1 apps/mobile/scripts/build-rust-android.sh
+(cd apps/mobile && CONDUIT_P2P=1 ./gradlew --no-daemon :composeApp:assembleDebug)
+apps/mobile/scripts/verify-android-apk.sh \
+  apps/mobile/composeApp/build/outputs/apk/debug/composeApp-debug.apk
+
+# iOS, on macOS with Xcode, XcodeGen, JDK 17, and Rust installed.
+CONDUIT_P2P=1 apps/mobile/scripts/build-rust-ios.sh
+CONDUIT_P2P=1 apps/mobile/scripts/package-ios-ipa.sh 0.1.0-dev 1
 ```
 
-The very experimental TV implementation uses the same Android module, app ID,
-signing key, and universal APK as phones. `android/v*` releases cover both
-phone and TV support. There is no separate TV flavor to
-package. Publish its server pairing endpoints first and document the required
-server version before shipping the first TV-capable Android release.
+The iOS app remains on the pinned MPVKit/libmpv native playback path. The
+packaging workflow includes the built commit's full source tree, the GPLv3
+license boundary and terms, build instructions, and third-party notices beside
+the IPA. Keep those files with every IPA copy. The generated iOS icon assets
+can be refreshed from `apps/web/public/streamspace-mark.svg` with
+`apps/mobile/scripts/generate-ios-app-icons.sh` on a machine with Inkscape and
+ImageMagick.
 
-Each component workflow publishes its artifact with its own GitHub release:
-
-- `conduit-<version>-android-universal.apk`, a signed APK containing ARM64,
-  32-bit ARM, and x86_64 native libraries, plus a SHA-256 checksum;
-- `conduit-<version>-ios-unsigned.ipa`, an arm64 device IPA, plus a SHA-256
-  checksum.
-
-Android release signing requires the four `ANDROID_KEYSTORE_*` Actions secrets
-described in [Releases](releases.md#android). The same keystore must be kept
-for every update. iOS packaging intentionally disables code signing and is
-useful for sideloading environments or a later signing step. It is not a
-store-ready submission.
-
-To build without publishing a tag, run **Android release** or **iOS release**
-manually. For local IPA packaging, use
-the commands in [Releases](releases.md#ios).
+Android's debug signing key is generated on the runner and is not kept as a
+secret. A later APK artifact may have a different signature: uninstall an
+earlier CI APK before installing a new one, which also clears its local data.
+Use a separately managed stable key before offering updateable Android builds.
 
 ### Mobile hardening checks
 
@@ -389,7 +420,7 @@ when their installed file picker is difficult to use with a remote.
 
 ## Optional P2P builds
 
-GitHub Android APK and iOS IPA releases include P2P. Local builds exclude it
+GitHub Android APK and iOS IPA artifacts include P2P. Local builds exclude it
 unless enabled explicitly. To include the native torrent engine locally, use
 the same flag for the Rust build and Gradle invocation:
 

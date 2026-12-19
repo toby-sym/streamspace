@@ -36,7 +36,7 @@ enum ConduitAudioSession {
 }
 
 final class ConduitKeychainStore: NSObject, IosSecureStoreBridge {
-    private let service = "media.conduit.mobile"
+    private let service = "uk.co.tobysym.streamspace"
 
     func get(key: String) -> String? {
         var query = baseQuery(key: key)
