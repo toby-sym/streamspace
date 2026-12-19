@@ -247,7 +247,7 @@ try {
   children.push(fixtures)
   await Promise.all([waitForPort(3001, fixtures, "Media fixture"), waitForPort(3002, fixtures, "Add-on fixture"), waitForPort(3003, fixtures, "API fixture"), waitForPort(3004, fixtures, "HTTP media fixture")])
 
-  const vite = run("pnpm", ["exec", "vite", "--host", "127.0.0.1", "--port", "3000", "--strictPort"], { cwd: appDir, env })
+  const vite = run("pnpm", ["run", "dev", "--host", "127.0.0.1", "--port", "3000", "--strictPort"], { cwd: appDir, env })
   children.push(vite)
   await waitForPort(3000, vite, "Vite dev server")
 
