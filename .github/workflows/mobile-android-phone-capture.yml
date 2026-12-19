@@ -75,7 +75,7 @@ jobs:
           target: google_apis
           disable-animations: true
           script: |
-            set -euo pipefail
+            set -eu
             capture_dir="$RUNNER_TEMP/streamspace-android-phone-capture"
             device_video=/sdcard/streamspace-phone-playback.mp4
             mkdir -p "$capture_dir"
