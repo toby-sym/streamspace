@@ -24,7 +24,7 @@ def parse_version(value: str) -> tuple[int, int, int]:
 
 
 def resolve_release_version(
-    releases: list[dict], tag_refs: list[str], source_sha: str, requested_version: str, run_number: int
+    releases: list[dict], tag_refs: list[str | dict], source_sha: str, requested_version: str, run_number: int
 ) -> dict:
     if not re.fullmatch(r"[0-9a-f]{40}", source_sha):
         raise ValueError("Source commit must be a full lowercase Git SHA.")
@@ -64,8 +64,14 @@ def resolve_release_version(
         }
 
     android_versions: set[tuple[int, int, int]] = set()
-    for tag in tag_refs:
-        name = tag.removeprefix("refs/tags/")
+    for tag_ref in tag_refs:
+        if isinstance(tag_ref, str):
+            ref = tag_ref
+        elif isinstance(tag_ref, dict) and isinstance(tag_ref.get("ref"), str):
+            ref = tag_ref["ref"]
+        else:
+            raise ValueError("GitHub returned a tag ref with an unsupported shape.")
+        name = ref.removeprefix("refs/tags/")
         match = re.fullmatch(r"android/v([0-9]+\.[0-9]+\.[0-9]+)", name)
         if match:
             android_versions.add(parse_version(match.group(1)))
