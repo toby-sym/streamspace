@@ -34,15 +34,10 @@ app_badging=$($aapt dump badging "$app_apk")
 test_badging=$($aapt dump badging "$test_apk")
 app_package=$(printf '%s\n' "$app_badging" | sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p" | head -n 1)
 test_package=$(printf '%s\n' "$test_badging" | sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p" | head -n 1)
-instrumentation_line=$(printf '%s\n' "$test_badging" | sed -n 's/^instrumentation: //p' | head -n 1)
-runner_class=$(printf '%s\n' "$instrumentation_line" | sed -n "s/.*name='\\([^']*\\)'.*/\\1/p")
-target_package=$(printf '%s\n' "$instrumentation_line" | sed -n "s/.*targetPackage='\\([^']*\\)'.*/\\1/p")
-if [ -z "$app_package" ] || [ -z "$test_package" ] || [ -z "$runner_class" ] || [ -z "$target_package" ]; then
-  echo "Unable to read app/test package and instrumentation runner from APK metadata" >&2
-  exit 1
-fi
-if [ "$app_package" != "$target_package" ]; then
-  echo "Instrumentation target package does not match app package" >&2
+runner_class=androidx.test.runner.AndroidJUnitRunner
+if [ -z "$app_package" ] || [ -z "$test_package" ]; then
+  echo "Unable to read app/test package from APK metadata:" >&2
+  printf '%s\n' "$app_badging" "$test_badging" | sed -n '/^package:/p' >&2
   exit 1
 fi
 
