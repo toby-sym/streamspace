@@ -109,6 +109,12 @@ import coil3.compose.AsyncImage
 
 @Composable
 fun App() {
+    StreamspaceApp(DefaultServerEndpoint)
+}
+
+/** Allows instrumented tests to use an isolated local server without changing the shipped endpoint. */
+@Composable
+internal fun StreamspaceApp(serverEndpoint: ServerEndpoint) {
     val services = rememberPlatformServices()
     val preferencesRepository = remember(services.settings) { DevicePreferencesRepository(services.settings) }
     val initialPreferences = remember(preferencesRepository, services.info.name) {
@@ -127,7 +133,7 @@ fun App() {
     ) {
     StreamspaceTheme(amoledBlack = preferences.amoledBlack) {
         val store = remember(services.settings, services.secure) {
-            AppStore(services.settings)
+            AppStore(services.settings, serverEndpoint)
         }
         var state by remember { mutableStateOf(store.state) }
         val dispatch: (AppAction) -> Unit = { state = store.dispatch(it) }
