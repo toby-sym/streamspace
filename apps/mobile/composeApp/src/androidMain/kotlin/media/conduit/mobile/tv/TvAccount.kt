@@ -1,6 +1,7 @@
 package media.conduit.mobile.tv
 
 import media.conduit.mobile.requestFocusWhenReady
+import media.conduit.mobile.PlatformBackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -70,7 +71,6 @@ private fun TvFormError(message: String?) {
     message?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
 }
 
-@Composable
 @Composable
 internal fun TvSignIn(model: TvSignInModel) {
     var email by remember { mutableStateOf("") }
