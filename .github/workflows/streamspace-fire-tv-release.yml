@@ -40,6 +40,20 @@ jobs:
             exit 1
           fi
           echo "Verified the requested commit is the current release branch head: $REQUESTED_SHA"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.release_sha }}
+          persist-credentials: false
+      - name: Require the Streamspace Fire TV source files
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fq 'uk.co.tobysym.streamspace' apps/mobile/composeApp/build.gradle.kts
+          grep -Fq 'Streamspace' apps/mobile/composeApp/src/androidMain/res/values/strings.xml
+          grep -Fq 'android.intent.category.LEANBACK_LAUNCHER' apps/mobile/composeApp/src/androidMain/AndroidManifest.xml
+          test -x apps/mobile/scripts/verify-android-apk.sh
+          grep -Fq 'location = /download/tv' docker/nginx.coolify.conf
+          echo "The requested release commit contains the Streamspace Fire TV app and download-route files."
 
   build:
     name: Build and verify signed Fire TV APK
