@@ -75,13 +75,9 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  capture:
-    if: github.repository == 'toby-sym/streamspace' && github.ref == 'refs/heads/feature/android-tv-smoke' && (github.event_name != 'push' || matrix.mode == 'navigation')
+  capture-navigation:
+    if: github.repository == 'toby-sym/streamspace' && github.ref == 'refs/heads/feature/android-tv-smoke'
     needs: build
-    strategy:
-      fail-fast: false
-      matrix:
-        mode: [navigation, playback]
     runs-on: ubuntu-24.04
     env:
       CAPTURE_INPUT_DIR: apps/mobile/build/streamspace-tv-inputs
@@ -103,18 +99,58 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Capture ${{ matrix.mode }} on Android TV emulator
+      - name: Capture navigation on Android TV emulator
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
           api-level: 36
           arch: x86_64
           target: android-tv
           disable-animations: true
-          script: sh apps/mobile/scripts/capture-android-tv.sh ${{ matrix.mode }}
+          script: sh apps/mobile/scripts/capture-android-tv.sh navigation
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
-          name: streamspace-android-tv-${{ matrix.mode }}-${{ github.sha }}
-          path: apps/mobile/build/streamspace-tv-capture/${{ matrix.mode }}/*
+          name: streamspace-android-tv-navigation-${{ github.sha }}
+          path: apps/mobile/build/streamspace-tv-capture/navigation/*
+          if-no-files-found: warn
+          retention-days: 14
+
+  capture-playback:
+    if: github.repository == 'toby-sym/streamspace' && github.ref == 'refs/heads/feature/android-tv-smoke' && github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-24.04
+    env:
+      CAPTURE_INPUT_DIR: apps/mobile/build/streamspace-tv-inputs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: platform-tools
+      - name: Install Android build tools for APK metadata
+        run: sdkmanager "build-tools;36.0.0"
+      - uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
+        with:
+          name: streamspace-android-tv-build-${{ github.sha }}
+          path: apps/mobile/build/streamspace-tv-inputs
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Capture playback on Android TV emulator
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: 36
+          arch: x86_64
+          target: android-tv
+          disable-animations: true
+          script: sh apps/mobile/scripts/capture-android-tv.sh playback
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: streamspace-android-tv-playback-${{ github.sha }}
+          path: apps/mobile/build/streamspace-tv-capture/playback/*
           if-no-files-found: warn
           retention-days: 14
