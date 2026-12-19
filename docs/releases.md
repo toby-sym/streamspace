@@ -194,10 +194,15 @@ shasum -a 256 -c conduit-0.2.0-ios-unsigned.ipa.sha256
 
 ### Streamspace Fire TV release APK
 
-The Streamspace Fire TV APK workflow is manual and accepts only the current
-full commit SHA of the `release` branch. It has no push trigger, does not create
-a GitHub Release, and does not deploy. Existing Android debug CI remains
-separate and receives no signing credentials.
+Every push to `release` runs **Streamspace Fire TV release APK** for that exact
+commit. It builds and signs the universal phone/Leanback APK in the protected
+`android-signing` environment, verifies its package, ABIs and signature, then
+installs and launches it on an Android TV emulator. Only after those checks
+pass does a separate job create a draft GitHub Release, verify the uploaded
+assets, and publish it. The APK is never published from a failed or stale run.
+The publishing job alone has `contents: write`; signing secrets are exposed
+only to the build step. Android debug CI remains separate and gets no signing
+credentials.
 
 Before running it, create the GitHub Actions environment named
 `android-signing` in `toby-sym/streamspace`. In that environment, set the
@@ -212,20 +217,36 @@ Add these as **environment secrets**, not repository secrets:
 
 Keep an encrypted owner-controlled backup of the PKCS12 file and its passwords.
 The signing step decodes it to a mode-0600 file in the ephemeral runner's temp
-directory, removes that file when the step exits, and uploads only the APK,
-checksum, verification report, and public certificate fingerprint. Never commit
-the key or enter it in chat or workflow logs.
+directory and removes the file when the step exits. The signed APK and public
+verification metadata are retained as a 90-day Actions artifact and as
+versioned assets on the GitHub Release. Never commit the key or enter it in chat
+or workflow logs.
 
-Run **Streamspace Fire TV release APK** from the `release` branch and enter the
-full SHA shown for that branch as `release_sha`. The workflow rejects other
-refs, an input that does not match the run's commit, and a SHA that is no longer
-the current `release` head. It then waits for the `android-signing` environment
-protection before accessing its secrets. After a successful build, download the
-14-day Actions artifact and verify its APK checksum and provenance. Creating a
-versioned public APK asset and making `/download/tv` redirect to it are separate
-release steps; this workflow does not publish either one.
+New automatic versions start at `0.1.1` after the existing `0.1.0` asset, then
+increment the patch for each distinct successful release commit. An optional
+manual `release_version` must be a valid, higher `X.Y.Z` version. The Android
+`versionCode` is `1,000,000 +` the release workflow's run number; that workflow
+retains its run-number history, so the first new build is greater than the
+already-published APK. Re-running an exact SHA that is already published is a
+no-op. A same-SHA retry can resume a draft only after the original signed build
+and emulator smoke passed. Release tags and their published assets are never
+overwritten.
 
-The same exact-ref run can be started with the GitHub CLI after the workflow is
+The workflow serializes release runs, rejects a ref other than the current
+`release` head, and checks the branch again immediately before publishing. It
+uploads a complete draft first; the last-known-good public APK remains
+available until the draft's APK, checksum, package, certificate, source SHA and
+emulator result have been verified. `/download/tv` redirects to GitHub's
+`releases/latest/download/Streamspace-Android-TV.apk`, so it continues serving
+the previous successful APK if a build or smoke fails. Keep Android APKs as the
+repository's latest public GitHub Releases; if a different release channel is
+introduced, update this route before publishing it.
+
+For a safe same-ref manual retry, run **Streamspace Fire TV release APK** from
+the current `release` branch and enter its full SHA as `release_sha`. The
+workflow rejects a SHA that no longer matches the branch head. Optionally
+provide a higher `release_version`; otherwise it resolves the next patch
+version. The same workflow can be started with the GitHub CLI after it is
 available on the default branch:
 
 ```sh
@@ -235,16 +256,17 @@ gh workflow run streamspace-fire-tv-release.yml \
   --field release_sha=<full-release-commit-sha>
 ```
 
+Check the published workflow run and unauthenticated `/download/tv` redirect
+after the first automatic release. Emulator install and launch are CI evidence;
+they do not verify physical Fire TV installation, D-pad operation, or playback.
+
 The older generic Android signing instructions below are retained for upstream
 Conduit releases only. They do not apply to Streamspace; do not put the
 Streamspace key in repository-level secrets.
 
 The release APK contains ARM64, 32-bit ARM (armeabi-v7a), and x86_64 native
-libraries. One APK is therefore sufficient for physical Android devices and
-the development emulator. Tagged builds use the tag as `versionName`, use the
-offset Actions run number described above as `versionCode`, and publish both
-the APK and its SHA-256 checksum. Android releases use the application ID
-`media.conduit.mobile`.
+libraries and includes both phone and Leanback TV launchers. Its application ID
+is `uk.co.tobysym.streamspace`.
 
 Release builds must use the same signing key forever so users can install
 updates over previous versions. Generate and securely back up a key once:

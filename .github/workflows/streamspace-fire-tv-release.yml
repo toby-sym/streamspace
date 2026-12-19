@@ -1,75 +1,116 @@
 name: Streamspace Fire TV release APK
 
 on:
+  push:
+    branches: [release]
   workflow_dispatch:
     inputs:
       release_sha:
-        description: Full commit SHA at the current release branch head
+        description: Full SHA of the current release branch head (required for a safe retry)
         required: true
+        type: string
+      release_version:
+        description: Optional higher semantic version, for example 0.1.1
+        required: false
         type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: streamspace-fire-tv-release-${{ inputs.release_sha }}
+  group: streamspace-fire-tv-release
   cancel-in-progress: false
 
 jobs:
-  validate-release:
-    name: Verify exact release ref
+  resolve-release:
+    name: Verify release ref and version
+    if: github.repository == 'toby-sym/streamspace' && github.ref == 'refs/heads/release'
     runs-on: ubuntu-24.04
+    outputs:
+      source_sha: ${{ steps.version.outputs.source_sha }}
+      version: ${{ steps.version.outputs.version }}
+      version_code: ${{ steps.version.outputs.version_code }}
+      tag: ${{ steps.version.outputs.tag }}
+      already_published: ${{ steps.version.outputs.already_published }}
+      resume_draft: ${{ steps.version.outputs.resume_draft }}
+      source_run_id: ${{ steps.version.outputs.source_run_id }}
+    env:
+      SOURCE_SHA: ${{ github.event_name == 'workflow_dispatch' && inputs.release_sha || github.sha }}
+      REQUESTED_VERSION: ${{ inputs.release_version }}
     steps:
-      - name: Require the selected release branch head
-        env:
-          REQUESTED_SHA: ${{ inputs.release_sha }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ "$GITHUB_REF" != "refs/heads/release" ]]; then
-            echo "::error::Select the release branch when starting this workflow."
-            exit 1
-          fi
-          if [[ ! "$REQUESTED_SHA" =~ ^[0-9a-f]{40}$ || "$REQUESTED_SHA" != "$GITHUB_SHA" ]]; then
-            echo "::error::release_sha must exactly match the full commit SHA selected for this run."
-            exit 1
-          fi
-          current_release=$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}.git" refs/heads/release | awk 'NR == 1 {print $1}')
-          if [[ "$current_release" != "$REQUESTED_SHA" ]]; then
-            echo "::error::The release branch moved; start a new run with its current full SHA."
-            exit 1
-          fi
-          echo "Verified the requested commit is the current release branch head: $REQUESTED_SHA"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.release_sha }}
+          ref: ${{ env.SOURCE_SHA }}
           persist-credentials: false
-      - name: Require the Streamspace Fire TV source files
+          fetch-depth: 1
+      - name: Require the current release commit and Streamspace files
         shell: bash
         run: |
           set -euo pipefail
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$(git rev-parse HEAD)" == "$SOURCE_SHA" ]]
+          current_release=$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}.git" refs/heads/release | awk 'NR == 1 {print $1}')
+          [[ "$current_release" == "$SOURCE_SHA" ]] || {
+            echo '::error::The release branch moved; retry against its current full SHA.'
+            exit 1
+          }
           grep -Fq 'uk.co.tobysym.streamspace' apps/mobile/composeApp/build.gradle.kts
           grep -Fq 'Streamspace' apps/mobile/composeApp/src/androidMain/res/values/strings.xml
           grep -Fq 'android.intent.category.LEANBACK_LAUNCHER' apps/mobile/composeApp/src/androidMain/AndroidManifest.xml
           test -x apps/mobile/scripts/verify-android-apk.sh
           grep -Fq 'location = /download/tv' docker/nginx.coolify.conf
-          echo "The requested release commit contains the Streamspace Fire TV app and download-route files."
+          grep -Fq '/releases/latest/download/Streamspace-Android-TV.apk' docker/nginx.coolify.conf
+          echo "Verified current Streamspace release source ${SOURCE_SHA}."
+      - name: Read Android release history and resolve an immutable version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_NUMBER: ${{ github.run_number }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" > "$RUNNER_TEMP/android-releases.json"
+          gh api "repos/${GITHUB_REPOSITORY}/git/matching-refs/tags/android/" > "$RUNNER_TEMP/android-tags.json"
+          resolved=$(python3 scripts/android_release_version.py \
+            --releases "$RUNNER_TEMP/android-releases.json" \
+            --tag-refs "$RUNNER_TEMP/android-tags.json" \
+            --source-sha "$SOURCE_SHA" \
+            --requested-version "$REQUESTED_VERSION" \
+            --run-number "$RUN_NUMBER")
+          {
+            echo "source_sha=$SOURCE_SHA"
+            python3 - "$resolved" <<'PY'
+          import json
+          import sys
+
+          result = json.loads(sys.argv[1])
+          print(f"version={result['version']}")
+          print(f"version_code={result['version_code']}")
+          print(f"tag={result['tag']}")
+          print(f"already_published={str(result['already_published']).lower()}")
+          print(f"resume_draft={str(result['resume_draft']).lower()}")
+          print(f"source_run_id={result['source_run_id'] or ''}")
+          PY
+          } >> "$GITHUB_OUTPUT"
+          echo "Selected Streamspace Android v$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["version"])' "$resolved") for ${SOURCE_SHA}."
 
   build:
     name: Build and verify signed Fire TV APK
-    needs: validate-release
-    if: github.ref == 'refs/heads/release' && inputs.release_sha == github.sha
+    needs: resolve-release
+    if: needs.resolve-release.outputs.already_published != 'true' && needs.resolve-release.outputs.resume_draft != 'true'
     environment:
       name: android-signing
     runs-on: ubuntu-24.04
+    timeout-minutes: 90
     env:
       CONDUIT_APPLICATION_ID: uk.co.tobysym.streamspace
       CONDUIT_P2P: "1"
-      CONDUIT_VERSION_NAME: 0.1.0
+      CONDUIT_VERSION_NAME: ${{ needs.resolve-release.outputs.version }}
+      CONDUIT_VERSION_CODE: ${{ needs.resolve-release.outputs.version_code }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.release_sha }}
+          ref: ${{ needs.resolve-release.outputs.source_sha }}
           persist-credentials: false
           fetch-depth: 0
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -97,16 +138,6 @@ jobs:
         uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
         with:
           tool: cargo-ndk@3.5.4
-      - name: Set a unique Android build code
-        shell: bash
-        run: |
-          set -euo pipefail
-          build_code=$((1000000 + GITHUB_RUN_NUMBER))
-          if (( build_code > 2100000000 )); then
-            echo "::error::Android version code exceeds the platform limit"
-            exit 1
-          fi
-          echo "CONDUIT_VERSION_CODE=$build_code" >> "$GITHUB_ENV"
       - name: Build P2P-enabled Android native libraries
         run: ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358" apps/mobile/scripts/build-rust-android.sh
       - name: Run Android unit tests
@@ -128,7 +159,7 @@ jobs:
             fi
           done
           if [[ "$ANDROID_KEY_ALIAS" != "streamspace" ]]; then
-            echo "::error::The android-signing PKCS12 key alias must be streamspace."
+            echo '::error::The android-signing PKCS12 key alias must be streamspace.'
             exit 1
           fi
 
@@ -163,36 +194,47 @@ jobs:
           test "$expected_cert" = "$actual_cert"
           cp "$apk" "$output/Streamspace-Android-TV.apk"
           (cd "$output" && sha256sum Streamspace-Android-TV.apk > Streamspace-Android-TV.apk.sha256)
+          apk_sha=$(sha256sum "$output/Streamspace-Android-TV.apk" | awk '{print $1}')
+          printf 'APK certificate SHA-256: %s\n' "$actual_cert" > "$output/certificate-sha256.txt"
           {
             echo "Source commit: $GITHUB_SHA"
-            echo "Version: $CONDUIT_VERSION_NAME / build $CONDUIT_VERSION_CODE"
-            cat "$report"
+            echo "Version name: $CONDUIT_VERSION_NAME"
+            echo "Android version code: $CONDUIT_VERSION_CODE"
+            echo "Workflow run ID: $GITHUB_RUN_ID"
+            echo "APK SHA-256: $apk_sha"
             echo "Release signing certificate SHA-256: $actual_cert"
             echo "APK signing certificate matches the android-signing environment key."
+          } > "$output/release-metadata.txt"
+          {
+            echo "Built Streamspace Android v$CONDUIT_VERSION_NAME (code $CONDUIT_VERSION_CODE)."
+            echo "Source commit: $GITHUB_SHA"
+            echo "APK SHA-256: $apk_sha"
+            echo "Release signing certificate SHA-256: $actual_cert"
           } >> "$GITHUB_STEP_SUMMARY"
-          printf 'APK certificate SHA-256: %s\n' "$actual_cert" > "$output/certificate-sha256.txt"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: streamspace-fire-tv-${{ inputs.release_sha }}
+          name: streamspace-fire-tv-${{ needs.resolve-release.outputs.source_sha }}
           path: ${{ runner.temp }}/streamspace-fire-tv/*
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 90
 
   smoke-tv:
     name: Install and launch on Android TV emulator
-    needs: build
+    needs: [resolve-release, build]
+    if: needs.resolve-release.outputs.already_published != 'true' && needs.resolve-release.outputs.resume_draft != 'true'
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.release_sha }}
+          ref: ${{ needs.resolve-release.outputs.source_sha }}
           persist-credentials: false
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:
           packages: platform-tools
       - uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
         with:
-          name: streamspace-fire-tv-${{ inputs.release_sha }}
+          name: streamspace-fire-tv-${{ needs.resolve-release.outputs.source_sha }}
           path: ${{ runner.temp }}/streamspace-fire-tv
       - name: Enable emulator acceleration
         run: |
@@ -207,17 +249,18 @@ jobs:
           target: android-tv
           disable-animations: true
           script: |
-            set -eu
+            set -euo pipefail
             apk="$RUNNER_TEMP/streamspace-fire-tv/Streamspace-Android-TV.apk"
+            test -s "$apk"
             adb install -r "$apk"
             adb shell am start -a android.intent.action.MAIN \
               -c android.intent.category.LEANBACK_LAUNCHER \
-              -n uk.co.tobysym.streamspace/.MainActivity
+              -n uk.co.tobysym.streamspace/media.conduit.mobile.MainActivity
             for attempt in $(seq 1 30); do
               if adb shell dumpsys activity activities \
                 | grep -E 'mResumedActivity|topResumedActivity' \
-                | grep -q 'uk.co.tobysym.streamspace'; then
-                echo "Signed APK installed and its Leanback activity resumed."
+                | grep -q 'media.conduit.mobile.MainActivity'; then
+                echo "Signed Streamspace APK installed and its Leanback activity resumed on the emulator."
                 exit 0
               fi
               sleep 1
@@ -226,4 +269,197 @@ jobs:
               | grep -E 'mResumedActivity|topResumedActivity' || true
             exit 1
       - name: Record emulator result
-        run: echo "Android TV emulator installed the signed APK and resumed its Leanback activity; this is not physical Fire TV evidence." >> "$GITHUB_STEP_SUMMARY"
+        run: echo "Android TV emulator installed the signed APK and resumed its Leanback activity. This is not physical Fire TV evidence." >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    name: Publish verified signed APK
+    needs: [resolve-release, build, smoke-tv]
+    if: >-
+      always() && needs.resolve-release.result == 'success' &&
+      needs.resolve-release.outputs.already_published != 'true' &&
+      (needs.resolve-release.outputs.resume_draft == 'true' ||
+       (needs.build.result == 'success' && needs.smoke-tv.result == 'success'))
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+    env:
+      SOURCE_SHA: ${{ needs.resolve-release.outputs.source_sha }}
+      VERSION: ${{ needs.resolve-release.outputs.version }}
+      VERSION_CODE: ${{ needs.resolve-release.outputs.version_code }}
+      RELEASE_TAG: ${{ needs.resolve-release.outputs.tag }}
+      RESUME_DRAFT: ${{ needs.resolve-release.outputs.resume_draft }}
+      PRIOR_RUN_ID: ${{ needs.resolve-release.outputs.source_run_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.resolve-release.outputs.source_sha }}
+          persist-credentials: false
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: platform-tools
+      - name: Install pinned Android build tools
+        run: sdkmanager "build-tools;36.0.0"
+      - name: Download verified build or recover the same-SHA draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/streamspace-fire-tv"
+          mkdir -p "$output"
+          if [[ "$RESUME_DRAFT" == "true" ]]; then
+            [[ "$PRIOR_RUN_ID" =~ ^[0-9]+$ ]]
+            prior_run=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${PRIOR_RUN_ID}")
+            jq -e --arg sha "$SOURCE_SHA" --arg repo "$GITHUB_REPOSITORY" \
+              '.status == "completed" and .head_branch == "release" and .head_sha == $sha and
+               .head_repository.full_name == $repo and
+               .path == ".github/workflows/streamspace-fire-tv-release.yml"' \
+              <<<"$prior_run" >/dev/null
+            prior_jobs=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${PRIOR_RUN_ID}/jobs?per_page=100")
+            jq -e '.jobs[] | select(.name == "Build and verify signed Fire TV APK" and .conclusion == "success")' \
+              <<<"$prior_jobs" >/dev/null
+            jq -e '.jobs[] | select(.name == "Install and launch on Android TV emulator" and .conclusion == "success")' \
+              <<<"$prior_jobs" >/dev/null
+            gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${PRIOR_RUN_ID}/artifacts?per_page=100" \
+              > "$RUNNER_TEMP/prior-artifacts.json"
+            artifact_id=$(jq -er --arg name "streamspace-fire-tv-${SOURCE_SHA}" \
+              '.artifacts[] | select(.name == $name and .expired == false) | .id' \
+              "$RUNNER_TEMP/prior-artifacts.json")
+            gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/${artifact_id}/zip" \
+              > "$RUNNER_TEMP/prior-fire-tv-artifact.zip"
+            mkdir -p "$output/source"
+            unzip -q "$RUNNER_TEMP/prior-fire-tv-artifact.zip" -d "$output/source"
+          else
+            # Download the artifact produced by this exact workflow run.
+            gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts?per_page=100" \
+              > "$RUNNER_TEMP/artifacts.json"
+            artifact_id=$(jq -er --arg name "streamspace-fire-tv-${SOURCE_SHA}" \
+              '.artifacts[] | select(.name == $name and .expired == false) | .id' \
+              "$RUNNER_TEMP/artifacts.json")
+            gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/${artifact_id}/zip" > "$RUNNER_TEMP/fire-tv-artifact.zip"
+            unzip -q "$RUNNER_TEMP/fire-tv-artifact.zip" -d "$output"
+          fi
+      - name: Verify package, version, checksum, and signing certificate
+        shell: bash
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/streamspace-fire-tv"
+          artifact_dir="$output"
+          if [[ "$RESUME_DRAFT" == "true" ]]; then artifact_dir="$output/source"; fi
+          apk="$artifact_dir/Streamspace-Android-TV.apk"
+          metadata="$artifact_dir/release-metadata.txt"
+          test -s "$apk"
+          test -s "$metadata"
+          grep -Fxq "Source commit: $SOURCE_SHA" "$metadata"
+          grep -Fxq "Version name: $VERSION" "$metadata"
+          grep -Fxq "Android version code: $VERSION_CODE" "$metadata"
+          grep -Fxq 'Package: uk.co.tobysym.streamspace' "$artifact_dir/verification.txt"
+          grep -Fxq 'Launcher: phone and Leanback TV' "$artifact_dir/verification.txt"
+          grep -Fxq 'APK signature: cryptographically verified' "$artifact_dir/verification.txt"
+          grep -Fxq "Workflow run ID: ${PRIOR_RUN_ID:-$GITHUB_RUN_ID}" "$metadata"
+          (cd "$artifact_dir" && sha256sum --check Streamspace-Android-TV.apk.sha256)
+          apk_sha=$(sha256sum "$apk" | awk '{print $1}')
+          grep -Fxq "APK SHA-256: $apk_sha" "$metadata"
+          cert_sha=$(sed -n 's/^APK certificate SHA-256: //p' "$artifact_dir/certificate-sha256.txt")
+          [[ "$cert_sha" =~ ^[A-F0-9]{64}$ ]]
+          actual_cert=$("$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$apk" \
+            | sed -n 's/.*certificate SHA-256 digest: //p' \
+            | head -n 1 | tr -d ':' | tr '[:lower:]' '[:upper:]')
+          [[ "$actual_cert" == "$cert_sha" ]]
+          badging=$("$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk")
+          grep -Fq "versionCode='$VERSION_CODE'" <<<"$badging"
+          grep -Fq "versionName='$VERSION'" <<<"$badging"
+          apps/mobile/scripts/verify-android-apk.sh "$apk" >/dev/null
+          echo "Verified signed APK v$VERSION (code $VERSION_CODE), source $SOURCE_SHA, digest $apk_sha."
+      - name: Create immutable draft release and upload verified assets
+        if: env.RESUME_DRAFT != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          current_release=$(gh api "repos/${GITHUB_REPOSITORY}/branches/release" --jq '.commit.sha')
+          [[ "$current_release" == "$SOURCE_SHA" ]] || {
+            echo '::error::A newer release commit exists; refusing to publish this older build.'
+            exit 1
+          }
+          output="$RUNNER_TEMP/streamspace-fire-tv"
+          notes="$RUNNER_TEMP/release-notes.txt"
+          {
+            echo "Signed Streamspace Android TV APK v$VERSION, built from the current release branch."
+            echo
+            echo "Source commit: $SOURCE_SHA"
+            echo "Version name: $VERSION"
+            echo "Android version code: $VERSION_CODE"
+            echo "Workflow run ID: $GITHUB_RUN_ID"
+            echo "APK SHA-256: $(sha256sum "$output/Streamspace-Android-TV.apk" | awk '{print $1}')"
+          } > "$notes"
+          gh release create "$RELEASE_TAG" \
+            "$output/Streamspace-Android-TV.apk" \
+            "$output/Streamspace-Android-TV.apk.sha256" \
+            "$output/verification.txt" \
+            "$output/certificate-sha256.txt" \
+            "$output/release-metadata.txt" \
+            --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" \
+            --title "Streamspace Android TV v$VERSION" --notes-file "$notes" --draft
+      - name: Upload only missing assets to the same-SHA draft
+        if: env.RESUME_DRAFT == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          current_release=$(gh api "repos/${GITHUB_REPOSITORY}/branches/release" --jq '.commit.sha')
+          [[ "$current_release" == "$SOURCE_SHA" ]] || {
+            echo '::error::A newer release commit exists; the draft remains unpublished.'
+            exit 1
+          }
+          tag_path=${RELEASE_TAG//\//%2F}
+          release_json=$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${tag_path}")
+          output="$RUNNER_TEMP/streamspace-fire-tv/source"
+          for asset in Streamspace-Android-TV.apk Streamspace-Android-TV.apk.sha256 verification.txt certificate-sha256.txt release-metadata.txt; do
+            local_digest="sha256:$(sha256sum "$output/$asset" | awk '{print $1}')"
+            remote_digest=$(jq -r --arg name "$asset" '.assets[] | select(.name == $name) | .digest // ""' <<<"$release_json")
+            if [[ -n "$remote_digest" ]]; then
+              [[ "$remote_digest" == "$local_digest" ]] || {
+                echo "::error::Draft asset $asset differs from the original verified artifact; refusing to overwrite it."
+                exit 1
+              }
+            else
+              gh release upload "$RELEASE_TAG" "$output/$asset" --repo "$GITHUB_REPOSITORY"
+            fi
+          done
+      - name: Publish only after verifying the complete draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          current_release=$(gh api "repos/${GITHUB_REPOSITORY}/branches/release" --jq '.commit.sha')
+          [[ "$current_release" == "$SOURCE_SHA" ]] || {
+            echo '::error::A newer release commit exists; the verified draft remains unpublished.'
+            exit 1
+          }
+          tag_path=${RELEASE_TAG//\//%2F}
+          release_json=$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${tag_path}")
+          jq -e --arg tag "$RELEASE_TAG" --arg sha "$SOURCE_SHA" \
+            --arg version "$VERSION" --arg code "$VERSION_CODE" \
+            '.draft == true and .tag_name == $tag and
+             (.body | contains("Source commit: " + $sha)) and
+             (.body | contains("Version name: " + $version)) and
+             (.body | contains("Android version code: " + $code))' \
+            <<<"$release_json" >/dev/null
+          for asset in Streamspace-Android-TV.apk Streamspace-Android-TV.apk.sha256 verification.txt certificate-sha256.txt release-metadata.txt; do
+            asset_path="$RUNNER_TEMP/streamspace-fire-tv/$asset"
+            if [[ "$RESUME_DRAFT" == "true" ]]; then asset_path="$RUNNER_TEMP/streamspace-fire-tv/source/$asset"; fi
+            expected_digest="sha256:$(sha256sum "$asset_path" | awk '{print $1}')"
+            jq -e --arg name "$asset" --arg digest "$expected_digest" \
+              '.assets[] | select(.name == $name and .size > 0 and .digest == $digest)' \
+              <<<"$release_json" >/dev/null
+          done
+          release_id=$(jq -er '.id' <<<"$release_json")
+          gh api --method PATCH "repos/${GITHUB_REPOSITORY}/releases/${release_id}" -F draft=false >/dev/null
+          published=$(gh api "repos/${GITHUB_REPOSITORY}/releases/${release_id}")
+          jq -e --arg tag "$RELEASE_TAG" '.draft == false and .tag_name == $tag' <<<"$published" >/dev/null
+          echo "Published Streamspace Android TV v$VERSION from $SOURCE_SHA; /download/tv now resolves through the latest verified Android release."
