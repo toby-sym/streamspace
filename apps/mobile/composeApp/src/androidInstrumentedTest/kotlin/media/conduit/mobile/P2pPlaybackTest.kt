@@ -1,5 +1,6 @@
 package media.conduit.mobile
 
+import android.graphics.Bitmap
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -17,6 +18,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.URL
@@ -95,9 +97,20 @@ class P2pPlaybackTest {
             compose.runOnIdle { command = SequencedPlaybackCommand(2, PlaybackCommand.Pause) }
             compose.waitUntil(10_000) { !state.playing }
             assertNull(state.error)
+            if (instrumentation.arguments.getString("captureScreenshot") == "true") {
+                compose.waitForIdle()
+                val screenshot = instrumentation.uiAutomation.takeScreenshot()
+                    ?: error("Unable to capture the synthetic player screen")
+                val directory = requireNotNull(instrumentation.targetContext.getExternalFilesDir(null))
+                val destination = File(directory, "streamspace-phone-player.png")
+                val written = try {
+                    destination.outputStream().use { screenshot.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                } finally {
+                    screenshot.recycle()
+                }
+                check(written) { "Unable to write the synthetic player screenshot" }
+            }
         } finally {
-            compose.setContent { }
-            compose.waitForIdle()
             server.close()
             serving.join(2_000)
         }
