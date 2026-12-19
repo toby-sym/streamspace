@@ -55,6 +55,8 @@ jobs:
       - run: pnpm check
       - run: pnpm test
       - run: pnpm build
+      - name: Test real web-player playback in Chromium
+        run: node apps/web/scripts/playback-browser-smoke.mjs
 
   windows-compile:
     name: Windows compile check
