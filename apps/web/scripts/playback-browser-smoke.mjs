@@ -257,7 +257,7 @@ try {
     "--ignore-certificate-errors", "--no-proxy-server", "--remote-allow-origins=*", "--remote-debugging-port=9222", `--user-data-dir=${browserProfile}`,
     "--host-resolver-rules=MAP streamspace.test 127.0.0.1,MAP api.streamspace.test 127.0.0.1,MAP addon.streamspace.test 127.0.0.1,MAP media.streamspace.test 127.0.0.1,MAP insecure-media.streamspace.test 127.0.0.1",
     "about:blank",
-  ])
+  ], { detached: process.platform !== "win32" })
   children.push(chrome)
   await waitForDevTools(9222, chrome)
   await testPlayableSource(9222)
@@ -268,12 +268,20 @@ try {
   process.exitCode = 1
 } finally {
   for (const child of children.reverse()) {
-    child.kill("SIGTERM")
+    if (child === chrome && process.platform !== "win32" && child.pid) {
+      try {
+        process.kill(-child.pid, "SIGTERM")
+      } catch (error) {
+        if (error.code !== "ESRCH") throw error
+      }
+    } else {
+      child.kill("SIGTERM")
+    }
   }
   await Promise.all(children.map((child) => new Promise((resolve) => {
     if (child.exitCode !== null) return resolve()
     child.once("exit", resolve)
-    setTimeout(resolve, 3_000)
+    setTimeout(resolve, 10_000)
   })))
-  rmSync(tempDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+  rmSync(tempDir, { recursive: true, force: true, maxRetries: 50, retryDelay: 100 })
 }
