@@ -13,27 +13,51 @@ test_apk="$input_dir/streamspace-debug-androidTest.apk"
 device_video=/sdcard/streamspace-phone-playback.mp4
 device_recorder_log=/data/local/tmp/streamspace-screenrecord.log
 
-aapt="$ANDROID_HOME/build-tools/36.0.0/aapt"
-test -s "$app_apk"
-test -s "$test_apk"
-test -x "$aapt"
+aapt=
+for candidate in "$ANDROID_HOME"/build-tools/*/aapt; do
+  if [ -x "$candidate" ]; then
+    aapt=$candidate
+  fi
+done
+if [ -z "$aapt" ]; then
+  echo "No executable aapt was found under $ANDROID_HOME/build-tools" >&2
+  exit 1
+fi
+for apk in "$app_apk" "$test_apk"; do
+  if [ ! -s "$apk" ]; then
+    echo "Required phone capture APK is missing or empty: $apk" >&2
+    exit 1
+  fi
+done
 
-app_package=$($aapt dump badging "$app_apk" | sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p" | head -n 1)
-test_package=$($aapt dump badging "$test_apk" | sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p" | head -n 1)
-instrumentation_line=$($aapt dump badging "$test_apk" | sed -n 's/^instrumentation: //p' | head -n 1)
+app_badging=$($aapt dump badging "$app_apk")
+test_badging=$($aapt dump badging "$test_apk")
+app_package=$(printf '%s\n' "$app_badging" | sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p" | head -n 1)
+test_package=$(printf '%s\n' "$test_badging" | sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p" | head -n 1)
+instrumentation_line=$(printf '%s\n' "$test_badging" | sed -n 's/^instrumentation: //p' | head -n 1)
 runner_class=$(printf '%s\n' "$instrumentation_line" | sed -n "s/.*name='\\([^']*\\)'.*/\\1/p")
 target_package=$(printf '%s\n' "$instrumentation_line" | sed -n "s/.*targetPackage='\\([^']*\\)'.*/\\1/p")
-test -n "$app_package"
-test -n "$test_package"
-test -n "$runner_class"
-test "$app_package" = "$target_package"
+if [ -z "$app_package" ] || [ -z "$test_package" ] || [ -z "$runner_class" ] || [ -z "$target_package" ]; then
+  echo "Unable to read app/test package and instrumentation runner from APK metadata" >&2
+  exit 1
+fi
+if [ "$app_package" != "$target_package" ]; then
+  echo "Instrumentation target package does not match app package" >&2
+  exit 1
+fi
 
 mkdir -p "$capture_dir"
 adb wait-for-device
 adb install -r "$app_apk"
 adb install -r "$test_apk"
-adb shell "pm path $app_package" >/dev/null
-adb shell "pm path $test_package" >/dev/null
+if ! adb shell "pm path $app_package" >/dev/null; then
+  echo "App APK was not installed under its metadata package" >&2
+  exit 1
+fi
+if ! adb shell "pm path $test_package" >/dev/null; then
+  echo "Instrumentation APK was not installed under its metadata package" >&2
+  exit 1
+fi
 adb shell "rm -f $device_video $device_recorder_log"
 
 test_status=0
