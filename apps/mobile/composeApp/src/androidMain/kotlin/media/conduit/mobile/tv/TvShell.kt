@@ -60,7 +60,7 @@ import media.conduit.mobile.TvShellModel
 import media.conduit.mobile.account.ProfileSummary
 import media.conduit.mobile.foundation.AppAction
 import media.conduit.mobile.foundation.AppDestination
-import media.conduit.mobile.foundation.ConduitMark
+import media.conduit.mobile.foundation.StreamspaceMark
 import media.conduit.mobile.profileColor
 
 private data class TvRailEntry(val destination: AppDestination, val label: String, val icon: ImageVector)
@@ -208,7 +208,7 @@ private fun TvRail(
             .padding(start = 14.dp, top = TvSpacing.Edge, bottom = TvSpacing.Edge),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        ConduitMark(Modifier.padding(start = 6.dp).size(36.dp))
+        StreamspaceMark(Modifier.padding(start = 6.dp).size(36.dp))
         Spacer(Modifier.weight(1f))
         railEntries.forEach { entry ->
             TvRailItem(

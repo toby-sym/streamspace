@@ -20,7 +20,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import media.conduit.mobile.foundation.ConduitTheme
+import media.conduit.mobile.foundation.StreamspaceTheme
 import media.conduit.mobile.foundation.DevicePreferencesRepository
 import media.conduit.mobile.foundation.MemorySettingsStore
 import media.conduit.mobile.foundation.PlatformInfo
@@ -43,7 +43,7 @@ class PlaybackPreferencesUiTest {
     @Test
     fun mobileResumeChoicePersists() {
         compose.setContent {
-            ConduitTheme(amoledBlack = true) {
+            StreamspaceTheme(amoledBlack = true) {
                 PlaybackSettingsScreen(platform, preferences, { preferences = repository.save(it) }, {}, Modifier)
             }
         }
@@ -57,7 +57,7 @@ class PlaybackPreferencesUiTest {
     fun advancedTuningPersistsAndMedia3HidesTheMpvControl() {
         preferences = preferences.copy(androidPlaybackEngine = AndroidPlaybackEngine.Libmpv)
         compose.setContent {
-            ConduitTheme(amoledBlack = true) {
+            StreamspaceTheme(amoledBlack = true) {
                 AdvancedSettingsScreen(platform, preferences, { preferences = repository.save(it) }, {}, {}, Modifier)
             }
         }
@@ -82,7 +82,7 @@ class PlaybackPreferencesUiTest {
     fun tvChoicesSupportRemoteSelectionAndPersist() {
         assumeTrue(isTv)
         compose.setContent {
-            ConduitTheme(amoledBlack = true) {
+            StreamspaceTheme(amoledBlack = true) {
                 LazyColumn { playbackSettings(preferences) { preferences = repository.save(it) } }
             }
         }
@@ -101,7 +101,7 @@ class PlaybackPreferencesUiTest {
     fun resumePromptFocusAndActionsDoNotRequireTouch() {
         var chosen: Long? = null
         compose.setContent {
-            ConduitTheme(amoledBlack = true) {
+            StreamspaceTheme(amoledBlack = true) {
                 PlaybackResumeDialog(42_000, { chosen = 42_000 }, { chosen = 0 }, { chosen = null })
             }
         }

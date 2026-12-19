@@ -9,9 +9,11 @@ data class ServerEndpoint(
     val hosted: Boolean = false,
 )
 
+const val StreamspaceServerUrl = "https://streamspace.toby-sym.co.uk"
+
 val DefaultServerEndpoint = ServerEndpoint(
-    baseUrl = "https://conduit-api-62gd.onrender.com",
-    label = "Default server",
+    baseUrl = StreamspaceServerUrl,
+    label = "Streamspace",
     hosted = true,
 )
 

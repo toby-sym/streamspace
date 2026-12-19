@@ -221,7 +221,7 @@ internal fun ProfileTransferScreen(
                     onClick = {
                         if (task == TransferTask.Export) runOperation {
                             val data = api.exportProfile(baseUrl, token, profile.id, includeSecrets)
-                            if (files.save("conduit-${profile.id}.json", data.toString())) message = "Profile exported"
+                            if (files.save("streamspace-${profile.id}.json", data.toString())) message = "Profile exported"
                         } else if (mode == ProfileImportMode.Replace) confirmReplace = true else applyImport()
                     },
                 ) {

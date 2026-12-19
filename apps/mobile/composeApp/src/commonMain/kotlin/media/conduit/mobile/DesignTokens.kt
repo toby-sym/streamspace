@@ -54,7 +54,7 @@ internal val OnboardingTitleStyle: TextStyle
 
 /** Filled input colors shared by search, URL, and onboarding fields: no outline until focused. */
 @Composable
-internal fun conduitFilledFieldColors() = TextFieldDefaults.colors(
+internal fun streamspaceFilledFieldColors() = TextFieldDefaults.colors(
     focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
     unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
     disabledContainerColor = MaterialTheme.colorScheme.surfaceContainer,

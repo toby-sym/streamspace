@@ -33,7 +33,7 @@ internal object DiagnosticLogStore {
     fun startPersistence(files: DiagnosticSessionFiles, context: String) {
         if (persistenceStarted) return
         persistenceStarted = true
-        sessionHeader = "Conduit diagnostic session ${Clock.System.now()}\n${sanitizeDiagnosticMessage(context).take(maxMessageLength)}"
+        sessionHeader = "Streamspace diagnostic session ${Clock.System.now()}\n${sanitizeDiagnosticMessage(context).take(maxMessageLength)}"
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
                 val journal = DiagnosticSessionJournal(files, sessionHeader)
