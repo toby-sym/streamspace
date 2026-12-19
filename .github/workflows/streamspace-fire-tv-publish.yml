@@ -25,6 +25,11 @@ jobs:
       SIGNING_CERT_SHA256: 2C561A3C999188C46FECEBF2A761D55F72C72B62A79622A660AFC78F62C0558C
       APK_SHA256: 00b0a685dbbc58430772257b87afc38a6d9102a5038fa9926938a59c4bf7feee
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
       - name: Verify signed artifact provenance and TV smoke
         env:
           GH_TOKEN: ${{ github.token }}
@@ -81,19 +86,14 @@ jobs:
           run-id: ${{ env.SOURCE_RUN_ID }}
           github-token: ${{ github.token }}
 
-      - name: Verify APK checksum, package and signature report
+      - name: Verify APK and preview exact release arguments
         shell: bash
         run: |
           set -euo pipefail
-          cd "$RUNNER_TEMP/streamspace-fire-tv/$SOURCE_ARTIFACT_NAME"
-          test -s Streamspace-Android-TV.apk
-          sha256sum --check Streamspace-Android-TV.apk.sha256
-          grep -Fq 'Package: uk.co.tobysym.streamspace' verification.txt
-          grep -Fq 'Launcher: phone and Leanback TV' verification.txt
-          grep -Fq 'APK signature: cryptographically verified' verification.txt
-          grep -Fxq "APK certificate SHA-256: $SIGNING_CERT_SHA256" certificate-sha256.txt
-          actual_apk_sha256=$(sha256sum Streamspace-Android-TV.apk | awk '{print $1}')
-          [[ "$actual_apk_sha256" == "$APK_SHA256" ]]
+          bash "$GITHUB_WORKSPACE/.github/scripts/publish-fire-tv-apk.sh" \
+            --dry-run "$RUNNER_TEMP/streamspace-fire-tv/$SOURCE_ARTIFACT_NAME" \
+            "$RELEASE_TAG" "$SOURCE_SHA" "$GITHUB_REPOSITORY" \
+            "$SIGNING_CERT_SHA256" "$APK_SHA256"
 
       - name: Refuse to replace an existing release or tag
         env:
@@ -116,13 +116,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cd "$RUNNER_TEMP/streamspace-fire-tv"
-          gh release create "$RELEASE_TAG" \
-            Streamspace-Android-TV.apk \
-            Streamspace-Android-TV.apk.sha256 \
-            verification.txt \
-            certificate-sha256.txt \
-            --repo "$GITHUB_REPOSITORY" \
-            --target "$SOURCE_SHA" \
-            --title 'Streamspace Android TV v0.1.0' \
-            --notes 'Signed Streamspace Android TV APK built from the release branch. Source and signing verification are included alongside the APK.'
+          bash "$GITHUB_WORKSPACE/.github/scripts/publish-fire-tv-apk.sh" \
+            --publish "$RUNNER_TEMP/streamspace-fire-tv/$SOURCE_ARTIFACT_NAME" \
+            "$RELEASE_TAG" "$SOURCE_SHA" "$GITHUB_REPOSITORY" \
+            "$SIGNING_CERT_SHA256" "$APK_SHA256"
