@@ -127,7 +127,7 @@ fun App() {
     ) {
     StreamspaceTheme(amoledBlack = preferences.amoledBlack) {
         val store = remember(services.settings, services.secure) {
-            AppStore(services.settings, SessionVault(services.secure))
+            AppStore(services.settings)
         }
         var state by remember { mutableStateOf(store.state) }
         val dispatch: (AppAction) -> Unit = { state = store.dispatch(it) }
