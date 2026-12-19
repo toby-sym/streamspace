@@ -79,10 +79,12 @@ jobs:
           api-level: 36
           arch: x86_64
           target: android-tv
+          working-directory: ${{ github.workspace }}/.streamspace-fire-tv-artifact
           disable-animations: true
           script: |
             set -eu
-            apk='${{ github.workspace }}/.streamspace-fire-tv-artifact/Streamspace-Android-TV.apk'
+            apk="./Streamspace-Android-TV.apk"
+            ls -lh "$apk"
             test -s "$apk"
             adb install -r "$apk"
             adb shell am start -a android.intent.action.MAIN \
