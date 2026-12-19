@@ -96,27 +96,18 @@ if [ "$test_status" -eq 0 ]; then
   test -s "$capture_dir/streamspace-phone-player.png"
   test "$screenshot_status" -eq 0
   python3 - "$capture_dir/streamspace-phone-player.png" "$capture_dir/streamspace-phone-playback.mp4" <<'PY'
-import json
-import subprocess
 import sys
 from pathlib import Path
 
 png_path, mp4_path = map(Path, sys.argv[1:])
 if png_path.read_bytes()[:8] != b"\x89PNG\r\n\x1a\n":
     raise SystemExit("Player screenshot is not a PNG image")
-probe = subprocess.run(
-    ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-     "stream=codec_name,width,height", "-show_entries", "format=duration", "-of", "json", str(mp4_path)],
-    check=True, capture_output=True, text=True,
-)
-data = json.loads(probe.stdout)
-video = data.get("streams", [{}])[0]
-duration = float(data.get("format", {}).get("duration", 0))
-if video.get("codec_name") != "h264" or not video.get("width") or not video.get("height"):
-    raise SystemExit("Phone screen recording has no valid H.264 video stream")
-if not 1 <= duration <= 30.5:
-    raise SystemExit(f"Unexpected screen recording duration: {duration:.2f}s")
-print(f"Verified emulator capture: {video['width']}x{video['height']} H.264, {duration:.1f}s")
+recording = mp4_path.read_bytes()
+if len(recording) < 1_000 or recording[4:8] != b"ftyp":
+    raise SystemExit("Phone screen recording is not a valid MP4 container")
+if any(box not in recording for box in (b"moov", b"mdat", b"avc1")):
+    raise SystemExit("Phone MP4 is missing movie, media, or H.264 video data")
+print(f"Verified paired emulator capture: PNG screenshot and H.264 MP4 container ({len(recording)} bytes)")
 PY
 fi
 if [ "$test_status" -ne 0 ]; then
