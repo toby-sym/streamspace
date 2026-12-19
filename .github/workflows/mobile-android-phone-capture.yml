@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  capture:
+  build:
     if: github.repository == 'toby-sym/streamspace'
     runs-on: ubuntu-24.04
     env:
@@ -62,6 +62,41 @@ jobs:
         env:
           CONDUIT_P2P: "1"
         run: ./gradlew --no-daemon :composeApp:assembleDebugAndroidTest
+      - name: Stage the already-built app and instrumentation APKs
+        run: |
+          set -eu
+          capture_inputs=apps/mobile/build/streamspace-phone-inputs
+          mkdir -p "$capture_inputs"
+          cp apps/mobile/composeApp/build/outputs/apk/debug/composeApp-debug.apk "$capture_inputs/streamspace-debug.apk"
+          cp apps/mobile/composeApp/build/outputs/apk/androidTest/debug/composeApp-debug-androidTest.apk "$capture_inputs/streamspace-debug-androidTest.apk"
+          test -s "$capture_inputs/streamspace-debug.apk"
+          test -s "$capture_inputs/streamspace-debug-androidTest.apk"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: streamspace-android-phone-build-${{ github.sha }}
+          path: apps/mobile/build/streamspace-phone-inputs/*
+          if-no-files-found: error
+          retention-days: 14
+
+  capture:
+    if: github.repository == 'toby-sym/streamspace'
+    needs: build
+    runs-on: ubuntu-24.04
+    env:
+      CAPTURE_INPUT_DIR: apps/mobile/build/streamspace-phone-inputs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: platform-tools
+      - name: Install Android build tools for APK metadata
+        run: sdkmanager "build-tools;36.0.0"
+      - uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
+        with:
+          name: streamspace-android-phone-build-${{ github.sha }}
+          path: apps/mobile/build/streamspace-phone-inputs
       - name: Enable emulator acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

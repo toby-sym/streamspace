@@ -3,29 +3,68 @@ set -eu
 
 repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/../../.." && pwd)
 capture_dir="$repo_root/apps/mobile/build/streamspace-phone-capture"
+input_dir=${CAPTURE_INPUT_DIR:-apps/mobile/build/streamspace-phone-inputs}
+case "$input_dir" in
+  /*) ;;
+  *) input_dir="$repo_root/$input_dir" ;;
+esac
+app_apk="$input_dir/streamspace-debug.apk"
+test_apk="$input_dir/streamspace-debug-androidTest.apk"
 device_video=/sdcard/streamspace-phone-playback.mp4
+device_recorder_log=/data/local/tmp/streamspace-screenrecord.log
+
+aapt="$ANDROID_HOME/build-tools/36.0.0/aapt"
+test -s "$app_apk"
+test -s "$test_apk"
+test -x "$aapt"
+
+app_package=$($aapt dump badging "$app_apk" | sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p" | head -n 1)
+test_package=$($aapt dump badging "$test_apk" | sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p" | head -n 1)
+instrumentation_line=$($aapt dump badging "$test_apk" | sed -n 's/^instrumentation: //p' | head -n 1)
+runner_class=$(printf '%s\n' "$instrumentation_line" | sed -n "s/.*name='\\([^']*\\)'.*/\\1/p")
+target_package=$(printf '%s\n' "$instrumentation_line" | sed -n "s/.*targetPackage='\\([^']*\\)'.*/\\1/p")
+test -n "$app_package"
+test -n "$test_package"
+test -n "$runner_class"
+test "$app_package" = "$target_package"
 
 mkdir -p "$capture_dir"
 adb wait-for-device
-recorder_pid=$(adb shell "screenrecord --bit-rate 2500000 --time-limit 60 $device_video >/dev/null 2>&1 & echo \$!" | tr -d '\r')
-sleep 1
+adb install -r "$app_apk"
+adb install -r "$test_apk"
+adb shell "pm path $app_package" >/dev/null
+adb shell "pm path $test_package" >/dev/null
+adb shell "rm -f $device_video $device_recorder_log"
 
 test_status=0
-(
-  cd "$repo_root/apps/mobile"
-  CONDUIT_P2P=1 ./gradlew --no-daemon :composeApp:connectedDebugAndroidTest \
-    -Pandroid.testInstrumentationRunnerArguments.class=media.conduit.mobile.P2pPlaybackTest#media3PlaysAndSeeksSyntheticFixture
-) || test_status=$?
+instrumentation_class=media.conduit.mobile.P2pPlaybackTest#media3PlaysAndSeeksSyntheticFixture
+recorder_pid=$(adb shell "screenrecord --bit-rate 2500000 --time-limit 30 $device_video >$device_recorder_log 2>&1 & echo \$!" | tr -d '\r')
+case "$recorder_pid" in
+  ''|*[!0-9]*) echo "Android screenrecord did not return a process ID" >&2; exit 1 ;;
+esac
+sleep 1
+if ! adb shell "kill -0 $recorder_pid" >/dev/null 2>&1; then
+  adb pull "$device_recorder_log" "$capture_dir/screenrecord.log" || true
+  echo "Android screenrecord exited before the test started" >&2
+  exit 1
+fi
+
+adb shell am instrument -w -r -e class "$instrumentation_class" \
+  "$test_package/$runner_class" > "$capture_dir/instrumentation.txt" 2>&1 || test_status=$?
+cat "$capture_dir/instrumentation.txt"
 
 adb shell kill -2 "$recorder_pid" >/dev/null 2>&1 || true
 sleep 1
 adb pull "$device_video" "$capture_dir/streamspace-phone-playback.mp4" || true
-adb exec-out run-as "$CONDUIT_APPLICATION_ID" cat files/streamspace-phone-player.png > "$capture_dir/streamspace-phone-player.png" || true
+adb pull "$device_recorder_log" "$capture_dir/screenrecord.log" || true
+screenshot_status=0
+adb exec-out run-as "$app_package" cat "/sdcard/Android/data/$app_package/files/streamspace-phone-player.png" \
+  > "$capture_dir/streamspace-phone-player.png" || screenshot_status=$?
 
 cat > "$capture_dir/README.txt" <<'EOF'
 Streamspace phone capture
 
-Captured on a GitHub-hosted Android API 35 x86_64 Google APIs emulator.
+Captured on a GitHub-hosted Android API 35 x86_64 Google APIs phone emulator.
 The player test uses only the checked-in generated H.264/AAC MP4 fixture
 and a temporary loopback HTTP range server. It exercises the native
 Media3 player component, actual decode, progress, seek, and pause. It
@@ -36,5 +75,32 @@ EOF
 if [ "$test_status" -eq 0 ]; then
   test -s "$capture_dir/streamspace-phone-playback.mp4"
   test -s "$capture_dir/streamspace-phone-player.png"
+  test "$screenshot_status" -eq 0
+  python3 - "$capture_dir/streamspace-phone-player.png" "$capture_dir/streamspace-phone-playback.mp4" <<'PY'
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+png_path, mp4_path = map(Path, sys.argv[1:])
+if png_path.read_bytes()[:8] != b"\x89PNG\r\n\x1a\n":
+    raise SystemExit("Player screenshot is not a PNG image")
+probe = subprocess.run(
+    ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+     "stream=codec_name,width,height", "-show_entries", "format=duration", "-of", "json", str(mp4_path)],
+    check=True, capture_output=True, text=True,
+)
+data = json.loads(probe.stdout)
+video = data.get("streams", [{}])[0]
+duration = float(data.get("format", {}).get("duration", 0))
+if video.get("codec_name") != "h264" or not video.get("width") or not video.get("height"):
+    raise SystemExit("Phone screen recording has no valid H.264 video stream")
+if not 1 <= duration <= 30.5:
+    raise SystemExit(f"Unexpected screen recording duration: {duration:.2f}s")
+print(f"Verified emulator capture: {video['width']}x{video['height']} H.264, {duration:.1f}s")
+PY
 fi
-exit "$test_status"
+if [ "$test_status" -ne 0 ]; then
+  exit "$test_status"
+fi
+exit "$screenshot_status"
