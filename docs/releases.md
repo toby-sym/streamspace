@@ -225,6 +225,20 @@ protection before accessing its secrets. After a successful build, download the
 versioned public APK asset and making `/download/tv` redirect to it are separate
 release steps; this workflow does not publish either one.
 
+The same exact-ref run can be started with the GitHub CLI after the workflow is
+available on the default branch:
+
+```sh
+gh workflow run streamspace-fire-tv-release.yml \
+  --repo toby-sym/streamspace \
+  --ref release \
+  --field release_sha=<full-release-commit-sha>
+```
+
+The older generic Android signing instructions below are retained for upstream
+Conduit releases only. They do not apply to Streamspace; do not put the
+Streamspace key in repository-level secrets.
+
 The release APK contains ARM64, 32-bit ARM (armeabi-v7a), and x86_64 native
 libraries. One APK is therefore sufficient for physical Android devices and
 the development emulator. Tagged builds use the tag as `versionName`, use the
