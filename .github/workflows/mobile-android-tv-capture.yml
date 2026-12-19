@@ -1,6 +1,9 @@
 name: Streamspace Android TV capture
 
 on:
+  push:
+    branches:
+      - feature/android-tv-smoke
   workflow_dispatch:
 
 permissions:
