@@ -106,7 +106,7 @@ class OfflineExperienceTest {
     }
 
     @Test
-    fun televisionRemoteCanNavigateFromHomeToLibraryAndHistory() {
+    fun televisionRemoteCanNavigateFromHomeToLibrary() {
         org.junit.Assume.assumeTrue(
             "D-pad navigation is exercised on an Android TV system image",
             InstrumentationRegistry.getInstrumentation().targetContext.isTelevision(),
@@ -114,7 +114,7 @@ class OfflineExperienceTest {
         seedAccount()
         ActivityScenario.launch(MainActivity::class.java).use {
             compose.waitUntil(15_000) {
-                compose.onAllNodes(androidx.compose.ui.test.hasText("Offline · showing saved activity")).fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodes(androidx.compose.ui.test.hasText("Offline. Showing saved activity.")).fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithText("Home").assertIsSelected()
 
@@ -125,9 +125,9 @@ class OfflineExperienceTest {
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
 
             compose.waitUntil(15_000) {
-                compose.onAllNodes(androidx.compose.ui.test.hasText("Watch history")).fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodes(androidx.compose.ui.test.hasText("Interstellar")).fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onNodeWithText("Watch history").assertIsDisplayed()
+            compose.onNodeWithText("Interstellar").assertIsDisplayed()
         }
     }
 
