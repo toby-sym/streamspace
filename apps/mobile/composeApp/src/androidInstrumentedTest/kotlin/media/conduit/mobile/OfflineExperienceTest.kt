@@ -63,7 +63,7 @@ class OfflineExperienceTest {
                 Json.parseToJsonElement("""{"name":"Fixture","catalogs":[{"id":"test","type":"movie"}]}""").jsonObject,
                 position = 0, enabled = true)
             seedAccount(endpoint, listOf(addon))
-            ActivityScenario.launch(FixtureAppActivity.intent(
+            ActivityScenario.launch<FixtureAppActivity>(FixtureAppActivity.intent(
                 InstrumentationRegistry.getInstrumentation().targetContext, endpoint,
             )).use {
                 assertTrue("Home catalog request started", catalogRequested.await(15, TimeUnit.SECONDS))
@@ -85,7 +85,7 @@ class OfflineExperienceTest {
     fun coldLaunchStartsOnHomeAndKeepsCachedLibraryAndHistoryAccessible() {
         seedAccount()
         val endpoint = ServerEndpoint("http://127.0.0.1:18745", "Local hardening fixture")
-        ActivityScenario.launch(FixtureAppActivity.intent(
+        ActivityScenario.launch<FixtureAppActivity>(FixtureAppActivity.intent(
             InstrumentationRegistry.getInstrumentation().targetContext, endpoint,
         )).use {
             compose.waitUntil(15_000) { compose.onAllNodes(androidx.compose.ui.test.hasText("Offline · showing saved activity")).fetchSemanticsNodes().isNotEmpty() }
