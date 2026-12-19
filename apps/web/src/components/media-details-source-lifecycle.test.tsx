@@ -81,7 +81,13 @@ vi.mock("./episode-selector", async () => {
       ),
   }
 })
-vi.mock("./player", () => ({ Player: () => null }))
+vi.mock("./player", async () => {
+  const { createElement } = await import("react")
+  return {
+    Player: ({ url }: { url: string }) =>
+      createElement("div", { "data-player-selected-source": url }),
+  }
+})
 vi.mock("./library-toggle", () => ({ LibraryToggle: () => null, EpisodeWatchAction: () => null }))
 vi.mock("./queue", () => ({ QueueToggle: () => null }))
 vi.mock("./watch-party-dialog", () => ({
@@ -408,6 +414,30 @@ describe("MediaDetails source lifecycle", () => {
     expect(host.textContent).not.toContain("fixture.invalid")
     expect(host.textContent).not.toContain("/private/")
     expect(host.textContent).not.toContain("external player")
+  })
+
+  it("passes the add-on-resolved direct media URL to the player, not the manifest URL", async () => {
+    const resolvedMediaUrl =
+      "https://media.fixture.invalid/resolved/episode-1.m3u8?sig=fixture-signature%2Fvalue"
+    mocks.loadStreams.mockResolvedValue([
+      { name: "Resolved HLS fixture", url: resolvedMediaUrl },
+    ])
+
+    await render([addon("addon-a")])
+    await click('[data-select-episode="episode-1"]')
+    await click('[aria-label="Play Resolved HLS fixture"]')
+
+    expect(
+      host
+        .querySelector("[data-player-selected-source]")
+        ?.getAttribute("data-player-selected-source"),
+    ).toBe(resolvedMediaUrl)
+    expect(host.textContent).not.toContain("manifest.json")
+    expect(mocks.loadStreams).toHaveBeenCalledWith(
+      "https://addon-a.fixture.invalid/manifest.json",
+      "series",
+      "episode-1",
+    )
   })
 
   it("keeps a Continue Watching episode and position when its saved source is unavailable", async () => {

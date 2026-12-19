@@ -106,6 +106,61 @@ describe("browser player shortcuts", () => {
 
   const flash = () => host.querySelector('[aria-live="polite"]')?.textContent
 
+  it("hands the selected direct stream to VLC only on tap and keeps copy fallback private", async () => {
+    const source = "https://media.fixture.invalid/episode.m3u8?sig=fixture-private%2Bvalue"
+    await act(async () => {
+      root.render(
+        <Player
+          url={source}
+          type="movie"
+          videoId="movie"
+          profileId="profile"
+          progressMetadata={{ mediaType: "movie", mediaId: "movie", name: "Movie" }}
+          addons={[]}
+          onClose={close}
+        />,
+      )
+    })
+
+    const handoff = host.querySelector<HTMLAnchorElement>(
+      'a[aria-label="Open selected stream in VLC"]',
+    )
+    expect(handoff).not.toBeNull()
+    const callback = new URL(handoff!.getAttribute("href")!)
+    expect(callback.protocol).toBe("vlc-x-callback:")
+    expect(callback.searchParams.get("url")).toBe(source)
+    expect(host.textContent).not.toContain("fixture-private")
+
+    // Prevent jsdom from navigating to the custom scheme while exercising the user action.
+    handoff!.addEventListener("click", (event) => event.preventDefault())
+    const originalClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard")
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    })
+    try {
+      await act(async () => handoff!.click())
+      expect(host.textContent).toContain("If VLC did not open")
+
+      const copy = [...host.querySelectorAll<HTMLButtonElement>("button")].find(
+        (button) => button.textContent?.trim() === "Copy link for VLC",
+      )
+      expect(copy).toBeDefined()
+      await act(async () => copy!.click())
+      expect(writeText).toHaveBeenCalledOnce()
+      expect(writeText).toHaveBeenCalledWith(source)
+      expect(host.textContent).toContain("Selected stream link copied")
+      expect(host.textContent).not.toContain("fixture-private")
+    } finally {
+      if (originalClipboard) {
+        Object.defineProperty(navigator, "clipboard", originalClipboard)
+      } else {
+        delete (navigator as Navigator & { clipboard?: Clipboard }).clipboard
+      }
+    }
+  })
+
   it("keeps episode navigation available without offering a missing next episode", async () => {
     await act(async () => {
       root.render(
