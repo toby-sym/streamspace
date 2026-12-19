@@ -747,7 +747,6 @@ private fun GoogleMark() {
 }
 
 @Composable
-@Composable
 private fun ConnectionError(message: String, onRetry: () -> Unit) {
     LocalTvPresentation.current?.let { it.ConnectionError(message, onRetry); return }
     Surface(Modifier.fillMaxSize()) {
