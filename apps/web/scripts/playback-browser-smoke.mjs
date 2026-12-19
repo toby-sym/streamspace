@@ -9,7 +9,7 @@ const tempDir = mkdtempSync(join(tmpdir(), "streamspace-browser-playback-"))
 const tlsKey = join(tempDir, "local.key")
 const tlsCert = join(tempDir, "local.crt")
 const browserProfile = join(tempDir, "browser")
-const origin = "https://localhost:3000"
+const origin = "https://streamspace.test:3000"
 const children = []
 
 function run(command, args, options = {}) {
@@ -120,7 +120,7 @@ class DevToolsPage {
 
 async function openPage(devToolsPort) {
   const response = await fetch(
-    `http://127.0.0.1:${devToolsPort}/json/new?${encodeURIComponent(`${origin}/playback-smoke.html`)}`,
+    `http://127.0.0.1:${devToolsPort}/json/new?${encodeURIComponent(`${origin}/playback-smoke.html?tls=1`)}`,
     { method: "PUT" },
   )
   if (!response.ok) throw new Error("Chrome could not create a playback smoke tab.")
@@ -178,7 +178,7 @@ async function testPlayableSource(port) {
     )
     const beforeSeek = await page.evaluate("document.querySelector('video').currentTime")
     const directOrigin = await page.evaluate("new URL(document.querySelector('video').currentSrc).origin")
-    if (directOrigin !== "https://127.0.0.1:3001") {
+    if (directOrigin !== "https://media.streamspace.test:3001") {
       throw new Error("The player did not load the fixture directly from its source origin.")
     }
     await page.evaluate(`(() => {
@@ -231,7 +231,7 @@ try {
     [
       "req", "-x509", "-newkey", "rsa:2048", "-keyout", tlsKey, "-out", tlsCert,
       "-days", "1", "-nodes", "-subj", "/CN=localhost", "-addext",
-      "subjectAltName=DNS:localhost,IP:127.0.0.1",
+      "subjectAltName=DNS:localhost,IP:127.0.0.1,DNS:streamspace.test,DNS:api.streamspace.test,DNS:addon.streamspace.test,DNS:media.streamspace.test,DNS:insecure-media.streamspace.test",
     ],
     { encoding: "utf8", stdio: "ignore" },
   )
@@ -242,6 +242,7 @@ try {
     ...process.env,
     STREAMSPACE_PLAYBACK_SMOKE_TLS_KEY: tlsKey,
     STREAMSPACE_PLAYBACK_SMOKE_TLS_CERT: tlsCert,
+    STREAMSPACE_PLAYBACK_SMOKE_NAMED_HOSTS: "1",
   }
   const fixtures = run("node", ["scripts/playback-smoke-servers.mjs"], { cwd: appDir, env })
   children.push(fixtures)
@@ -253,7 +254,8 @@ try {
 
   chrome = run(browser, [
     "--headless=new", "--no-sandbox", "--disable-dev-shm-usage", "--autoplay-policy=no-user-gesture-required",
-    "--ignore-certificate-errors", "--remote-allow-origins=*", "--remote-debugging-port=9222", `--user-data-dir=${browserProfile}`,
+    "--ignore-certificate-errors", "--no-proxy-server", "--remote-allow-origins=*", "--remote-debugging-port=9222", `--user-data-dir=${browserProfile}`,
+    "--host-resolver-rules=MAP streamspace.test 127.0.0.1,MAP api.streamspace.test 127.0.0.1,MAP addon.streamspace.test 127.0.0.1,MAP media.streamspace.test 127.0.0.1,MAP insecure-media.streamspace.test 127.0.0.1",
     "about:blank",
   ])
   children.push(chrome)
@@ -268,5 +270,10 @@ try {
   for (const child of children.reverse()) {
     child.kill("SIGTERM")
   }
-  rmSync(tempDir, { recursive: true, force: true })
+  await Promise.all(children.map((child) => new Promise((resolve) => {
+    if (child.exitCode !== null) return resolve()
+    child.once("exit", resolve)
+    setTimeout(resolve, 3_000)
+  })))
+  rmSync(tempDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
 }

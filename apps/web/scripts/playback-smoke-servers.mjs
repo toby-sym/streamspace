@@ -6,12 +6,13 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 const secure = Boolean(process.env.STREAMSPACE_PLAYBACK_SMOKE_TLS_KEY && process.env.STREAMSPACE_PLAYBACK_SMOKE_TLS_CERT)
+const namedHosts = secure && process.env.STREAMSPACE_PLAYBACK_SMOKE_NAMED_HOSTS === "1"
 const protocol = secure ? "https" : "http"
-const appOrigin = `${protocol}://localhost:3000`
-const mediaOrigin = `${protocol}://127.0.0.1:3001`
-const addonOrigin = `${protocol}://127.0.0.1:3002`
-const apiOrigin = `${protocol}://127.0.0.1:3003`
-const httpMediaOrigin = "http://127.0.0.1:3004"
+const appOrigin = `${protocol}://${namedHosts ? "streamspace.test" : "localhost"}:3000`
+const mediaOrigin = `${protocol}://${namedHosts ? "media.streamspace.test" : "127.0.0.1"}:3001`
+const addonOrigin = `${protocol}://${namedHosts ? "addon.streamspace.test" : "127.0.0.1"}:3002`
+const apiOrigin = `${protocol}://${namedHosts ? "api.streamspace.test" : "127.0.0.1"}:3003`
+const httpMediaOrigin = `http://${namedHosts ? "insecure-media.streamspace.test" : "127.0.0.1"}:3004`
 const tempDir = mkdtempSync(join(tmpdir(), "streamspace-playback-smoke-"))
 const mediaPath = join(tempDir, "fixture.mp4")
 const tls = secure

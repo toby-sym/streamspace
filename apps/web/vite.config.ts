@@ -11,6 +11,9 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
     port: 5173,
+    ...(process.env.STREAMSPACE_PLAYBACK_SMOKE_NAMED_HOSTS === "1"
+      ? { allowedHosts: ["streamspace.test"] }
+      : {}),
     ...(process.env.STREAMSPACE_PLAYBACK_SMOKE_TLS_KEY &&
     process.env.STREAMSPACE_PLAYBACK_SMOKE_TLS_CERT
       ? {
