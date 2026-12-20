@@ -22,8 +22,8 @@ vi.mock("../lib/desktop", async (original) => ({
   ...(await original<typeof import("../lib/desktop")>()),
   isDesktop: () => false,
 }))
-vi.mock("../lib/core", async (original) => ({
-  ...(await original<object>()),
+vi.mock("../lib/core", () => ({
+  loadSubtitles: vi.fn().mockResolvedValue([]),
   coreValue: (action: {
     type?: string
     language?: string
@@ -363,6 +363,42 @@ describe("browser player shortcuts", () => {
 
     await act(async () => press("c"))
     expect(english.mode).toBe("showing")
+  })
+
+  it("does not restore an embedded track ID from the previous source", async () => {
+    expect(english.mode).toBe("showing")
+
+    await act(async () => press("c"))
+    expect(english.mode).toBe("disabled")
+
+    const french = track("fr")
+    await act(async () => {
+      root.render(
+        <Player
+          url="https://example.test/other-source.mp4"
+          type="movie"
+          videoId="movie"
+          profileId="profile"
+          progressMetadata={{ mediaType: "movie", mediaId: "movie", name: "Movie" }}
+          addons={[]}
+          onNextEpisode={next}
+          onClose={close}
+        />,
+      )
+    })
+    Object.defineProperty(video, "textTracks", {
+      value: Object.assign([french], { addEventListener: vi.fn(), removeEventListener: vi.fn() }),
+      configurable: true,
+    })
+    await act(async () => video.dispatchEvent(new Event("loadedmetadata")))
+
+    expect(french.mode).toBe("disabled")
+    await act(async () => press("c"))
+
+    // A new source has no previous subtitle choice to restore. Let the viewer choose
+    // from this source instead of treating its first embedded track as the old one.
+    expect(french.mode).toBe("disabled")
+    expect(host.querySelector('[role="dialog"]')).not.toBeNull()
   })
 
   it("leaves keys typed into fields alone", () => {

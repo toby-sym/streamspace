@@ -377,6 +377,7 @@ function WebPlayer({
   useEffect(() => {
     autoRecoveryStarted.current = false
     autoRecoveryFailureReported.current = false
+    lastSubtitle.current = undefined
     setPlaybackStarted(false)
   }, [url])
 
