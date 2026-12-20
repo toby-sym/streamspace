@@ -201,6 +201,26 @@ describe("Jellyfin library adapter", () => {
     expect(requests[0]?.searchParams.get("ParentId")).toBe("configured-library")
   })
 
+  it("treats Jellyfin 404 on a hidden membership lookup as not found", async () => {
+    const requests: URL[] = []
+    const fetchImpl = vi.fn(async (input: URL | RequestInfo) => {
+      requests.push(new URL(String(input)))
+      return new Response("", { status: 404 })
+    })
+    const adapter = new JellyfinLibraryAdapter(
+      "https://jellyfin.example.test",
+      "configured-library",
+      async () => ({ userId: "fixture-user", accessToken: "fixture-token" }),
+      fetchImpl,
+    )
+
+    await expect(adapter.playbackCapability("profile-a", "jellyfin:outside-library")).resolves.toEqual({
+      state: "not-found",
+    })
+    expect(requests).toHaveLength(1)
+    expect(requests[0]?.pathname).toBe("/Users/fixture-user/Items")
+  })
+
   it("reports unsupported when Jellyfin offers no direct or transcoded source", async () => {
     const fetchImpl = vi.fn(async (input: URL | RequestInfo) => {
       const url = new URL(String(input))
