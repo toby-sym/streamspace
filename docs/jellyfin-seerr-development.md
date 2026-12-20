@@ -203,6 +203,70 @@ privacy approval. No delivery topology is selected or implemented here.
    services for media Toby is authorized to manage. Do not configure or expose
    production services as part of this development slice.
 
+## Seerr request smoke gate and private wiring
+
+The real request path has not been exercised. The existing browser mock and
+`SeerrClient` tests do not prove that a Streamspace profile can create a
+request in Seerr. The documented `POST /api/v1/request` accepts Seerr's
+`connect.sid` session cookie and requires the requesting Seerr user to have
+`REQUEST`. `ADMIN` and `AUTO_APPROVE` automatically approve requests, and
+`ignoreQuota` requires `MANAGE_REQUESTS`; those elevated permissions must not
+be used for a profile smoke. The request response includes `requestedBy`, so a
+test must compare its user ID with the mapped synthetic Seerr account. See the
+[official request endpoint](https://docs.seerr.dev/api/create-new-request/),
+[API authentication](https://docs.seerr.dev/api/seerr-api/), and
+[user permission and quota settings](https://docs.seerr.dev/using-seerr/settings/users/).
+
+There is a second unclosed test gate: Seerr resolves a requested title through
+TMDB before it can create the request. Seerr's current TMDB client uses its
+own fixed API endpoint and bundled key; the documented request API does not
+offer a metadata fixture parameter. Sending that operation from CI would make
+an external metadata request, which this test excludes. Until Seerr provides a
+supported test endpoint override (or Toby separately authorizes the narrow
+outbound metadata call), do not call the POST a real vertical test and do not
+patch the Seerr container or intercept TLS to simulate one. The official source
+for this implementation detail is
+[`server/api/themoviedb/index.ts`](https://github.com/seerr-team/seerr/blob/develop/server/api/themoviedb/index.ts).
+
+For a later disposable run, the minimum safe setup is:
+
+1. Use a pinned Seerr image and fresh temporary database/config on an isolated
+   hosted runner. Bind diagnostics to its internal runner/container network;
+   publish no service ports, keep no volume after the job, and do not configure
+   real download clients, indexers, or production services.
+2. Create two disposable Seerr identities, each with ordinary `REQUEST`
+   permission and no `ADMIN`, `AUTO_APPROVE`, `MANAGE_USERS`, or
+   `MANAGE_REQUESTS` permission. Give each a distinct profile mapping. Test
+   using each identity's own authenticated Seerr session; do not submit with
+   the shared admin API key or an undocumented impersonation header.
+3. Obtain an explicit test-only metadata stub seam before sending a successful
+   request. Then test a synthetic movie and selected TV seasons, duplicate,
+   denied/quota-limited, unavailable, and ambiguous-timeout cases. Assert
+   `requestedBy` matches the active profile and do not automatically retry a
+   write whose outcome is unknown.
+4. Tear down only the job's named services and temporary files. Keep generated
+   passwords, session cookies, database credentials, and any API key out of
+   artifacts and logs.
+
+### Optional private Coolify wiring checklist
+
+This is a future checklist, not a change to Toby's deployment. If enabled, add
+Seerr and its database as separate private services on a private Coolify
+network. Do not create public domains or host port mappings for Seerr, the
+database, Sonarr, or Radarr. Configure Streamspace with a server-only Seerr
+origin, server-only authentication material, and an explicit profile-to-Seerr
+user mapping. Keep all of those out of browser responses and client settings.
+Use a least-privilege request identity for each profile; never place the
+Seerr administrator key in the app's user flow. Persist and back up Seerr's
+database/config independently, and verify restoration before relying on it.
+
+Keep Sonarr and Radarr separate and disabled until Toby chooses to wire them.
+If later enabled, keep their services private and leave indexers and download
+clients unconfigured unless separately authorized. Do not assume Streamspace
+can access Coolify's private service network until the actual resource/network
+configuration is checked. No Seerr, Sonarr, or Radarr service has been created
+or changed as part of this development work.
+
 Official API references: [Jellyfin authentication](https://kotlin-sdk.jellyfin.org/guide/authentication.html),
 [Jellyfin API SDK](https://typescript-sdk.jellyfin.org/),
 [Seerr API authentication](https://docs.seerr.dev/api/seerr-api/),
