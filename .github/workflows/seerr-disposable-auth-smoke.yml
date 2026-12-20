@@ -5,13 +5,14 @@ on:
     branches:
       - feature/seerr-internal-probe
       - feature/seerr-arr-service-smoke
+      - feature/seerr-profile-session-spike
 
 permissions:
   contents: read
 
 jobs:
   disposable-seerr-auth:
-    if: github.repository == 'toby-sym/streamspace' && (github.ref == 'refs/heads/feature/seerr-internal-probe' || github.ref == 'refs/heads/feature/seerr-arr-service-smoke')
+    if: github.repository == 'toby-sym/streamspace' && (github.ref == 'refs/heads/feature/seerr-internal-probe' || github.ref == 'refs/heads/feature/seerr-arr-service-smoke' || github.ref == 'refs/heads/feature/seerr-profile-session-spike')
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     steps:
