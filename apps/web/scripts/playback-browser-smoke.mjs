@@ -126,9 +126,10 @@ class DevToolsPage {
   }
 }
 
-async function openPage(devToolsPort) {
+async function openPage(devToolsPort, { expiredResume = false } = {}) {
+  const query = expiredResume ? "?tls=1&expired=1" : "?tls=1"
   const response = await fetch(
-    `http://127.0.0.1:${devToolsPort}/json/new?${encodeURIComponent(`${origin}/playback-smoke.html?tls=1`)}`,
+    `http://127.0.0.1:${devToolsPort}/json/new?${encodeURIComponent(`${origin}/playback-smoke.html${query}`)}`,
     { method: "PUT" },
   )
   if (!response.ok) throw new Error("Chrome could not create a playback smoke tab.")
@@ -275,7 +276,7 @@ async function testMixedContentGuidance(port) {
 }
 
 async function testExpiredSavedSourceRecovery(port) {
-  const page = await openPage(port)
+  const page = await openPage(port, { expiredResume: true })
   try {
     await page.waitFor(
       `Boolean([...document.querySelectorAll('button')].find((button) => button.getAttribute('aria-label') === 'Resume Local Playback Smoke Series'))`,

@@ -111,6 +111,7 @@ const mediaId = "local-playback-smoke-series"
 const episodeId = "local-playback-smoke-episode"
 const manifestUrl = `${addonOrigin}/manifest.json`
 const expiredMediaUrl = `${mediaOrigin}/expired.mp4?token=synthetic-expired`
+let expiredResumeEnabled = false
 const savedProgress = {
   videoId: episodeId,
   mediaType: "series",
@@ -242,6 +243,11 @@ const apiServer = makeServer(async (request, response) => {
     })
     return
   }
+  if (url.pathname === "/fixture-control/expired-resume" && request.method === "POST") {
+    expiredResumeEnabled = true
+    json(response, { enabled: true })
+    return
+  }
 
   if (url.pathname.endsWith("/addons")) {
     json(response, { addons })
@@ -252,12 +258,13 @@ const apiServer = makeServer(async (request, response) => {
     return
   }
   if (url.pathname.includes("/progress/") && !url.pathname.endsWith("/operations")) {
-    json(response, { item: savedProgress })
+    json(response, { item: expiredResumeEnabled ? savedProgress : null })
     return
   }
   if (url.pathname.includes("/progress")) {
     json(response, {
-      items: url.searchParams.get("view") === "continue" ? [savedProgress] : [],
+      items:
+        expiredResumeEnabled && url.searchParams.get("view") === "continue" ? [savedProgress] : [],
     })
     return
   }
