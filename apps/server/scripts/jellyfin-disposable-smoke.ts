@@ -1,0 +1,217 @@
+import { randomBytes } from "node:crypto"
+import { mkdtemp, mkdir, rm, writeFile, copyFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { spawn } from "node:child_process"
+import { setTimeout as delay } from "node:timers/promises"
+import { JellyfinLibraryAdapter } from "../src/jellyfin/library.js"
+
+const image = "jellyfin/jellyfin:10.11.11"
+const minimumAvailableBytes = 8 * 1024 ** 3
+const directory = await mkdtemp(join(tmpdir(), "streamspace-jellyfin-smoke-"))
+const network = `streamspace-jf-${randomBytes(5).toString("hex")}`
+const container = `streamspace-jf-${randomBytes(5).toString("hex")}`
+let networkCreated = false
+let containerCreated = false
+
+function run(command: string, args: string[], options: { quiet?: boolean } = {}): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"] })
+    let stdout = ""
+    let stderr = ""
+    child.stdout.setEncoding("utf8").on("data", (chunk: string) => { stdout += chunk })
+    child.stderr.setEncoding("utf8").on("data", (chunk: string) => { stderr += chunk })
+    child.once("error", reject)
+    child.once("close", (code) => {
+      if (code === 0) resolve(stdout.trim())
+      else reject(new Error(options.quiet ? `${command} exited ${code}` : `${command} exited ${code}: ${stderr.slice(-500)}`))
+    })
+  })
+}
+
+async function request(path: string, init: RequestInit = {}, token?: string): Promise<Response> {
+  const response = await fetch(`${baseUrl}${path}`, {
+    ...init,
+    headers: {
+      accept: "application/json",
+      ...(init.body ? { "content-type": "application/json" } : {}),
+      ...(token ? { authorization: `MediaBrowser Token="${token}"` } : {}),
+      ...init.headers,
+    },
+    signal: AbortSignal.timeout(10_000),
+  })
+  if (!response.ok) throw new Error(`Jellyfin ${init.method ?? "GET"} ${path.split("?")[0]} returned ${response.status}`)
+  return response
+}
+
+async function json(path: string, init: RequestInit = {}, token?: string): Promise<any> {
+  return request(path, init, token).then((response) => response.json())
+}
+
+async function waitForServer(): Promise<void> {
+  for (let attempt = 0; attempt < 90; attempt += 1) {
+    try {
+      const response = await fetch(`${baseUrl}/System/Info/Public`, { signal: AbortSignal.timeout(1_000) })
+      if (response.ok) return
+    } catch { /* server is still starting */ }
+    await delay(1_000)
+  }
+  throw new Error("Jellyfin did not become ready within 90 seconds")
+}
+
+const port = Number(process.env.JELLYFIN_SMOKE_PORT ?? "18096")
+if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error("Invalid smoke port")
+const baseUrl = `http://127.0.0.1:${port}`
+
+async function cleanup(): Promise<void> {
+  if (containerCreated) await run("docker", ["rm", "--force", container], { quiet: true }).catch(() => undefined)
+  if (networkCreated) await run("docker", ["network", "rm", network], { quiet: true }).catch(() => undefined)
+  await rm(directory, { recursive: true, force: true })
+}
+
+try {
+  let availableKiB = Number(process.env.JELLYFIN_SMOKE_AVAILABLE_KIB)
+  if (!process.env.JELLYFIN_SMOKE_AVAILABLE_KIB) {
+    try {
+      const dockerRoot = await run("docker", ["info", "--format", "{{.DockerRootDir}}"])
+      const disk = await run("df", ["-Pk", dockerRoot])
+      availableKiB = Number(disk.trim().split(/\n/).at(-1)?.trim().split(/\s+/).at(3))
+    } catch {
+      throw new Error("Cannot inspect Docker data-root storage; image pull was not attempted")
+    }
+  }
+  const availableBytes = availableKiB * 1024
+  console.log(`Docker storage preflight: ${(availableBytes / 1024 ** 3).toFixed(1)} GiB available; ${(minimumAvailableBytes / 1024 ** 3).toFixed(0)} GiB required`)
+  if (!Number.isFinite(availableBytes) || availableBytes < minimumAvailableBytes) {
+    throw new Error("Runner storage preflight failed; Jellyfin image pull was not attempted")
+  }
+
+  const mediaA = join(directory, "profile-a")
+  const mediaB = join(directory, "profile-b")
+  await Promise.all([mkdir(mediaA), mkdir(mediaB), mkdir(join(directory, "config")), mkdir(join(directory, "cache"))])
+  await run("ffmpeg", [
+    "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=black:s=320x240:r=24:d=6",
+    "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=6", "-c:v", "libx264",
+    "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart", "-shortest", join(mediaA, "Profile A Fixture.mp4"),
+  ], { quiet: true })
+  await copyFile(join(mediaA, "Profile A Fixture.mp4"), join(mediaB, "Profile B Fixture.mp4"))
+
+  await run("docker", ["network", "create", "--internal", network])
+  networkCreated = true
+  await run("docker", ["pull", image])
+  await run("docker", [
+    "run", "--detach", "--name", container, "--network", network,
+    "--publish", `127.0.0.1:${port}:8096`, "--log-driver", "none",
+    "--mount", `type=bind,source=${join(directory, "config")},target=/config`,
+    "--mount", `type=bind,source=${join(directory, "cache")},target=/cache`,
+    "--mount", `type=bind,source=${mediaA},target=/media/profile-a,readonly`,
+    "--mount", `type=bind,source=${mediaB},target=/media/profile-b,readonly`,
+    image,
+  ])
+  containerCreated = true
+  await waitForServer()
+
+  await json("/Startup/User")
+  const ownerPassword = randomBytes(32).toString("base64url")
+  await request("/Startup/User", { method: "POST", body: JSON.stringify({ Name: "streamspace-smoke-owner", Password: ownerPassword }) })
+  await request("/Startup/Complete", { method: "POST", body: "{}" })
+  const ownerAuth = await json("/Users/AuthenticateByName", {
+    method: "POST",
+    headers: { authorization: 'MediaBrowser Client="Streamspace Smoke", Device="CI", DeviceId="streamspace-jellyfin-smoke", Version="1"' },
+    body: JSON.stringify({ Username: "streamspace-smoke-owner", Pw: ownerPassword }),
+  })
+  const ownerToken = ownerAuth.AccessToken as string | undefined
+  const ownerId = ownerAuth.User?.Id as string | undefined
+  if (!ownerToken || !ownerId) throw new Error("Owner authentication returned incomplete data")
+
+  for (const [name, path] of [["Profile A", "/media/profile-a"], ["Profile B", "/media/profile-b"]]) {
+    const query = new URLSearchParams({ name, collectionType: "movies", paths: path, refreshLibrary: "true" })
+    await request(`/Library/VirtualFolders?${query}`, { method: "POST", body: "{}" }, ownerToken)
+  }
+  const folders = await json("/Library/VirtualFolders", {}, ownerToken)
+  const folderA = folders.find((folder: any) => folder.Name === "Profile A")?.ItemId as string | undefined
+  const folderB = folders.find((folder: any) => folder.Name === "Profile B")?.ItemId as string | undefined
+  if (!folderA || !folderB) throw new Error("Jellyfin did not return both disposable library IDs")
+
+  async function createRestrictedUser(name: string, libraryId: string): Promise<{ id: string; token: string }> {
+    const password = randomBytes(32).toString("base64url")
+    const user = await json("/Users/New", { method: "POST", body: JSON.stringify({ Name: name, Password: password }) }, ownerToken)
+    const policy = await json(`/Users/${encodeURIComponent(user.Id)}`, {}, ownerToken)
+    if (!policy.Policy || typeof policy.Policy !== "object") throw new Error("Jellyfin user policy was missing")
+    const restrictedPolicy = { ...policy.Policy, IsAdministrator: false, EnableAllFolders: false, EnabledFolders: [libraryId] }
+    await request(`/Users/${encodeURIComponent(user.Id)}/Policy`, { method: "POST", body: JSON.stringify(restrictedPolicy) }, ownerToken)
+    const auth = await json("/Users/AuthenticateByName", {
+      method: "POST",
+      headers: { authorization: 'MediaBrowser Client="Streamspace Smoke", Device="CI", DeviceId="streamspace-jellyfin-smoke", Version="1"' },
+      body: JSON.stringify({ Username: name, Pw: password }),
+    })
+    if (!auth.AccessToken || !auth.User?.Id) throw new Error("Disposable user authentication returned incomplete data")
+    return { id: auth.User.Id, token: auth.AccessToken }
+  }
+
+  const profileA = await createRestrictedUser("streamspace-profile-a", folderA)
+  const profileB = await createRestrictedUser("streamspace-profile-b", folderB)
+  const grants = new Map([
+    ["profile-a", { userId: profileA.id, accessToken: profileA.token }],
+    ["profile-b", { userId: profileB.id, accessToken: profileB.token }],
+  ])
+  const grantForProfile = async (profileId: string) => grants.get(profileId) ?? null
+  const adapterA = new JellyfinLibraryAdapter(baseUrl, folderA, grantForProfile)
+  const adapterB = new JellyfinLibraryAdapter(baseUrl, folderB, grantForProfile)
+
+  async function waitForMovie(adapter: JellyfinLibraryAdapter, profileId: string, title: string) {
+    for (let attempt = 0; attempt < 60; attempt += 1) {
+      const items = await adapter.listMovies(profileId)
+      const match = items?.find((item) => item.name === title)
+      if (match) return match
+      await delay(1_000)
+    }
+    throw new Error(`Jellyfin library scan did not find expected fixture: ${title}`)
+  }
+  const movieA = await waitForMovie(adapterA, "profile-a", "Profile A Fixture")
+  const movieB = await waitForMovie(adapterB, "profile-b", "Profile B Fixture")
+  async function visibleItems(adapter: JellyfinLibraryAdapter, profileId: string) {
+    try {
+      return await adapter.listMovies(profileId)
+    } catch (error) {
+      if (error instanceof Error && /Jellyfin library request failed \(403\)/.test(error.message)) return null
+      throw error
+    }
+  }
+  const visibleToA = await visibleItems(adapterA, "profile-a")
+  const visibleToBFromA = await visibleItems(adapterA, "profile-b")
+  const visibleToB = await visibleItems(adapterB, "profile-b")
+  const visibleToAFromB = await visibleItems(adapterB, "profile-a")
+  if (!visibleToA?.some((item) => item.id === movieA.id) || visibleToBFromA?.length) {
+    throw new Error("Profile A library isolation check failed")
+  }
+  if (!visibleToB?.some((item) => item.id === movieB.id) || visibleToAFromB?.length) {
+    throw new Error("Profile B library isolation check failed")
+  }
+  if ((await adapterA.playbackCapability("profile-a", movieB.id))?.state !== "not-found") {
+    throw new Error("Profile A playback membership check exposed profile B's item")
+  }
+  console.log("PASS: both profile-restricted users list only their configured synthetic library")
+
+  const capability = await adapterA.playbackCapability("profile-a", movieA.id)
+  if (capability?.state !== "direct-play") throw new Error(`Expected direct-play capability, received ${capability?.state ?? "unlinked"}`)
+  console.log("PASS: Streamspace adapter reports direct-play for the generated H.264/AAC fixture")
+
+  const playbackInfo = await json(`/Items/${encodeURIComponent(movieA.id.slice("jellyfin:".length))}/PlaybackInfo?UserId=${encodeURIComponent(profileA.id)}`, {
+    method: "POST",
+    body: JSON.stringify({ UserId: profileA.id, EnableDirectPlay: true, EnableDirectStream: true, EnableTranscoding: true, AutoOpenLiveStream: false }),
+  }, profileA.token)
+  const mediaSourceId = playbackInfo.MediaSources?.[0]?.Id as string | undefined
+  if (!mediaSourceId) throw new Error("Playback-info did not return an authorized media source")
+  const range = await fetch(`${baseUrl}/Videos/${encodeURIComponent(movieA.id.slice("jellyfin:".length))}/stream?static=true&MediaSourceId=${encodeURIComponent(mediaSourceId)}`, {
+    headers: { authorization: `MediaBrowser Token="${profileA.token}"`, range: "bytes=0-1023" },
+    signal: AbortSignal.timeout(10_000),
+  })
+  if (range.status !== 206 || !/^bytes 0-\d+\//i.test(range.headers.get("content-range") ?? "")) {
+    throw new Error(`Authenticated byte-range check failed (${range.status}; Content-Range ${range.headers.has("content-range") ? "present" : "missing"})`)
+  }
+  await range.body?.cancel()
+  console.log("PASS: authenticated media request returned HTTP 206 for a bounded byte range")
+} finally {
+  await cleanup()
+}

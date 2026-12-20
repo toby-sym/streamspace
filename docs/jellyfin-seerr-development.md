@@ -33,32 +33,51 @@ library, token, playback-info request, or byte-range request reached Jellyfin.
 I did not retry or remove unrelated Docker data. The Docker daemon reported no
 Jellyfin image or container after the failed pull.
 
-When a disposable Docker runner has enough space to pull and unpack the
-official image, use this one-run checklist:
+The repository has an opt-in isolated runner for this check in
+`.github/workflows/jellyfin-disposable-smoke.yml`. It runs only on pushes to
+`feature/jellyfin-real-api-smoke`, on the existing standard `ubuntu-22.04`
+runner class, with `contents: read`, no repository secrets, no cache or
+artifact publication, and no deployment permissions. Before pulling the pinned
+image, both the workflow and smoke script require at least 8 GiB free at
+Docker's data root.
+This is a fail-closed runner-headroom threshold; it is not a claim about
+Jellyfin's exact minimum disk requirement. If the runner fails the preflight,
+the image pull is not attempted.
 
-1. Start the pinned official image with fresh temporary `/config` and `/cache`
-   mounts, a read-only generated MP4 mount, and only a loopback host binding.
-   Complete first-owner setup locally; do not reuse an account or password.
-2. Generate one short H.264/AAC MP4. Put copies in two separate temporary
-   movie-library folders. Create two non-administrator Jellyfin users and
-   restrict each user to only one of those libraries using Jellyfin's
-   per-library user access controls.
-3. Resolve each disposable user's token server-side for the corresponding
-   Streamspace fixture profile. In a test harness, create an adapter instance
-   for each configured library (the current adapter has one server-level
-   library ID), then verify that its mapped user gets only that library's
-   title while a user without access gets an empty or denied result. Keep
-   tokens out of URLs, command output, screenshots, logs and artifacts.
-4. For an allowed title, call the adapter's capability route from a dev server
-   explicitly configured with that adapter and inspect only its reduced
-   result. Separately, using the same disposable user's Authorization header,
-   make a bounded `Range: bytes=0-1023` request to Jellyfin's video-stream
-   endpoint for that item and verify status and `Content-Range` without saving
-   or printing the body. Never put the token in the query string.
-5. Tear down the container and temporary configuration/media. Record these as
-   Jellyfin server/API and authenticated byte-range results only. They do not
-   prove Streamspace browser playback, Safari behavior, client media delivery,
-   or profile progress persistence.
+The script generates a short H.264/AAC MP4, uses an isolated internal Docker
+network with only `127.0.0.1` published to the runner, and creates fresh
+server configuration, owner/user credentials, and libraries. It tests:
+
+1. Profile A and profile B can each list only their own generated movie via
+   the current Streamspace adapter and library gate.
+2. The adapter receives `direct-play` from live Jellyfin playback negotiation
+   for the generated H.264/AAC movie.
+3. One authenticated `Range: bytes=0-1023` media request returns `206` and a
+   valid `Content-Range`; the body is cancelled after the status check.
+
+Passwords and user tokens exist only in the runner process memory and request
+bodies/headers. They are not printed or passed in URLs. The container uses
+Docker's no-logs driver, has no external container network, and the script
+removes only its named container, network, and temporary files in `finally`.
+This is a real Jellyfin API and authenticated byte-range check. It still does
+not prove Streamspace browser playback, Safari behavior, media relay, or
+profile progress persistence.
+
+For a manual local run, the equivalent requirements are a Docker host with
+8 GiB free at its Docker data root and `ffmpeg`, Node/pnpm dependencies, and
+`tsx` available. Do not run the image pull on a known disk-constrained shared
+executor and do not prune shared Docker state to make room.
+
+The check's API sequence is:
+
+1. Start the pinned official image with fresh temporary `/config`, `/cache`,
+   and read-only generated media mounts.
+2. Complete first-owner setup, create two separate movie libraries, create two
+   non-administrator Jellyfin users, and restrict each user to its own library.
+3. Resolve each disposable user's token server-side for a synthetic fixture
+   profile and exercise both scoped library adapters, playback negotiation,
+   and one byte-range request. Tokens never go into URLs or report output.
+4. Tear down only the check's named container/network and its temporary files.
 
 The actual endpoints are documented by Jellyfin's [user API](https://typescript-sdk.jellyfin.org/classes/generated-client.UserApi.html),
 [media-info API](https://typescript-sdk.jellyfin.org/classes/generated-client.MediaInfoApi.html),
