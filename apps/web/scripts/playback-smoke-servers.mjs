@@ -152,6 +152,9 @@ const addons = [
     enabled: true,
   },
 ]
+// Disposable browser-smoke state only. This is an in-memory API fixture, not the
+// production database or a claim about Jellyfin-backed playback persistence.
+const playbackProgress = new Map()
 const seerrMockRequests = new Map()
 
 function json(response, body, status = 200) {
@@ -246,16 +249,56 @@ const apiServer = makeServer(async (request, response) => {
     json(response, { state: "ready", items })
     return
   }
-  if (url.pathname.endsWith("/progress/operations")) {
+  if (url.pathname.endsWith("/progress/operations") && request.method === "POST") {
+    const chunks = []
+    for await (const chunk of request) chunks.push(chunk)
+    let payload
+    try {
+      payload = JSON.parse(Buffer.concat(chunks).toString("utf8"))
+    } catch {
+      json(response, { message: "Invalid fixture progress operation" }, 400)
+      return
+    }
+    const profileId = url.pathname.match(/^\/v1\/profiles\/([^/]+)\/progress\/operations$/)?.[1]
+    const operation = payload?.operation
+    if (
+      (profileId !== "local-playback-smoke-profile" && profileId !== "local-playback-smoke-profile-two") ||
+      operation?.type !== "upsert" ||
+      operation.identity?.videoId !== "local-playback-smoke-episode"
+    ) {
+      json(response, { message: "Unsupported fixture progress operation" }, 400)
+      return
+    }
+    const item = {
+      ...operation.identity,
+      videoId: operation.identity.videoId,
+      name: operation.name,
+      ...(operation.videoTitle ? { videoTitle: operation.videoTitle } : {}),
+      positionMs: operation.positionMs,
+      durationMs: operation.durationMs,
+      watched: operation.watched,
+      continueWatching: !operation.watched && operation.positionMs >= 30_000,
+      dismissed: false,
+      updatedAt: new Date().toISOString(),
+    }
+    playbackProgress.set(`${profileId}:${item.videoId}`, item)
     json(response, { accepted: true, generation: 1, revision: 1 })
     return
   }
-  if (url.pathname.includes("/progress/") && !url.pathname.endsWith("/operations")) {
-    json(response, { item: null })
+  const progressMatch = url.pathname.match(/^\/v1\/profiles\/([^/]+)\/progress\/(.+)$/)
+  if (progressMatch && request.method === "GET") {
+    const [, profileId, encodedVideoId] = progressMatch
+    const item = playbackProgress.get(`${profileId}:${decodeURIComponent(encodedVideoId)}`) ?? null
+    json(response, { item })
     return
   }
-  if (url.pathname.includes("/progress")) {
-    json(response, { items: [] })
+  const progressListMatch = url.pathname.match(/^\/v1\/profiles\/([^/]+)\/progress$/)
+  if (progressListMatch && request.method === "GET") {
+    const profileId = progressListMatch[1]
+    const items = [...playbackProgress.entries()]
+      .filter(([key]) => key.startsWith(`${profileId}:`))
+      .map(([, item]) => item)
+    json(response, { items })
     return
   }
   if (url.pathname.endsWith("/queue")) {
