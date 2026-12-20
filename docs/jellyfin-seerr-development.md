@@ -93,14 +93,28 @@ privacy approval. No delivery topology is selected or implemented here.
 2. Render one authorized synthetic title in the existing browse flow, then
    verify direct H.264/AAC play and seek from a browser that can reach the
    private test host. Verify two profiles keep distinct resume positions.
-3. Add Seerr as a separate optional server-side integration. Use its official
-   API for request, queued, and available status; enforce Streamspace profile
-   ownership before each operation. Keep API keys server-side.
+3. Add Seerr as a separate optional server-side integration. Its API supports
+   cookie auth and an `X-Api-Key` header. For a single Streamspace login, any
+   Seerr key must remain server-side and a profile-to-Seerr-user mapping must
+   be checked on every operation. Do not use an admin key to bypass Seerr
+   request permissions or let a client supply Seerr user IDs. The documented
+   search route is `GET /api/v1/search`; `POST /api/v1/request` requires the
+   Seerr `REQUEST` permission. The request list route can expose all requests
+   to `ADMIN` or `MANAGE_REQUESTS` users, so its response must be scoped to the
+   mapped profile and reduced to allow-listed title/request/status fields
+   before returning it. Seerr media availability is separate from request
+   approval: documented availability values include unknown, pending,
+   processing, partially available, available, and deleted. Start with local
+   contract fixtures for search, already requested, pending approval,
+   processing, available, empty, and denied states; do not create live requests
+   as a test.
 4. If needed, document Sonarr and Radarr as separate private optional Coolify
    services for media Toby is authorized to manage. Do not configure or expose
    production services as part of this development slice.
 
 Official API references: [Jellyfin authentication](https://kotlin-sdk.jellyfin.org/guide/authentication.html),
 [Jellyfin API SDK](https://typescript-sdk.jellyfin.org/),
-[Seerr API authentication](https://docs.seerr.dev/api/seerr-api/), and
-[Seerr request API](https://docs.seerr.dev/api/create-new-request/).
+[Seerr API authentication](https://docs.seerr.dev/api/seerr-api/),
+[Seerr search API](https://docs.seerr.dev/api/search-for-movies-tv-shows-or-people/),
+[Seerr create request API](https://docs.seerr.dev/api/create-new-request/), and
+[Seerr request list permissions and filters](https://docs.seerr.dev/api/get-all-requests/).
