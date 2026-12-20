@@ -96,7 +96,7 @@ class PlaybackPreferencesUiTest {
         val screenshot = compose.onNode(isDialog()).captureToImage().asAndroidBitmap()
         try {
             val output = File(
-                InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir(null),
+                InstrumentationRegistry.getInstrumentation().targetContext.filesDir,
                 "tv-compose-surface.png",
             )
             output.outputStream().use { screenshot.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }

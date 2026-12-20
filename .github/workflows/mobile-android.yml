@@ -103,7 +103,8 @@ jobs:
           script: >-
             ./gradlew --no-daemon :composeApp:connectedDebugAndroidTest
             -Pandroid.testInstrumentationRunnerArguments.class=media.conduit.mobile.PlaybackPreferencesUiTest#tvChoicesSupportRemoteSelectionAndPersist
-            && adb pull /sdcard/Android/data/uk.co.tobysym.streamspace/files/tv-compose-surface.png "$GITHUB_WORKSPACE/tv-compose-surface.png"
+            && adb exec-out run-as uk.co.tobysym.streamspace cat files/tv-compose-surface.png > "$GITHUB_WORKSPACE/tv-compose-surface.png"
+            && test -s "$GITHUB_WORKSPACE/tv-compose-surface.png"
       - name: Upload the captured Compose surface
         if: matrix.p2p == '0' && success()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
