@@ -108,6 +108,123 @@ describe("Jellyfin library adapter", () => {
     ).toBe(true)
   })
 
+  it("negotiates capability only for items in the configured library and keeps each profile grant server-side", async () => {
+    const requests: Array<{ url: URL; init?: RequestInit }> = []
+    const grants = new Map([
+      ["profile-a", { userId: "jf-user-a", accessToken: "fixture-token-a" }],
+      ["profile-b", { userId: "jf-user-b", accessToken: "fixture-token-b" }],
+    ])
+    const fetchImpl = vi.fn(async (input: URL | RequestInfo, init?: RequestInit) => {
+      const url = new URL(String(input))
+      requests.push({ url, init })
+      if (url.pathname.endsWith("/Items")) {
+        return new Response(
+          JSON.stringify({
+            Items:
+              url.searchParams.get("Ids") === "fixture-movie"
+                ? [{ Id: "fixture-movie", Type: "Movie" }]
+                : [],
+          }),
+          { status: 200 },
+        )
+      }
+      const userId = url.searchParams.get("UserId")
+      return new Response(
+        JSON.stringify({
+          MediaSources: [
+            {
+              SupportsDirectPlay: userId === "jf-user-a",
+              SupportsDirectStream: false,
+              SupportsTranscoding: userId === "jf-user-b",
+              Path: "/private/media/fixture.mkv",
+              TranscodingUrl: "https://jellyfin.example.test/stream?api_key=private",
+              RequiredHttpHeaders: { Authorization: "private-header" },
+            },
+          ],
+        }),
+        { status: 200 },
+      )
+    })
+    const adapter = new JellyfinLibraryAdapter(
+      "https://jellyfin.example.test",
+      "configured-library",
+      async (profileId) => grants.get(profileId) ?? null,
+      fetchImpl,
+    )
+
+    const first = await adapter.playbackCapability("profile-a", "jellyfin:fixture-movie")
+    const second = await adapter.playbackCapability("profile-b", "jellyfin:fixture-movie")
+
+    expect(first).toEqual({ state: "direct-play" })
+    expect(second).toEqual({ state: "transcode-needed" })
+    expect(requests).toHaveLength(4)
+    for (const { url, init } of requests) {
+      if (!init) throw new Error("Jellyfin request options should be present")
+      expect(url.searchParams.get("api_key")).toBeNull()
+      expect(url.href).not.toContain("fixture-token")
+      expect(new Headers(init?.headers).get("authorization")).toContain("fixture-token-")
+      if (init?.method === "GET") {
+        expect(url.searchParams.get("ParentId")).toBe("configured-library")
+        expect(url.searchParams.get("Ids")).toBe("fixture-movie")
+      } else {
+        expect(url.pathname).toBe("/Items/fixture-movie/PlaybackInfo")
+        expect(JSON.parse(String(init.body))).toEqual({
+          UserId: url.searchParams.get("UserId"),
+          EnableDirectPlay: true,
+          EnableDirectStream: true,
+          EnableTranscoding: true,
+          AutoOpenLiveStream: false,
+        })
+      }
+    }
+    expect(JSON.stringify([first, second])).not.toMatch(/private|fixture\.mkv|api_key|Authorization/i)
+  })
+
+  it("does not request playback info for an item outside the configured library", async () => {
+    const requests: URL[] = []
+    const fetchImpl = vi.fn(async (input: URL | RequestInfo) => {
+      requests.push(new URL(String(input)))
+      return new Response(JSON.stringify({ Items: [] }), { status: 200 })
+    })
+    const adapter = new JellyfinLibraryAdapter(
+      "https://jellyfin.example.test",
+      "configured-library",
+      async () => ({ userId: "fixture-user", accessToken: "fixture-token" }),
+      fetchImpl,
+    )
+
+    await expect(adapter.playbackCapability("profile-a", "jellyfin:outside-library")).resolves.toEqual({
+      state: "not-found",
+    })
+    expect(requests).toHaveLength(1)
+    expect(requests[0]?.pathname).toBe("/Users/fixture-user/Items")
+    expect(requests[0]?.searchParams.get("ParentId")).toBe("configured-library")
+  })
+
+  it("reports unsupported when Jellyfin offers no direct or transcoded source", async () => {
+    const fetchImpl = vi.fn(async (input: URL | RequestInfo) => {
+      const url = new URL(String(input))
+      return new Response(
+        JSON.stringify(
+          url.pathname.endsWith("/Items")
+            ? { Items: [{ Id: "fixture-movie", Type: "Movie" }] }
+            : { MediaSources: [{ SupportsDirectPlay: false, SupportsDirectStream: false, SupportsTranscoding: false }] },
+        ),
+        { status: 200 },
+      )
+    })
+    const adapter = new JellyfinLibraryAdapter(
+      "https://jellyfin.example.test",
+      "configured-library",
+      async () => ({ userId: "fixture-user", accessToken: "fixture-token" }),
+      fetchImpl,
+    )
+
+    await expect(adapter.playbackCapability("profile-a", "jellyfin:fixture-movie")).resolves.toEqual({
+      state: "unsupported",
+    })
+  })
+
   it("rejects an insecure non-loopback server URL", () => {
     expect(
       () =>

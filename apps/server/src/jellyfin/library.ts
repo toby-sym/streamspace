@@ -10,6 +10,13 @@ export interface JellyfinLibraryItem {
   runtime?: string
 }
 
+export type JellyfinPlaybackCapability =
+  | { state: "direct-play" }
+  | { state: "direct-stream" }
+  | { state: "transcode-needed" }
+  | { state: "unsupported" }
+  | { state: "not-found" }
+
 interface JellyfinItemDto {
   Id?: unknown
   Name?: unknown
@@ -24,6 +31,16 @@ interface JellyfinItemsDto {
   TotalRecordCount?: unknown
 }
 
+interface JellyfinPlaybackInfoDto {
+  MediaSources?: unknown
+}
+
+interface JellyfinMediaSourceCapabilityDto {
+  SupportsDirectPlay?: unknown
+  SupportsDirectStream?: unknown
+  SupportsTranscoding?: unknown
+}
+
 /** A user-scoped grant resolved on the server for this Streamspace profile. */
 export interface JellyfinProfileGrant {
   userId: string
@@ -36,8 +53,8 @@ export type JellyfinFetch = typeof fetch
 /**
  * Reads library metadata using a per-profile Jellyfin user token. The token is
  * sent only in an Authorization header and is never part of a URL or response.
- * Playback handoff is intentionally not included: Jellyfin's authenticated
- * media URLs need a separate, reviewed browser credential strategy.
+ * Playback URLs are intentionally not returned. A browser transport needs a
+ * separate, reviewed credential strategy beyond this capability-only check.
  */
 export class JellyfinLibraryAdapter {
   private readonly baseUrl: URL
@@ -130,6 +147,107 @@ export class JellyfinLibraryAdapter {
       ]
     })
   }
+
+  /**
+   * Ask Jellyfin for capability-only playback negotiation after proving that
+   * this user can see the requested item inside the configured library.
+   */
+  async playbackCapability(
+    profileId: string,
+    appItemId: string,
+  ): Promise<JellyfinPlaybackCapability | null> {
+    const grant = await this.grantForProfile(profileId)
+    if (!grant || !grant.userId || !grant.accessToken) return null
+
+    const upstreamItemId = parseJellyfinItemId(appItemId)
+    if (!upstreamItemId) return { state: "not-found" }
+
+    const membershipUrl = new URL(`Users/${encodeURIComponent(grant.userId)}/Items`, this.baseUrl)
+    membershipUrl.searchParams.set("Ids", upstreamItemId)
+    membershipUrl.searchParams.set("ParentId", this.libraryId)
+    membershipUrl.searchParams.set("IncludeItemTypes", "Movie")
+    membershipUrl.searchParams.set("Recursive", "true")
+    membershipUrl.searchParams.set("Limit", "1")
+    const membership = await this.fetchJson(membershipUrl, grant.accessToken, "GET")
+    if (!isItemsDto(membership) || !Array.isArray(membership.Items)) {
+      throw new Error("Jellyfin returned an invalid library response")
+    }
+    if (
+      !membership.Items.some(
+        (item) => isItemDto(item) && item.Id === upstreamItemId && item.Type === "Movie",
+      )
+    ) {
+      return { state: "not-found" }
+    }
+
+    const playbackUrl = new URL(
+      `Items/${encodeURIComponent(upstreamItemId)}/PlaybackInfo`,
+      this.baseUrl,
+    )
+    playbackUrl.searchParams.set("UserId", grant.userId)
+    const playbackInfo = await this.fetchJson(
+      playbackUrl,
+      grant.accessToken,
+      "POST",
+      {
+        UserId: grant.userId,
+        EnableDirectPlay: true,
+        EnableDirectStream: true,
+        EnableTranscoding: true,
+        AutoOpenLiveStream: false,
+      },
+    )
+    if (!isPlaybackInfoDto(playbackInfo) || !Array.isArray(playbackInfo.MediaSources)) {
+      throw new Error("Jellyfin returned an invalid playback response")
+    }
+
+    const sources = playbackInfo.MediaSources.filter(isMediaSourceCapabilityDto)
+    if (sources.some((source) => source.SupportsDirectPlay === true)) {
+      return { state: "direct-play" }
+    }
+    if (sources.some((source) => source.SupportsDirectStream === true)) {
+      return { state: "direct-stream" }
+    }
+    if (sources.some((source) => source.SupportsTranscoding === true)) {
+      return { state: "transcode-needed" }
+    }
+    return { state: "unsupported" }
+  }
+
+  private async fetchJson(
+    url: URL,
+    accessToken: string,
+    method: "GET" | "POST",
+    body?: Record<string, unknown>,
+  ): Promise<unknown> {
+    let response: Response
+    try {
+      response = await this.fetchImpl(url, {
+        method,
+        headers: {
+          accept: "application/json",
+          authorization: `MediaBrowser Token="${accessToken}"`,
+          ...(body ? { "content-type": "application/json" } : {}),
+        },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+        signal: AbortSignal.timeout(8_000),
+      })
+    } catch {
+      throw new Error("Jellyfin request failed")
+    }
+    if (!response.ok) throw new Error(`Jellyfin request failed (${response.status})`)
+    try {
+      return await response.json()
+    } catch {
+      throw new Error("Jellyfin returned an invalid response")
+    }
+  }
+}
+
+function parseJellyfinItemId(appItemId: string): string | null {
+  if (!appItemId.startsWith("jellyfin:")) return null
+  const itemId = appItemId.slice("jellyfin:".length)
+  return itemId && !itemId.includes("/") ? itemId : null
 }
 
 function isItemsDto(value: unknown): value is JellyfinItemsDto {
@@ -137,6 +255,14 @@ function isItemsDto(value: unknown): value is JellyfinItemsDto {
 }
 
 function isItemDto(value: unknown): value is JellyfinItemDto {
+  return Boolean(value && typeof value === "object" && !Array.isArray(value))
+}
+
+function isPlaybackInfoDto(value: unknown): value is JellyfinPlaybackInfoDto {
+  return Boolean(value && typeof value === "object" && !Array.isArray(value))
+}
+
+function isMediaSourceCapabilityDto(value: unknown): value is JellyfinMediaSourceCapabilityDto {
   return Boolean(value && typeof value === "object" && !Array.isArray(value))
 }
 
