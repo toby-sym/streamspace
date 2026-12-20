@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process"
-import { mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import net from "node:net"
@@ -122,9 +122,10 @@ class DevToolsPage {
   }
 }
 
-async function openPage(devToolsPort) {
+async function openPage(devToolsPort, viewport) {
+  const initialUrl = viewport ? "about:blank" : `${origin}/playback-smoke.html?tls=1`
   const response = await fetch(
-    `http://127.0.0.1:${devToolsPort}/json/new?${encodeURIComponent(`${origin}/playback-smoke.html?tls=1`)}`,
+    `http://127.0.0.1:${devToolsPort}/json/new?${encodeURIComponent(initialUrl)}`,
     { method: "PUT" },
   )
   if (!response.ok) throw new Error("Chrome could not create a playback smoke tab.")
@@ -138,9 +139,83 @@ async function openPage(devToolsPort) {
   await page.send("Page.enable")
   await page.send("Network.enable")
   await page.send("Runtime.enable")
+  if (viewport) {
+    await page.send("Emulation.setDeviceMetricsOverride", {
+      width: viewport.width,
+      height: viewport.height,
+      deviceScaleFactor: 1,
+      mobile: viewport.mobile,
+    })
+    await page.send("Page.navigate", { url: `${origin}/playback-smoke.html?tls=1` })
+  }
   await page.waitFor("document.readyState === 'complete'", "the Streamspace smoke page")
   await page.waitFor("Boolean(document.querySelector('input[aria-label=\"Search or paste a link\"]'))", "the Streamspace search field")
   return page
+}
+
+async function captureResponsivePlayerFixtures(port) {
+  const captureDir = process.env.STREAMSPACE_PLAYER_CAPTURE_DIR
+  if (!captureDir) return
+  mkdirSync(captureDir, { recursive: true })
+
+  const viewports = [
+    { name: "phone-portrait-390x844", width: 390, height: 844, mobile: true, minimumTarget: 44 },
+    { name: "phone-landscape-844x390", width: 844, height: 390, mobile: true, minimumTarget: 44 },
+    { name: "desktop-1280x800", width: 1280, height: 800, mobile: false, minimumTarget: 40 },
+  ]
+
+  for (const viewport of viewports) {
+    const page = await openPage(port, viewport)
+    try {
+      await searchForFixture(page)
+      const sourceState = await page.evaluate(`(() => {
+        const filter = document.querySelector('[data-source-filter] button')
+        const play = [...document.querySelectorAll('button')].find((button) => button.getAttribute('aria-label') === 'Play Generated H.264/AAC HTTPS fixture')
+        if (!filter || !play) throw new Error('Expected source filter and synthetic Play action were not rendered.')
+        filter.focus()
+        const rect = (element) => { const box = element.getBoundingClientRect(); return { width: box.width, height: box.height, left: box.left, right: box.right } }
+        return { viewport: window.innerWidth, documentWidth: document.documentElement.scrollWidth, filter: rect(filter), play: rect(play), focusedFilter: document.activeElement === filter }
+      })()`)
+      if (sourceState.viewport !== viewport.width || sourceState.documentWidth > viewport.width + 1) {
+        throw new Error(`${viewport.name}: source picker overflows the viewport (${JSON.stringify(sourceState)}).`)
+      }
+      if (!sourceState.focusedFilter || sourceState.filter.width < viewport.minimumTarget || sourceState.filter.height < viewport.minimumTarget) {
+        throw new Error(`${viewport.name}: add-on filter is not focused or misses the touch target (${JSON.stringify(sourceState)}).`)
+      }
+      if (sourceState.play.width < viewport.minimumTarget || sourceState.play.height < viewport.minimumTarget || sourceState.play.left < 0 || sourceState.play.right > viewport.width + 1) {
+        throw new Error(`${viewport.name}: source Play action is cramped or clipped (${JSON.stringify(sourceState)}).`)
+      }
+      const sourceShot = await page.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: false })
+      writeFileSync(join(captureDir, `${viewport.name}-source-picker.png`), Buffer.from(sourceShot.data, "base64"))
+
+      await selectSource(page, "Generated H.264/AAC HTTPS fixture")
+      await page.waitFor(
+        `(() => { const video = document.querySelector('video'); return video && video.readyState >= 2 && !video.paused && video.videoWidth > 0 })()`,
+        `${viewport.name} synthetic browser playback`,
+        30_000,
+      )
+      const playerState = await page.evaluate(`(() => {
+        const audio = document.querySelector('button[aria-label^="Audio"]')
+        const vlc = document.querySelector('a[aria-label="Open selected stream in VLC"]')
+        const row = [...document.querySelectorAll('.web-player-controls')].find((element) => element.className.includes('absolute'))?.querySelector('div.flex.min-w-0.items-center')
+        if (!audio || !vlc || !row) throw new Error('Expected Audio, VLC and player-control row were not rendered.')
+        audio.focus()
+        const rect = (element) => { const box = element.getBoundingClientRect(); return { width: box.width, height: box.height, left: box.left, right: box.right } }
+        return { audio: rect(audio), vlc: rect(vlc), rowScrollWidth: row.scrollWidth, rowClientWidth: row.clientWidth, focusedAudio: document.activeElement === audio }
+      })()`)
+      if (!playerState.focusedAudio || playerState.audio.width < viewport.minimumTarget || playerState.audio.height < viewport.minimumTarget || playerState.vlc.width < viewport.minimumTarget || playerState.vlc.height < viewport.minimumTarget) {
+        throw new Error(`${viewport.name}: Audio/VLC focus or target size failed (${JSON.stringify(playerState)}).`)
+      }
+      if (playerState.rowScrollWidth > playerState.rowClientWidth + 1) {
+        throw new Error(`${viewport.name}: player controls overflow horizontally (${JSON.stringify(playerState)}).`)
+      }
+      const playerShot = await page.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: false })
+      writeFileSync(join(captureDir, `${viewport.name}-player.png`), Buffer.from(playerShot.data, "base64"))
+      console.log(`PASS ${viewport.name}: source filter ${sourceState.filter.width}×${sourceState.filter.height}px; source action ${sourceState.play.width}×${sourceState.play.height}px; Audio/VLC ${playerState.audio.width}×${playerState.audio.height}/${playerState.vlc.width}×${playerState.vlc.height}px; player row ${playerState.rowClientWidth}px without overflow.`)
+    } finally {
+      await page.close()
+    }
+  }
 }
 
 async function searchForFixture(page) {
@@ -312,6 +387,7 @@ try {
   await testPlayableSource(9222)
   await testPlayableHlsSource(9222)
   await testMixedContentGuidance(9222)
+  await captureResponsivePlayerFixtures(9222)
   console.log("The unsupported-format message remains covered by playback-compatibility and player component tests; this smoke does not infer codec support from a URL.")
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error))
