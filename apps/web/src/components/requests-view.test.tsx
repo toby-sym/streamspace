@@ -96,12 +96,12 @@ describe("RequestsView", () => {
     mocks.api.mockRejectedValueOnce(new ApiError(404, "Route not found"))
     await render("profile-one", "Profile One")
     await search("movie")
-    await vi.waitFor(() => expect(host.textContent).toContain("Requests are not configured"))
+    await vi.waitFor(() => expect(host.textContent).toContain("Add to Library is not configured"))
 
     mocks.api.mockRejectedValueOnce(new ApiError(502, '{"message":"Seerr search is unavailable"}'))
     await render("profile-two", "Profile Two")
     await search("movie")
-    await vi.waitFor(() => expect(host.textContent).toContain("Requests are temporarily unavailable"))
+    await vi.waitFor(() => expect(host.textContent).toContain("Add to Library is temporarily unavailable"))
     expect([...host.querySelectorAll("button")].some((button) => button.textContent?.includes("Retry search"))).toBe(true)
   })
 
@@ -113,11 +113,13 @@ describe("RequestsView", () => {
     await render("profile-one", "Profile One")
     await search("fixture movie")
     await vi.waitFor(() => expect(host.textContent).toContain("Fixture Movie"))
+    expect(host.querySelector("h1")?.textContent).toBe("Add to Library")
     expect(mocks.api).toHaveBeenCalledTimes(1)
     expect(host.textContent).toContain("No external service is contacted")
+    expect([...host.querySelectorAll("button")].some((button) => button.textContent?.includes("Simulate request"))).toBe(true)
 
     await act(async () => {
-      const requestButton = [...host.querySelectorAll("button")].find((button) => button.textContent?.includes("Request movie"))!
+      const requestButton = [...host.querySelectorAll("button")].find((button) => button.textContent?.includes("Simulate request"))!
       requestButton.click()
       await Promise.resolve()
     })
@@ -141,7 +143,7 @@ describe("RequestsView", () => {
     await search("ordinary")
     await vi.waitFor(() => expect(host.textContent).toContain("Ordinary server result"))
     expect(host.textContent).toContain("Live request submission is disabled")
-    expect([...host.querySelectorAll("button")].some((button) => /Request movie|Request selected seasons/.test(button.textContent ?? ""))).toBe(false)
+    expect([...host.querySelectorAll("button")].some((button) => /Simulate request|Simulate selected seasons/.test(button.textContent ?? ""))).toBe(false)
     expect(mocks.api).toHaveBeenCalledTimes(1)
   })
 
@@ -153,7 +155,7 @@ describe("RequestsView", () => {
     await search("fixture movie")
     await vi.waitFor(() => expect(host.textContent).toContain("Fixture Movie"))
     await act(async () => {
-      ;[...host.querySelectorAll("button")].find((button) => button.textContent?.includes("Request movie"))!.click()
+      ;[...host.querySelectorAll("button")].find((button) => button.textContent?.includes("Simulate request"))!.click()
       await Promise.resolve()
     })
     await vi.waitFor(() => expect(host.textContent).toContain("not retried"))

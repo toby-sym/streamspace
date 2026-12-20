@@ -26,22 +26,33 @@ describe("AppSidebar", () => {
     Object.defineProperty(window, "innerWidth", { configurable: true, value: originalWidth })
   })
 
-  it.each([320, 390])("keeps labeled library and history shortcuts at %i px", (width) => {
+  it.each([320, 390])("keeps the three main destinations labeled and horizontally reachable at %i px", (width) => {
     Object.defineProperty(window, "innerWidth", { configurable: true, value: width })
     act(() => {
       root.render(<AppSidebar active="library" onNavigate={vi.fn()} />)
     })
 
     const nav = host.querySelector('nav[aria-label="Main navigation"]')!
-    for (const [section, label] of [
+    const primary = [...nav.querySelectorAll<HTMLButtonElement>("button[data-section]")]
+      .filter((button) => !button.className.includes("hidden md:grid"))
+    expect(primary.slice(0, 3).map((button) => [button.dataset.section, button.getAttribute("aria-label")])).toEqual([
+      ["discover", "Streaming"],
       ["library", "Library"],
+      ["requests", "Add to Library"],
+    ])
+    expect(nav.className).toContain("overflow-x-auto")
+    expect(nav.className).toContain("touch-pan-x")
+
+    for (const [section, label] of [
+      ["discover", "Streaming"],
+      ["library", "Library"],
+      ["requests", "Add to Library"],
       ["continue", "Continue"],
       ["history", "History"],
-      ["requests", "Requests"],
     ]) {
       const button = nav.querySelector<HTMLButtonElement>(`[data-section="${section}"]`)
       expect(button).not.toBeNull()
-      expect(button?.className).toContain("size-11")
+      expect(button?.className).toContain("shrink-0")
       const visibleLabel = [...(button?.querySelectorAll("span") ?? [])].find((span) =>
         span.className.includes("md:hidden"),
       )

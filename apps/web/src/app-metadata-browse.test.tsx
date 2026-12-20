@@ -275,7 +275,7 @@ it.each([320, 390, 1280])(
         (button) => button.textContent?.trim() === "Manage add-ons",
       )
       await clickButton(discoverManage)
-      expect(backButton()?.textContent).toContain("Back to Discover")
+      expect(backButton()?.textContent).toContain("Back to Streaming")
       await clickButton(backButton())
       expect(container.textContent).toContain("No catalogs yet")
 

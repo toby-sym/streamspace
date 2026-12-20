@@ -1,13 +1,13 @@
 import {
   CalendarDays,
   Download,
+  CirclePlus,
   Compass,
   CirclePlay,
   Home,
   History,
   Library,
   Puzzle,
-  Send,
   Settings,
   type LucideIcon,
 } from "lucide-react"
@@ -15,13 +15,13 @@ import {
 export type AppSection = "home" | "discover" | "library" | "continue" | "history" | "calendar" | "requests" | "addons" | "settings" | "updates"
 
 const items: Array<{ id: AppSection; label: string; icon: LucideIcon; primary?: boolean }> = [
-  { id: "home", label: "Home", icon: Home, primary: true },
-  { id: "discover", label: "Discover", icon: Compass, primary: true },
+  { id: "discover", label: "Streaming", icon: Compass, primary: true },
   { id: "library", label: "Library", icon: Library, primary: true },
+  { id: "requests", label: "Add to Library", icon: CirclePlus, primary: true },
+  { id: "home", label: "Home", icon: Home, primary: true },
   { id: "continue", label: "Continue", icon: CirclePlay, primary: true },
   { id: "history", label: "History", icon: History, primary: true },
   { id: "calendar", label: "Calendar", icon: CalendarDays },
-  { id: "requests", label: "Requests", icon: Send, primary: true },
   { id: "addons", label: "Add-ons", icon: Puzzle },
   { id: "updates", label: "Updates", icon: Download },
   { id: "settings", label: "Settings", icon: Settings, primary: true },
@@ -40,7 +40,7 @@ export function AppSidebar({
   return (
     <aside className="app-sidebar app-chrome fixed bottom-3 left-3 right-3 z-30 rounded-3xl border border-white/15 bg-zinc-900/65 shadow-2xl shadow-black/60 backdrop-blur-2xl md:bottom-auto md:left-0 md:right-auto md:top-16 md:h-[calc(100vh-4rem)] md:w-16 md:rounded-none md:border-b-0 md:border-l-0 md:border-t-0 md:border-r md:border-zinc-800 md:bg-zinc-950/85">
       <nav
-        className="mx-auto flex h-16 max-w-lg touch-none items-center justify-around px-2 md:h-full md:touch-auto md:flex-col md:justify-start md:gap-2 md:py-4"
+        className="mx-auto flex h-16 max-w-lg touch-pan-x items-center justify-start gap-1 overflow-x-auto px-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:h-full md:touch-auto md:flex-col md:justify-start md:gap-2 md:overflow-visible md:py-4"
         aria-label="Main navigation"
       >
         {items.map((item) => {
@@ -50,7 +50,7 @@ export function AppSidebar({
             <button
               key={item.id}
               data-section={item.id}
-              className={`group relative grid size-11 place-items-center gap-0.5 rounded-xl transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${item.primary ? "" : "hidden md:grid"} ${
+              className={`group relative grid h-11 shrink-0 place-items-center gap-0.5 rounded-xl transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${item.id === "requests" ? "w-[4.75rem] md:w-11" : "w-11"} ${item.primary ? "" : "hidden md:grid"} ${
                 selected
                   ? "bg-amber-400/15 text-amber-300"
                   : "text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
