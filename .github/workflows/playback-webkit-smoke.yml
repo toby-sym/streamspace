@@ -1,0 +1,64 @@
+name: Desktop WebKit playback smoke
+
+on:
+  push:
+    branches: ["story/**", "capability/**", "defect/**", "feature/**"]
+    paths:
+      - ".github/workflows/playback-webkit-smoke.yml"
+      - "apps/web/playback-smoke.html"
+      - "apps/web/src/fixtures/playback-smoke.ts"
+      - "apps/web/src/components/player.tsx"
+      - "apps/web/src/lib/native-hls.ts"
+      - "apps/web/scripts/playback-smoke-servers.mjs"
+      - "apps/web/scripts/playback-webkit-smoke.py"
+      - "apps/web/vite.config.ts"
+      - "packages/core/**"
+      - "packages/updates/**"
+      - "pnpm-lock.yaml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: webkit-playback-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  playback:
+    if: >-
+      github.repository == 'toby-sym/streamspace' &&
+      (startsWith(github.ref, 'refs/heads/story/') ||
+       startsWith(github.ref, 'refs/heads/capability/') ||
+       startsWith(github.ref, 'refs/heads/defect/') ||
+       startsWith(github.ref, 'refs/heads/feature/'))
+    runs-on: macos-15
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 10.14.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install FFmpeg and pinned Playwright tooling
+        run: |
+          brew install ffmpeg
+          python -m pip install --disable-pip-version-check "playwright==1.62.0"
+          python -m playwright install webkit
+      - run: pnpm install --frozen-lockfile
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
+        with:
+          tool: wasm-pack
+      - run: pnpm core:build
+      - run: pnpm --filter @conduit/updates build
+      - name: Play HTTPS MP4 and native HLS fixtures in desktop WebKit
+        run: python apps/web/scripts/playback-webkit-smoke.py
