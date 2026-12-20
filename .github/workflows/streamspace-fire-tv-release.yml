@@ -399,8 +399,10 @@ jobs:
             echo '::error::A newer release commit exists; the draft remains unpublished.'
             exit 1
           }
-          tag_path=${RELEASE_TAG//\//%2F}
-          release_json=$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${tag_path}")
+          releases_json=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100")
+          release_json=$(jq -cer --arg tag "$RELEASE_TAG" \
+            '[.[] | select(.tag_name == $tag)] | if length == 1 then .[0] else error("Expected exactly one draft release for the resolved Android tag.") end' \
+            <<<"$releases_json")
           output="$RUNNER_TEMP/streamspace-fire-tv/source"
           for asset in Streamspace-Android-TV.apk Streamspace-Android-TV.apk.sha256 verification.txt certificate-sha256.txt release-metadata.txt; do
             local_digest="sha256:$(sha256sum "$output/$asset" | awk '{print $1}')"
@@ -425,8 +427,10 @@ jobs:
             echo '::error::A newer release commit exists; the verified draft remains unpublished.'
             exit 1
           }
-          tag_path=${RELEASE_TAG//\//%2F}
-          release_json=$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${tag_path}")
+          releases_json=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100")
+          release_json=$(jq -cer --arg tag "$RELEASE_TAG" \
+            '[.[] | select(.tag_name == $tag)] | if length == 1 then .[0] else error("Expected exactly one draft release for the resolved Android tag.") end' \
+            <<<"$releases_json")
           jq -e --arg tag "$RELEASE_TAG" --arg sha "$SOURCE_SHA" \
             --arg version "$VERSION" --arg code "$VERSION_CODE" \
             '.draft == true and .tag_name == $tag and
