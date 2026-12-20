@@ -144,6 +144,10 @@ Captured on a GitHub-hosted Android API 36 x86_64 Android TV emulator.
 This run uses the checked-in synthetic test account and generated local
 H.264/AAC media only. It does not use a production server or add-on and
 does not prove behavior on a physical television device.
+
+Navigation mode sends D-pad keys and verifies that the selected Library rail
+control also owns input focus before capturing the screen. Playback mode checks
+local fixture decode and seek, then records the player screen.
 EOF
 
 if [ -s "$capture_dir/$screenshot_name" ]; then

@@ -6,12 +6,16 @@ import android.graphics.Color
 import android.graphics.Paint
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNode
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
@@ -117,24 +121,8 @@ class OfflineExperienceTest {
         )
         seedAccount()
         ActivityScenario.launch(MainActivity::class.java).use {
-            // Wait for Home's first real, focusable title before sending remote keys.
-            // A root-only wait can pass while profile restoration and the initial
-            // focus request are still pending, making the D-pad sequence a no-op.
-            compose.waitUntil(20_000) {
-                compose.onAllNodes(hasContentDescription("Arrival")).fetchSemanticsNodes().isNotEmpty()
-            }
-
             val instrumentation = InstrumentationRegistry.getInstrumentation()
-            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT)
-            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
-            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
-            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
-
-            compose.waitUntil(20_000) {
-                compose.onAllNodes(hasContentDescription("Interstellar")).fetchSemanticsNodes().isNotEmpty()
-            }
-            compose.onNodeWithContentDescription("Interstellar").assertIsDisplayed()
-            compose.onNodeWithText("Library").assertIsSelected()
+            navigateToLibraryWithRemote(instrumentation)
             captureTvLibraryScreenshot(instrumentation)
         }
     }
@@ -147,17 +135,34 @@ class OfflineExperienceTest {
         )
         seedAccount()
         ActivityScenario.launch(MainActivity::class.java).use {
-            compose.waitUntil(20_000) {
-                compose.onAllNodes(hasContentDescription("Arrival")).fetchSemanticsNodes().isNotEmpty()
-            }
-            compose.onNodeWithText("Library").performClick()
-            compose.waitUntil(20_000) {
-                compose.onAllNodes(hasContentDescription("Interstellar")).fetchSemanticsNodes().isNotEmpty()
-            }
-            compose.onNodeWithText("Library").assertIsSelected()
-            compose.onNodeWithContentDescription("Interstellar").assertIsDisplayed()
-            captureTvLibraryScreenshot(InstrumentationRegistry.getInstrumentation())
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            navigateToLibraryWithRemote(instrumentation)
+            captureTvLibraryScreenshot(instrumentation)
         }
+    }
+
+    private fun navigateToLibraryWithRemote(instrumentation: android.app.Instrumentation) {
+        // Wait for Home's first focusable title before sending remote keys. A
+        // root-only wait can pass while restoration and the initial focus request
+        // are still pending, making the D-pad sequence a no-op.
+        compose.waitUntil(20_000) {
+            compose.onAllNodes(hasContentDescription("Arrival")).fetchSemanticsNodes().isNotEmpty()
+        }
+        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT)
+        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
+        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
+        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+
+        compose.waitUntil(20_000) {
+            compose.onAllNodes(hasContentDescription("Interstellar")).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithContentDescription("Interstellar").assertIsDisplayed()
+
+        // Both the selected title and rail entry expose "Library" text. Match
+        // the actionable rail control to assert selection and remote focus.
+        val libraryNavigation = compose.onNode(hasText("Library") and hasClickAction())
+        libraryNavigation.assertIsSelected()
+        libraryNavigation.assertIsFocused()
     }
 
     private fun captureTvLibraryScreenshot(instrumentation: android.app.Instrumentation) {
