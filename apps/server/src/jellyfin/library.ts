@@ -21,6 +21,7 @@ interface JellyfinItemDto {
 
 interface JellyfinItemsDto {
   Items?: unknown
+  TotalRecordCount?: unknown
 }
 
 /** A user-scoped grant resolved on the server for this Streamspace profile. */
@@ -58,38 +59,51 @@ export class JellyfinLibraryAdapter {
     const grant = await this.grantForProfile(profileId)
     if (!grant || !grant.userId || !grant.accessToken) return []
 
-    const url = new URL(`Users/${encodeURIComponent(grant.userId)}/Items`, this.baseUrl)
-    url.searchParams.set("ParentId", this.libraryId)
-    url.searchParams.set("IncludeItemTypes", "Movie")
-    url.searchParams.set("Recursive", "true")
-    url.searchParams.set("Fields", "Overview,ProductionYear,RunTimeTicks")
-    url.searchParams.set("Limit", "100")
+    const rawItems: JellyfinItemDto[] = []
+    const pageSize = 100
+    for (let startIndex = 0; startIndex < 10_000;) {
+      const url = new URL(`Users/${encodeURIComponent(grant.userId)}/Items`, this.baseUrl)
+      url.searchParams.set("ParentId", this.libraryId)
+      url.searchParams.set("IncludeItemTypes", "Movie")
+      url.searchParams.set("Recursive", "true")
+      url.searchParams.set("Fields", "Overview,ProductionYear,RunTimeTicks")
+      url.searchParams.set("StartIndex", String(startIndex))
+      url.searchParams.set("Limit", String(pageSize))
 
-    let response: Response
-    try {
-      response = await this.fetchImpl(url, {
-        headers: {
-          accept: "application/json",
-          authorization: `MediaBrowser Token="${grant.accessToken}"`,
-        },
-        signal: AbortSignal.timeout(8_000),
-      })
-    } catch {
-      throw new Error("Jellyfin library request failed")
-    }
-    if (!response.ok) throw new Error(`Jellyfin library request failed (${response.status})`)
+      let response: Response
+      try {
+        response = await this.fetchImpl(url, {
+          headers: {
+            accept: "application/json",
+            authorization: `MediaBrowser Token="${grant.accessToken}"`,
+          },
+          signal: AbortSignal.timeout(8_000),
+        })
+      } catch {
+        throw new Error("Jellyfin library request failed")
+      }
+      if (!response.ok) throw new Error(`Jellyfin library request failed (${response.status})`)
 
-    let body: unknown
-    try {
-      body = await response.json()
-    } catch {
-      throw new Error("Jellyfin returned an invalid library response")
-    }
-    if (!isItemsDto(body) || !Array.isArray(body.Items)) {
-      throw new Error("Jellyfin returned an invalid library response")
+      let body: unknown
+      try {
+        body = await response.json()
+      } catch {
+        throw new Error("Jellyfin returned an invalid library response")
+      }
+      if (!isItemsDto(body) || !Array.isArray(body.Items)) {
+        throw new Error("Jellyfin returned an invalid library response")
+      }
+      const page = body.Items.filter(isItemDto)
+      rawItems.push(...page)
+      const nextIndex = startIndex + page.length
+      const hasTotal =
+        typeof body.TotalRecordCount === "number" && Number.isFinite(body.TotalRecordCount)
+      const total = hasTotal ? (body.TotalRecordCount as number) : nextIndex
+      if (!page.length || nextIndex >= total || (!hasTotal && page.length < pageSize)) break
+      startIndex = nextIndex
     }
 
-    return body.Items.flatMap((item) => {
+    return rawItems.flatMap((item) => {
       if (
         !isItemDto(item) ||
         item.Type !== "Movie" ||
