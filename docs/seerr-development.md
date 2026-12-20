@@ -19,7 +19,8 @@ details and artwork URLs, are discarded. Upstream failures return a generic
 
 No `SeerrClient` is constructed by the regular application yet. A future
 server configuration must keep both the API key and profile-to-Seerr-user
-mapping server-side. Do not trust a client-supplied Seerr user ID, base URL,
+mapping server-side and reject duplicate Seerr-user mappings when strict
+profile request isolation is required. Do not trust a client-supplied Seerr user ID, base URL,
 API key, or request ownership. The adapter is read-only: it does not submit
 requests, change status, or access download services.
 

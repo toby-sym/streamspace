@@ -40,8 +40,7 @@ describe("Seerr profile search client", () => {
           results: [
             {
               status: userId === "seerr-user-a" ? 1 : 2,
-              type: "movie",
-              media: { tmdbId: 123, mediaType: "movie", status: 5 },
+              media: { tmdbId: 123, tvdbId: null, status: 5 },
               requestedBy: { id: userId, email: `${userId}@private.example` },
             },
           ],
