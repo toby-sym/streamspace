@@ -216,7 +216,10 @@ const apiServer = makeServer(async (request, response) => {
           id: "local-playback-smoke-household",
           name: "Local Playback Smoke",
           role: "owner",
-          profiles: [{ id: "local-playback-smoke-profile", name: "Fixture Profile", isKids: false }],
+          profiles: [
+            { id: "local-playback-smoke-profile-one", name: "Profile One Fixture", isKids: false },
+            { id: "local-playback-smoke-profile-two", name: "Profile Two Fixture", isKids: false },
+          ],
         },
       ],
     })
@@ -241,6 +244,24 @@ const apiServer = makeServer(async (request, response) => {
   }
   if (url.pathname.endsWith("/queue")) {
     json(response, { items: [] })
+    return
+  }
+  if (url.pathname.includes("/seerr/search")) {
+    const profileId = url.pathname.match(/\/profiles\/([^/]+)\/seerr\/search/)?.[1]
+    const title = profileId === "local-playback-smoke-profile-two"
+      ? "Profile Two Request Fixture"
+      : "Profile One Request Fixture"
+    json(response, {
+      state: "ready",
+      items: [{
+        id: profileId === "local-playback-smoke-profile-two" ? 2 : 1,
+        type: "movie",
+        title,
+        availability: "pending",
+        requestStatus: profileId === "local-playback-smoke-profile-two" ? "approved" : "pending-approval",
+      }],
+      hasMore: false,
+    })
     return
   }
   if (url.pathname.startsWith("/v1/")) {
