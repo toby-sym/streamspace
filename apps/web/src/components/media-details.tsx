@@ -1494,7 +1494,7 @@ function StreamRail({
       <p className="px-4 pb-2 text-xs leading-5 text-zinc-500">
         {isDesktop()
           ? "HTTP(S) sources are attempted directly in the app; retry this source or choose another if playback fails."
-          : "HTTP(S) sources are attempted directly in the browser. CORS, secure context, codec, and range support vary; retry this source or choose another if playback fails."}
+          : "HTTP(S) sources are tried directly in the browser; this does not guarantee compatibility from the URL or file name. CORS, HTTPS, byte ranges, container, or codecs may still block playback. Retry or choose another source first; VLC is an optional handoff for the selected direct stream."}
       </p>
       {resumeFrom && (
         <p
@@ -1686,10 +1686,10 @@ function sourceCompatibility(
   if (directUrl) {
     return {
       kind: "direct-http",
-      label: isDesktop() ? "Direct HTTP(S) · app playback" : "Direct HTTP(S) · browser playback",
+      label: isDesktop() ? "Direct HTTP(S) · app playback" : "Direct HTTP(S) · try in browser",
       help: isDesktop()
         ? "Direct media URL. Playback is attempted in the app."
-        : "Direct media URL. Browser playback may still be blocked by CORS, mixed content, unsupported codecs, or range behavior.",
+        : "Direct media URL. The browser will try it, but compatibility is not confirmed by the URL or file name. CORS, HTTPS, byte ranges, container, or codec support can still block playback.",
     }
   }
 

@@ -397,8 +397,11 @@ describe("MediaDetails source lifecycle", () => {
       "unsupported",
     ])
     expect(labels[0]?.textContent).toContain("Direct HTTP(S)")
-    expect(labels[0]?.textContent).toContain("browser playback")
+    expect(labels[0]?.textContent).toContain("try in browser")
+    expect(labels[0]?.title).toContain("not confirmed by the URL or file name")
     expect(labels[0]?.title).toContain("CORS")
+    expect(host.textContent).toContain("VLC is an optional handoff")
+    expect(host.textContent).toContain("Retry or choose another source first")
     expect(labels[1]?.textContent).toContain("not direct media")
     expect(labels[2]?.textContent).toBe("Torrent · unsupported in browser")
     expect(labels[2]?.title).toContain("Choose an HTTP(S) source")
