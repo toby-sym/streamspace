@@ -388,6 +388,36 @@ describe("browser player shortcuts", () => {
     expect(host.textContent).not.toContain("desktop")
   })
 
+  it("reports a failed auto-resume source without exposing its signed URL", async () => {
+    const onAutoRecoveryFailed = vi.fn()
+    await act(async () => {
+      root.render(
+        <Player
+          url="https://media.fixture.invalid/expired.mp4?token=fixture-expired"
+          type="movie"
+          videoId="movie"
+          profileId="profile"
+          progressMetadata={{ mediaType: "movie", mediaId: "movie", name: "Movie" }}
+          addons={[]}
+          autoRecoveryAttempt
+          onAutoRecoveryFailed={onAutoRecoveryFailed}
+          onClose={close}
+        />,
+      )
+    })
+    Object.defineProperty(video, "error", {
+      configurable: true,
+      value: { code: 2 },
+    })
+
+    await act(async () => video.dispatchEvent(new Event("error")))
+
+    expect(onAutoRecoveryFailed).toHaveBeenCalledOnce()
+    expect(host.textContent).toContain("Could not play this stream")
+    expect(host.textContent).not.toContain("fixture-expired")
+    expect(host.textContent).not.toContain("media.fixture.invalid")
+  })
+
   it("explains unsupported browser formats without recommending another app", async () => {
     Object.defineProperty(video, "error", {
       configurable: true,

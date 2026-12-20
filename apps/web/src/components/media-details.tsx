@@ -207,6 +207,7 @@ export function MediaDetails({
   const autoRecoveryCandidate = useRef<ResolvedStream | undefined>(undefined)
   const autoRecoveryFailedStream = useRef<ResolvedStream | undefined>(undefined)
   const autoRecoveryUsedSavedSource = useRef(false)
+  const autoRecoveryFailedSavedSource = useRef(false)
   const autoResolutionPending = useRef(false)
   const autoRecoveryFailurePending = useRef(false)
   const dialogRef = useRef<HTMLDivElement>(null)
@@ -434,6 +435,7 @@ export function MediaDetails({
     autoRecoveryCandidate.current = undefined
     autoRecoveryFailedStream.current = undefined
     autoRecoveryUsedSavedSource.current = false
+    autoRecoveryFailedSavedSource.current = false
     autoRecoveryFailurePending.current = false
     autoResolutionPending.current = true
     setAutoResumeStage("resolving")
@@ -463,6 +465,16 @@ export function MediaDetails({
         queryClient.setQueryData(["streams", item.type, activeVideoId, addonIds, "all"], resolved)
         if (autoRecoveryFailurePending.current) {
           autoRecoveryFailurePending.current = false
+          if (autoRecoveryFailedSavedSource.current) {
+            autoRecoveryFailedSavedSource.current = false
+            autoRecoveryFailedStream.current = undefined
+            setPlaying(undefined)
+            setAutoResumeStage("picker")
+            setStreamResolutionError(
+              "Saved source could not be started. Choose another source below.",
+            )
+            return
+          }
           const fallback = selectSingleAutoStream(resolved, autoRecoveryFailedStream.current)
           autoRecoveryFailedStream.current = undefined
           if (fallback) {
@@ -710,6 +722,7 @@ export function MediaDetails({
     autoRecoveryCandidate.current = undefined
     autoRecoveryFailedStream.current = undefined
     autoRecoveryUsedSavedSource.current = false
+    autoRecoveryFailedSavedSource.current = false
     autoResumeAttemptedKey.current = autoResumeAttemptKey
     autoFallbackStream.current = undefined
     setAutoResumeStage("inactive")
@@ -753,6 +766,7 @@ export function MediaDetails({
   const handleAutoRecoveryFailed = useCallback(() => {
     const savedSourceWasUsed = autoRecoveryUsedSavedSource.current
     autoRecoveryUsedSavedSource.current = false
+    autoRecoveryFailedSavedSource.current = savedSourceWasUsed
     if (savedSourceWasUsed) clearSavedPlaybackSource()
     autoRecoveryFailedStream.current = autoRecoveryCandidate.current
     autoRecoveryCandidate.current = undefined
@@ -762,6 +776,13 @@ export function MediaDetails({
       autoRecoveryFailurePending.current = true
       setPlaying(undefined)
       setAutoResumeStage("resolving")
+      return
+    }
+    if (savedSourceWasUsed) {
+      autoRecoveryFailedSavedSource.current = false
+      setPlaying(undefined)
+      setAutoResumeStage("picker")
+      setStreamResolutionError("Saved source could not be started. Choose another source below.")
       return
     }
     if (fallback) {

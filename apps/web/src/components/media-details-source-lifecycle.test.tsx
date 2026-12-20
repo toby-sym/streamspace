@@ -14,6 +14,8 @@ const mocks = vi.hoisted(() => ({
   loadStreams: vi.fn(),
   openInExternalPlayer: vi.fn(),
   queue: { items: [], set: vi.fn() },
+  useSavedSourceMatching: false,
+  playerAutoRecoveryFailed: undefined as (() => void) | undefined,
 }))
 
 vi.mock("../lib/api", async (original) => ({
@@ -40,6 +42,24 @@ vi.mock("../lib/core", async (original) => ({
       const torrentHash = Boolean(stream?.infoHash && /^[a-f\d]{40}$/i.test(stream.infoHash))
       const magnetUrl = stream?.url?.startsWith("magnet:") ?? false
       return action.p2pAvailable === true && (torrentHash || magnetUrl)
+    }
+    if (action.type === "selectSavedStream" && mocks.useSavedSourceMatching) {
+      const source = action.source as { addonId?: string; sourceKey?: string } | null
+      const candidates = action.streams as Array<{
+        addonId: string
+        stream: { url?: string }
+      }>
+      const sourceUrl = source?.sourceKey?.replace(/^url:/, "")
+      const index = candidates.findIndex(
+        (candidate) => candidate.addonId === source?.addonId && candidate.stream.url === sourceUrl,
+      )
+      return index < 0 ? null : index
+    }
+    if (action.type === "selectSingleStream" && mocks.useSavedSourceMatching) {
+      const excluded = action.excluded as { url?: string } | null
+      const candidates = action.streams as Array<{ stream: { url?: string } }>
+      const index = candidates.findIndex((candidate) => candidate.stream.url !== excluded?.url)
+      return index < 0 ? null : index
     }
     if (action.type === "selectSavedStream" || action.type === "selectSingleStream") return null
     return false
@@ -84,8 +104,18 @@ vi.mock("./episode-selector", async () => {
 vi.mock("./player", async () => {
   const { createElement } = await import("react")
   return {
-    Player: ({ url }: { url: string }) =>
-      createElement("div", { "data-player-selected-source": url }),
+    Player: ({
+      url,
+      autoRecoveryAttempt,
+      onAutoRecoveryFailed,
+    }: {
+      url: string
+      autoRecoveryAttempt?: boolean
+      onAutoRecoveryFailed?: () => void
+    }) => {
+      if (autoRecoveryAttempt) mocks.playerAutoRecoveryFailed = onAutoRecoveryFailed
+      return createElement("div", { "data-player-selected-source": url })
+    },
   }
 })
 vi.mock("./library-toggle", () => ({ LibraryToggle: () => null, EpisodeWatchAction: () => null }))
@@ -147,6 +177,27 @@ function stream(addonId: string, videoId: string): Stream {
   }
 }
 
+function progressWithSource(url: string): WatchProgress {
+  return {
+    videoId: "episode-2",
+    mediaType: "series",
+    mediaId: "fixture-series",
+    name: "Fixture Series",
+    videoTitle: "Episode Two",
+    season: 1,
+    episode: 2,
+    positionMs: 456_000,
+    durationMs: 1_800_000,
+    watched: false,
+    updatedAt: "2026-12-18T08:00:00.000Z",
+    playbackSource: {
+      addonId: "addon-a",
+      sourceKey: `url:${url}`,
+      kind: "url",
+    },
+  }
+}
+
 describe("MediaDetails source lifecycle", () => {
   let host: HTMLDivElement
   let root: Root
@@ -168,6 +219,8 @@ describe("MediaDetails source lifecycle", () => {
       return [stream(addonId, videoId)]
     })
     mocks.openInExternalPlayer.mockRejectedValue(new Error("No external player"))
+    mocks.useSavedSourceMatching = false
+    mocks.playerAutoRecoveryFailed = undefined
   })
 
   afterEach(async () => {
@@ -180,6 +233,8 @@ describe("MediaDetails source lifecycle", () => {
     mocks.loadStreams.mockReset()
     mocks.openInExternalPlayer.mockReset()
     mocks.queue.set.mockReset()
+    mocks.useSavedSourceMatching = false
+    mocks.playerAutoRecoveryFailed = undefined
   })
 
   async function render(
@@ -517,5 +572,92 @@ describe("MediaDetails source lifecycle", () => {
       "episode-2",
     )
     expect(host.textContent).not.toContain("addon-a/episode-2.mp4")
+  })
+
+  it("does not auto-start another source when a saved signed URL has expired", async () => {
+    localStorage.setItem(
+      "conduit.device-preferences.v1",
+      JSON.stringify({ autoSelectSavedStreams: true }),
+    )
+    mocks.useSavedSourceMatching = true
+    const expiredUrl = "https://media.fixture.invalid/episode-2.mp4?token=fixture-expired"
+    mocks.loadStreams.mockImplementation(async (url: string, _type: string, videoId: string) =>
+      url.includes("addon-a.")
+        ? [{ name: "Saved signed source", url: expiredUrl }]
+        : [
+            {
+              ...stream("addon-b", videoId),
+              name: "Alternate source",
+              addonId: "addon-b",
+            },
+          ],
+    )
+    await render([addon("addon-a"), addon("addon-b")], {
+      autoResumeOnOpen: true,
+      initialVideoId: "episode-2",
+      initialProgress: progressWithSource(expiredUrl),
+    })
+
+    expect(
+      host
+        .querySelector("[data-player-selected-source]")
+        ?.getAttribute("data-player-selected-source"),
+    ).toBe(expiredUrl)
+    expect(mocks.playerAutoRecoveryFailed).toBeTypeOf("function")
+
+    await act(async () => mocks.playerAutoRecoveryFailed?.())
+    await settle()
+
+    expect(host.querySelector("[data-player-selected-source]")).toBeNull()
+    expect(host.textContent).toContain("Choose another source below.")
+    expect(host.querySelector('[aria-label="Play Alternate source"]')).not.toBeNull()
+    expect(host.textContent).toContain("Resume from 7:36")
+    expect(host.textContent).not.toContain("fixture-expired")
+    expect(host.textContent).not.toContain("media.fixture.invalid")
+  })
+
+  it("still waits for another add-on without auto-starting its source after saved-source expiry", async () => {
+    localStorage.setItem(
+      "conduit.device-preferences.v1",
+      JSON.stringify({ autoSelectSavedStreams: true }),
+    )
+    mocks.useSavedSourceMatching = true
+    const expiredUrl = "https://media.fixture.invalid/episode-2.mp4?token=fixture-expired"
+    let resolveAlternate!: (streams: Stream[]) => void
+    mocks.loadStreams.mockImplementation(async (url: string, _type: string, videoId: string) => {
+      if (url.includes("addon-a.")) return [{ name: "Saved signed source", url: expiredUrl }]
+      return new Promise((resolve) => {
+        resolveAlternate = resolve
+      })
+    })
+
+    await render([addon("addon-a"), addon("addon-b")], {
+      autoResumeOnOpen: true,
+      initialVideoId: "episode-2",
+      initialProgress: progressWithSource(expiredUrl),
+    })
+    expect(
+      host
+        .querySelector("[data-player-selected-source]")
+        ?.getAttribute("data-player-selected-source"),
+    ).toBe(expiredUrl)
+    expect(resolveAlternate).toBeTypeOf("function")
+
+    await act(async () => mocks.playerAutoRecoveryFailed?.())
+    expect(host.querySelector("[data-player-selected-source]")).toBeNull()
+
+    await act(async () =>
+      resolveAlternate([
+        { ...stream("addon-b", "episode-2"), addonId: "addon-b", name: "Alternate source" },
+      ]),
+    )
+    await settle()
+
+    expect(host.querySelector("[data-player-selected-source]")).toBeNull()
+    expect(host.textContent).toContain("Choose another source below.")
+    expect(host.querySelector('[aria-label="Play Alternate source"]')).not.toBeNull()
+    expect(host.textContent).toContain("Resume from 7:36")
+    expect(host.textContent).not.toContain("fixture-expired")
+    expect(host.textContent).not.toContain("media.fixture.invalid")
   })
 })
