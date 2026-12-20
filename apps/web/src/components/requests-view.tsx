@@ -57,14 +57,14 @@ export function RequestsView({ profileId, profileName }: { profileId: string; pr
   return (
     <main className={pageClassName}>
       <PageHeader
-        title="Requests"
+        title="Add to Library"
         description={search.data?.state === "ready" && search.data.submissionMode === "mock"
-          ? `Search and try mock requests for ${profileName}. No external service is contacted.`
-          : `Search titles and view request status for ${profileName}. Live request submission is disabled.`}
+          ? `Search titles and simulate profile requests for ${profileName}. This local mock does not contact Seerr.`
+          : `Search Seerr titles and view request status for ${profileName}. Live request submission is disabled.`}
       />
 
       <form className="mb-6 flex w-full max-w-2xl flex-col gap-2 sm:flex-row" onSubmit={submit}>
-        <label className="sr-only" htmlFor="seerr-title-search">Search request titles</label>
+        <label className="sr-only" htmlFor="seerr-title-search">Search movies and seasons to add to the library</label>
         <Input
           id="seerr-title-search"
           value={input}
@@ -80,7 +80,7 @@ export function RequestsView({ profileId, profileName }: { profileId: string; pr
 
       <section aria-live="polite" aria-busy={search.isFetching}>
         {!submittedQuery && (
-          <p className="text-sm text-zinc-400">Search Seerr to see availability and this profile’s request status.</p>
+          <p className="text-sm text-zinc-400">Search Seerr for movies and seasons, then check this profile’s request and availability status. Live submissions are disabled.</p>
         )}
         {search.isFetching && (
           <p role="status" className="flex items-center gap-2 py-6 text-sm text-zinc-400">
@@ -90,7 +90,7 @@ export function RequestsView({ profileId, profileName }: { profileId: string; pr
         {search.isError && (
           <div role="alert" className="max-w-2xl rounded-2xl border border-amber-400/20 bg-amber-400/5 p-5">
             <h2 className="flex items-center gap-2 font-medium text-amber-100">
-              <AlertCircle size={18} /> {unavailable ? "Requests are temporarily unavailable" : "Requests are not configured"}
+              <AlertCircle size={18} /> {unavailable ? "Add to Library is temporarily unavailable" : "Add to Library is not configured"}
             </h2>
             <p className="mt-2 text-sm text-zinc-400">
               {unavailable
@@ -161,7 +161,7 @@ export function RequestsView({ profileId, profileName }: { profileId: string; pr
                           disabled={request.isPending || !(selectedSeasons[item.id]?.length)}
                           onClick={() => request.mutate({ mediaId: item.id, mediaType: "tv", seasons: selectedSeasons[item.id] })}
                         >
-                          {request.isPending && request.variables?.mediaId === item.id ? "Sending mock request…" : "Request selected seasons"}
+                          {request.isPending && request.variables?.mediaId === item.id ? "Simulating request…" : "Simulate selected seasons"}
                         </Button>
                       </fieldset>
                     ) : (
@@ -171,7 +171,7 @@ export function RequestsView({ profileId, profileName }: { profileId: string; pr
                         disabled={request.isPending}
                         onClick={() => request.mutate({ mediaId: item.id, mediaType: "movie" })}
                       >
-                        {request.isPending && request.variables?.mediaId === item.id ? "Sending mock request…" : "Request movie"}
+                        {request.isPending && request.variables?.mediaId === item.id ? "Simulating request…" : "Simulate request"}
                       </Button>
                     )}
                   </div>

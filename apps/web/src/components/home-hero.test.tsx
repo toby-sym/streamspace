@@ -45,7 +45,7 @@ describe("Home hero", () => {
     const buttons = [...host.querySelectorAll<HTMLButtonElement>("button")]
     expect(buttons.map((button) => button.textContent?.trim())).toEqual([
       "Continue Watching",
-      "Discover",
+      "Streaming",
     ])
     buttons[0]?.focus()
     expect(document.activeElement).toBe(buttons[0])

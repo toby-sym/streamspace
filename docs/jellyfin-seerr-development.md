@@ -25,14 +25,6 @@ user item and playback-info operations. These source-level and mock tests do
 not prove a live server accepts the request, advertises the generated MP4 as
 direct-play, or serves media bytes.
 
-I attempted one disposable run using the official `jellyfin/jellyfin:10.11.11`
-image and the available Docker 29.9.2 engine. The image pull stopped while
-registering a layer with `no space left on device` in the Docker VFS. No
-Jellyfin server or container was started; no generated media, test user,
-library, token, playback-info request, or byte-range request reached Jellyfin.
-I did not retry or remove unrelated Docker data. The Docker daemon reported no
-Jellyfin image or container after the failed pull.
-
 The repository has an opt-in isolated runner for this check in
 `.github/workflows/jellyfin-disposable-smoke.yml`. It runs only on pushes to
 `feature/jellyfin-real-api-smoke`, on the existing standard `ubuntu-22.04`
@@ -63,9 +55,32 @@ bodies/headers. They are not printed or passed in URLs. The container uses
 The container's server logs are used only for startup diagnosis before any
 test credentials are sent. The script removes only its named container,
 network, and temporary files in `finally`.
-This is a real Jellyfin API and authenticated byte-range check. It still does
-not prove Streamspace browser playback, Safari behavior, media relay, or
-profile progress persistence.
+Run [50666536571](https://github.com/toby-sym/streamspace/actions/runs/50666536571)
+completed successfully on `f5aae1dd2b81c96e86555cc8e8f5818c9c587b6f` with the
+official `jellyfin/jellyfin:10.11.11` image. It verified the profile-scoped
+fixture libraries, direct-play negotiation for the generated H.264/AAC MP4,
+and an authenticated byte-range response of `206`. This proves a real
+Jellyfin API and authenticated range check on an isolated runner. It does not
+prove Streamspace browser playback, Safari behavior, a media relay, or saved
+progress persistence.
+
+## Browser playback decision
+
+The real Jellyfin UI remains a read-only preview. Its server endpoint returns
+only the capability label; it deliberately discards source IDs, media paths,
+URLs, and required headers. The preview rows are not connected to the web
+player. The existing browser-player smoke exercises the generic player with
+local synthetic sources, separately from Jellyfin.
+
+A test-only same-origin relay could prove that the browser decodes fixture
+bytes while a harness holds a disposable Jellyfin grant. It would not prove
+that the current Streamspace login, profile mapping, or production playback
+path delivers Jellyfin media: no such production delivery path exists yet.
+Adding a relay just for this test would also change the transport under test.
+Decision: do not add that relay or claim an in-browser Jellyfin integration
+test. Keep the current explicit “playback not connected” UI. Revisit browser
+playback after the app has a reviewed profile grant and media-delivery design;
+then test the real player and profile progress end to end.
 
 For a manual local run, the equivalent requirements are a Docker host with
 8 GiB free at its Docker data root and `ffmpeg`, Node/pnpm dependencies, and
