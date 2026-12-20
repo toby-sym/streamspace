@@ -66,7 +66,13 @@ const baseUrl = `http://127.0.0.1:${port}`
 async function cleanup(): Promise<void> {
   if (containerCreated) await run("docker", ["rm", "--force", container], { quiet: true }).catch(() => undefined)
   if (networkCreated) await run("docker", ["network", "rm", network], { quiet: true }).catch(() => undefined)
-  await rm(directory, { recursive: true, force: true })
+  try {
+    await rm(directory, { recursive: true, force: true })
+  } catch {
+    const ownedPrefix = join(tmpdir(), "streamspace-jellyfin-smoke-")
+    if (!directory.startsWith(ownedPrefix)) throw new Error("Refusing cleanup outside the disposable smoke directory")
+    await run("sudo", ["-n", "rm", "-rf", "--", directory], { quiet: true })
+  }
 }
 
 try {
