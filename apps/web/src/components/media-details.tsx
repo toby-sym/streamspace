@@ -1494,7 +1494,7 @@ function StreamRail({
       <p className="px-4 pb-2 text-xs leading-5 text-zinc-500">
         {isDesktop()
           ? "HTTP(S) sources are attempted directly in the app; retry this source or choose another if playback fails."
-          : "HTTP(S) sources are attempted directly in the browser. CORS, secure context, codec, and range support vary; retry this source or choose another if playback fails."}
+          : "HTTP(S) sources are tried directly in the browser; this does not guarantee compatibility from the URL or file name. CORS, HTTPS, byte ranges, container, or codecs may still block playback. Retry or choose another source first; VLC is an optional handoff for the selected direct stream."}
       </p>
       {resumeFrom && (
         <p
@@ -1516,7 +1516,7 @@ function StreamRail({
             <Button
               size="sm"
               variant={selectedAddonId == null ? "default" : "secondary"}
-              className="shrink-0 rounded-full"
+              className="min-h-11 min-w-11 shrink-0 rounded-full lg:min-h-10 lg:min-w-10"
               aria-label="Show sources from all add-ons"
               aria-pressed={selectedAddonId == null}
               onClick={() => onSelectAddon(undefined)}
@@ -1528,7 +1528,7 @@ function StreamRail({
                 key={addon.id}
                 size="sm"
                 variant={selectedAddonId === addon.id ? "default" : "secondary"}
-                className="max-w-[min(12rem,60vw)] shrink-0 truncate rounded-full"
+                className="min-h-11 min-w-11 max-w-[min(12rem,60vw)] shrink-0 truncate rounded-full lg:min-h-10 lg:min-w-10"
                 aria-label={`Show sources from ${addon.manifest.name}`}
                 title={addon.manifest.name}
                 aria-pressed={selectedAddonId === addon.id}
@@ -1643,6 +1643,7 @@ function StreamRail({
                       <Button
                         size="icon"
                         variant="secondary"
+                        className="size-11 shrink-0 lg:size-10"
                         aria-label={`Open ${title} in external player`}
                         title="Open in external player"
                         onClick={() => onOpenExternally(directUrl)}
@@ -1650,7 +1651,12 @@ function StreamRail({
                         <MonitorPlay size={16} />
                       </Button>
                     )}
-                    <Button size="icon" aria-label={`Play ${title}`} onClick={() => onPlay(stream)}>
+                    <Button
+                      size="icon"
+                      className="size-11 shrink-0 lg:size-10"
+                      aria-label={`Play ${title}`}
+                      onClick={() => onPlay(stream)}
+                    >
                       <Play size={16} />
                     </Button>
                   </div>
@@ -1658,6 +1664,7 @@ function StreamRail({
                   <Button
                     size="icon"
                     variant="secondary"
+                    className="size-11 shrink-0 lg:size-10"
                     aria-label={`Open external link for ${title}`}
                     title="Open external link"
                     onClick={() => window.open(stream.externalUrl, "_blank", "noopener,noreferrer")}
@@ -1686,10 +1693,10 @@ function sourceCompatibility(
   if (directUrl) {
     return {
       kind: "direct-http",
-      label: isDesktop() ? "Direct HTTP(S) · app playback" : "Direct HTTP(S) · browser playback",
+      label: isDesktop() ? "Direct HTTP(S) · app playback" : "Direct HTTP(S) · try in browser",
       help: isDesktop()
         ? "Direct media URL. Playback is attempted in the app."
-        : "Direct media URL. Browser playback may still be blocked by CORS, mixed content, unsupported codecs, or range behavior.",
+        : "Direct media URL. The browser will try it, but compatibility is not confirmed by the URL or file name. CORS, HTTPS, byte ranges, container, or codec support can still block playback.",
     }
   }
 

@@ -84,8 +84,16 @@ vi.mock("./episode-selector", async () => {
 vi.mock("./player", async () => {
   const { createElement } = await import("react")
   return {
-    Player: ({ url }: { url: string }) =>
-      createElement("div", { "data-player-selected-source": url }),
+    Player: ({ url, onClose }: { url: string; onClose: () => void }) =>
+      createElement(
+        "div",
+        { "data-player-selected-source": url },
+        createElement(
+          "button",
+          { type: "button", "data-player-choose-another": true, onClick: onClose },
+          "Choose another source",
+        ),
+      ),
   }
 })
 vi.mock("./library-toggle", () => ({ LibraryToggle: () => null, EpisodeWatchAction: () => null }))
@@ -397,15 +405,28 @@ describe("MediaDetails source lifecycle", () => {
       "unsupported",
     ])
     expect(labels[0]?.textContent).toContain("Direct HTTP(S)")
-    expect(labels[0]?.textContent).toContain("browser playback")
+    expect(labels[0]?.textContent).toContain("try in browser")
+    expect(labels[0]?.title).toContain("not confirmed by the URL or file name")
     expect(labels[0]?.title).toContain("CORS")
+    expect(host.textContent).toContain("VLC is an optional handoff")
+    expect(host.textContent).toContain("Retry or choose another source first")
     expect(labels[1]?.textContent).toContain("not direct media")
     expect(labels[2]?.textContent).toBe("Torrent · unsupported in browser")
     expect(labels[2]?.title).toContain("Choose an HTTP(S) source")
     expect(labels[2]?.title).not.toContain("app")
     expect(labels[3]?.textContent).toBe("Unsupported transport")
     expect(host.querySelector('[aria-label="Open Direct fixture in external player"]')).toBeNull()
-    expect(host.querySelector('[aria-label="Play Direct fixture"]')).not.toBeNull()
+    const playButton = host.querySelector<HTMLButtonElement>('[aria-label="Play Direct fixture"]')
+    expect(playButton).not.toBeNull()
+    expect(playButton?.className).toContain("size-11")
+    expect(playButton?.className).toContain("lg:size-10")
+    const addonFilter = host.querySelector<HTMLButtonElement>(
+      '[aria-label="Show sources from Add-on ADDON-A"]',
+    )
+    expect(addonFilter?.className).toContain("min-h-11")
+    expect(addonFilter?.className).toContain("lg:min-h-10")
+    expect(addonFilter?.className).toContain("min-w-11")
+    expect(addonFilter?.className).toContain("lg:min-w-10")
     expect(
       host.querySelector('[aria-label="Open external link for External fixture"]'),
     ).not.toBeNull()
@@ -517,5 +538,51 @@ describe("MediaDetails source lifecycle", () => {
       "episode-2",
     )
     expect(host.textContent).not.toContain("addon-a/episode-2.mp4")
+  })
+
+  it("returns after choosing another episode source without autoplay and keeps its resume position", async () => {
+    const savedProgress: WatchProgress = {
+      videoId: "episode-2",
+      mediaType: "series",
+      mediaId: "fixture-series",
+      name: "Fixture Series",
+      videoTitle: "Episode Two",
+      season: 1,
+      episode: 2,
+      positionMs: 456_000,
+      durationMs: 1_800_000,
+      watched: false,
+      updatedAt: "2026-12-18T08:00:00.000Z",
+    }
+
+    await render([addon("addon-a"), addon("addon-b")], {
+      initialVideoId: "episode-2",
+      initialProgress: savedProgress,
+    })
+
+    expect(host.querySelector('[aria-label="Resume from 7:36"]')).not.toBeNull()
+    expect(host.textContent).toContain("Episode Two")
+    expect(host.querySelector("[data-player-selected-source]")).toBeNull()
+
+    await click('[aria-label="Play Source ADDON-A episode-2"]')
+    expect(
+      host
+        .querySelector("[data-player-selected-source]")
+        ?.getAttribute("data-player-selected-source"),
+    ).toBe("https://media.fixture.invalid/addon-a/episode-2.mp4")
+
+    await click("[data-player-choose-another]")
+    expect(host.querySelector("[data-player-selected-source]")).toBeNull()
+    expect(host.querySelector('[aria-label="Resume from 7:36"]')).not.toBeNull()
+    expect(host.textContent).toContain("Episode Two")
+    expect(host.querySelector('[aria-label="Play Source ADDON-A episode-2"]')).not.toBeNull()
+    expect(host.querySelector('[aria-label="Play Source ADDON-B episode-2"]')).not.toBeNull()
+
+    await click('[aria-label="Play Source ADDON-B episode-2"]')
+    expect(
+      host
+        .querySelector("[data-player-selected-source]")
+        ?.getAttribute("data-player-selected-source"),
+    ).toBe("https://media.fixture.invalid/addon-b/episode-2.mp4")
   })
 })
