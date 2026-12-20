@@ -188,6 +188,7 @@ describe("MediaDetails source lifecycle", () => {
       autoResumeOnOpen?: boolean
       initialVideoId?: string
       initialProgress?: WatchProgress
+      onClose?: () => void
     } = {},
   ) {
     await act(async () => {
@@ -200,7 +201,7 @@ describe("MediaDetails source lifecycle", () => {
             initialVideoId={options.initialVideoId}
             initialProgress={options.initialProgress}
             autoResumeOnOpen={options.autoResumeOnOpen ?? false}
-            onClose={() => undefined}
+            onClose={options.onClose ?? (() => undefined)}
             onPlayQueued={() => undefined}
           />
         </QueryClientProvider>,
@@ -334,6 +335,37 @@ describe("MediaDetails source lifecycle", () => {
 
     expect(host.textContent).toContain("Source ADDON-B episode-1")
     expect(host.querySelector('[role="alert"]')).toBeNull()
+  })
+
+  it("keeps source filters keyboard-focusable and restores focus when Escape closes details", async () => {
+    const opener = document.createElement("button")
+    opener.textContent = "Open fixture details"
+    document.body.append(opener)
+    opener.focus()
+    const onClose = vi.fn()
+
+    try {
+      await render([addon("addon-a"), addon("addon-b")], { onClose })
+      await click('[data-select-episode="episode-1"]')
+
+      const filter = host.querySelector<HTMLButtonElement>(
+        '[aria-label="Show sources from Add-on ADDON-B"]',
+      )!
+      filter.focus()
+      expect(document.activeElement).toBe(filter)
+      expect(filter.className).toContain("focus-visible:ring-2")
+      expect(filter.getAttribute("aria-pressed")).toBe("false")
+
+      await act(async () => {
+        filter.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
+      })
+      expect(onClose).toHaveBeenCalledOnce()
+
+      await act(async () => root.render(null))
+      expect(document.activeElement).toBe(opener)
+    } finally {
+      opener.remove()
+    }
   })
 
   it("recovers the source list after a provider failure and retry", async () => {
