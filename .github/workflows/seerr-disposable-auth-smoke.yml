@@ -1,0 +1,35 @@
+name: Seerr disposable auth smoke
+
+on:
+  push:
+    branches:
+      - feature/seerr-real-auth-smoke
+
+permissions:
+  contents: read
+
+jobs:
+  disposable-seerr-auth:
+    if: github.repository == 'toby-sym/streamspace' && github.ref == 'refs/heads/feature/seerr-real-auth-smoke'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out the exact topic branch revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Confirm runner storage before pulling images
+        run: |
+          set -eu
+          docker_root="$(docker info --format '{{.DockerRootDir}}')"
+          available_kib="$(sudo df -Pk "$docker_root" | awk 'END { print $4 }')"
+          required_kib=$((8 * 1024 * 1024))
+          printf 'Docker storage available: %s GiB; required: 8 GiB\n' "$(awk -v k="$available_kib" 'BEGIN { printf "%.1f", k / 1024 / 1024 }')"
+          test "$available_kib" -ge "$required_kib" || { echo 'Insufficient headroom; service image pulls were skipped.'; exit 1; }
+      - name: Pull pinned disposable service images
+        run: |
+          set -eu
+          docker pull --platform linux/amd64 jellyfin/jellyfin@sha256:aefb67e6a7ff1debdd154a78a7bbb780fd0c873d8639210a7f6a2016ad2b35db
+          docker pull --platform linux/amd64 ghcr.io/seerr-team/seerr@sha256:aadee014b40e28cf9aa4928bc9d1183a6eb08f8c44d543cddc9efdcb16549be2
+      - name: Run isolated real-service authentication and denial checks
+        run: python3 scripts/seerr-disposable-auth-smoke.py
