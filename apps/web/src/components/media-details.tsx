@@ -1516,7 +1516,7 @@ function StreamRail({
             <Button
               size="sm"
               variant={selectedAddonId == null ? "default" : "secondary"}
-              className="min-h-11 shrink-0 rounded-full sm:min-h-8"
+              className="min-h-11 min-w-11 shrink-0 rounded-full sm:min-h-10 sm:min-w-10"
               aria-label="Show sources from all add-ons"
               aria-pressed={selectedAddonId == null}
               onClick={() => onSelectAddon(undefined)}
@@ -1528,7 +1528,7 @@ function StreamRail({
                 key={addon.id}
                 size="sm"
                 variant={selectedAddonId === addon.id ? "default" : "secondary"}
-                className="min-h-11 max-w-[min(12rem,60vw)] shrink-0 truncate rounded-full sm:min-h-8"
+                className="min-h-11 min-w-11 max-w-[min(12rem,60vw)] shrink-0 truncate rounded-full sm:min-h-10 sm:min-w-10"
                 aria-label={`Show sources from ${addon.manifest.name}`}
                 title={addon.manifest.name}
                 aria-pressed={selectedAddonId === addon.id}

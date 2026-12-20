@@ -413,7 +413,9 @@ describe("MediaDetails source lifecycle", () => {
       '[aria-label="Show sources from Add-on ADDON-A"]',
     )
     expect(addonFilter?.className).toContain("min-h-11")
-    expect(addonFilter?.className).toContain("sm:min-h-8")
+    expect(addonFilter?.className).toContain("sm:min-h-10")
+    expect(addonFilter?.className).toContain("min-w-11")
+    expect(addonFilter?.className).toContain("sm:min-w-10")
     expect(
       host.querySelector('[aria-label="Open external link for External fixture"]'),
     ).not.toBeNull()
