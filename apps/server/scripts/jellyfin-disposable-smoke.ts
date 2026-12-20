@@ -57,7 +57,8 @@ async function waitForServer(): Promise<void> {
     await delay(1_000)
   }
   const state = await run("docker", ["inspect", "--format", "{{.State.Status}} exit={{.State.ExitCode}}", container], { quiet: true }).catch(() => "unavailable")
-  throw new Error(`Jellyfin did not become ready within 90 seconds (container ${state})`)
+  const startupLog = await run("docker", ["logs", "--tail", "40", container], { quiet: true }).catch(() => "unavailable")
+  throw new Error(`Jellyfin did not become ready within 90 seconds (container ${state}); startup log tail: ${startupLog}`)
 }
 
 const port = Number(process.env.JELLYFIN_SMOKE_PORT ?? "18096")
@@ -110,7 +111,7 @@ try {
   await run("docker", ["pull", image])
   await run("docker", [
     "run", "--detach", "--name", container, "--user", `${runnerUid}:${runnerGid}`, "--network", network,
-    "--publish", `127.0.0.1:${port}:8096`, "--log-driver", "none",
+    "--publish", `127.0.0.1:${port}:8096`,
     "--mount", `type=bind,source=${join(directory, "config")},target=/config`,
     "--mount", `type=bind,source=${join(directory, "cache")},target=/cache`,
     "--mount", `type=bind,source=${mediaA},target=/media/profile-a,readonly`,
