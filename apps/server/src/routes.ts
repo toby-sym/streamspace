@@ -7,6 +7,7 @@ import { registerBootstrapRoutes } from "./route-modules/bootstrap-routes.js"
 import type { RouteContext } from "./route-modules/context.js"
 import { rehashAddonInstallationUrls } from "./route-modules/helpers.js"
 import { registerIntegrationRoutes } from "./route-modules/integration-routes.js"
+import { registerJellyfinRoutes } from "./route-modules/jellyfin-routes.js"
 import { registerLibraryRoutes } from "./route-modules/library-routes.js"
 import { registerMigrationRoutes } from "./route-modules/migration-routes.js"
 import { registerProfileRoutes } from "./route-modules/profile-routes.js"
@@ -48,6 +49,7 @@ export async function registerRoutes(app: FastifyInstance, context: RouteContext
   registerPlaybackRoutes(app)
   registerQueueRoutes(app, context)
   registerIntegrationRoutes(app, context)
+  registerJellyfinRoutes(app, context)
   registerWatchPartyRoutes(app, context)
 }
 

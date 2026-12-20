@@ -24,6 +24,7 @@ vi.mock("./route-modules/helpers.js", () => ({
 }))
 
 const profileId = "00000000-0000-4000-8000-000000000001"
+const secondProfileId = "00000000-0000-4000-8000-000000000002"
 
 describe("progress routes", () => {
   const apps: Awaited<ReturnType<typeof Fastify>>[] = []
@@ -94,6 +95,40 @@ describe("progress routes", () => {
     expect(response.statusCode).toBe(200)
     expect(rows[0]?.playbackSource).toBeNull()
     expect(rows[0]?.positionMs).toBe(10_000)
+  })
+
+  it("keeps two profiles' resume positions independent for the same Jellyfin title", async () => {
+    const rows = [
+      { ...progressRow("jellyfin:fixture-movie-1080p", "2026-08-10T12:00:00Z"), profileId },
+      {
+        ...progressRow("jellyfin:fixture-movie-1080p", "2026-08-11T12:00:00Z"),
+        profileId: secondProfileId,
+        positionMs: 31_000,
+      },
+    ]
+    const app = Fastify()
+    registerProgressRoutes(app, { auth: {} as Auth, db: fakeDatabase(rows) } as RouteContext)
+    apps.push(app)
+
+    const response = await app.inject({
+      method: "PUT",
+      url: `/v1/profiles/${profileId}/progress/jellyfin:fixture-movie-1080p`,
+      headers: { authorization: "Bearer owner" },
+      payload: {
+        mediaType: "movie",
+        mediaId: "jellyfin:fixture-movie-1080p",
+        name: "Authorized H.264 Fixture",
+        positionMs: 12_000,
+        durationMs: 60_000,
+        watched: false,
+      },
+    })
+
+    expect(response.statusCode).toBe(200)
+    expect(rows.map((row) => [row.profileId, row.positionMs])).toEqual([
+      [profileId, 12_000],
+      [secondProfileId, 31_000],
+    ])
   })
 
   it("treats dismissal of missing progress as an idempotent success", async () => {
