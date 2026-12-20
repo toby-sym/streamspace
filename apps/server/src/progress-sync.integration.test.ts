@@ -197,10 +197,94 @@ describe("incremental progress protocol", () => {
     expect(invalid.statusCode).toBe(400)
   })
 
-  async function operation(operationId: string, operation: Record<string, unknown>) {
+  it("persists the same title independently for two profiles after an app restart", async () => {
+    const firstProfileId = "00000000-0000-4000-8000-000000000005"
+    const secondProfileId = "00000000-0000-4000-8000-000000000006"
+    const titleId = "tt-progress-restart"
+    const firstSource = {
+      addonId: "fixture.first",
+      sourceKey: "url:https://media.example.test/first.mp4",
+      kind: "url",
+    }
+    const secondSource = {
+      addonId: "fixture.second",
+      sourceKey: "url:https://media.example.test/second.mp4",
+      kind: "url",
+    }
+    await database.db.insert(profiles).values([
+      { id: firstProfileId, householdId, name: "First fixture profile" },
+      { id: secondProfileId, householdId, name: "Second fixture profile" },
+    ])
+
+    const firstWrite = await operation(
+      "10000000-0000-4000-8000-000000000007",
+      { ...upsert(titleId, titleId, 12_000), playbackSource: firstSource },
+      firstProfileId,
+    )
+    const secondWrite = await operation(
+      "10000000-0000-4000-8000-000000000008",
+      { ...upsert(titleId, titleId, 34_000), playbackSource: secondSource },
+      secondProfileId,
+    )
+    expect(firstWrite.json()).toMatchObject({ accepted: true })
+    expect(secondWrite.json()).toMatchObject({ accepted: true })
+
+    await app.close()
+    await database.pool.end()
+    database = createDatabase(container.getConnectionUri())
+    app = Fastify()
+    registerProgressSyncRoutes(app, { auth: {} as Auth, db: database.db } as RouteContext)
+    registerProgressRoutes(app, { auth: {} as Auth, db: database.db } as RouteContext)
+
+    const firstProgress = await app.inject({
+      method: "GET",
+      url: `/v1/profiles/${firstProfileId}/progress/${titleId}`,
+    })
+    const secondProgress = await app.inject({
+      method: "GET",
+      url: `/v1/profiles/${secondProfileId}/progress/${titleId}`,
+    })
+    expect(firstProgress.statusCode).toBe(200)
+    expect(secondProgress.statusCode).toBe(200)
+    expect(firstProgress.json().item).toMatchObject({
+      mediaId: titleId,
+      videoId: titleId,
+      positionMs: 12_000,
+      playbackSource: firstSource,
+    })
+    expect(secondProgress.json().item).toMatchObject({
+      mediaId: titleId,
+      videoId: titleId,
+      positionMs: 34_000,
+      playbackSource: secondSource,
+    })
+
+    for (const [targetProfileId, expectedPosition] of [
+      [firstProfileId, 12_000],
+      [secondProfileId, 34_000],
+    ] as const) {
+      const continueWatching = await app.inject({
+        method: "GET",
+        url: `/v1/profiles/${targetProfileId}/progress?view=continue`,
+      })
+      expect(continueWatching.statusCode).toBe(200)
+      expect(continueWatching.json().items).toHaveLength(1)
+      expect(continueWatching.json().items[0]).toMatchObject({
+        mediaId: titleId,
+        videoId: titleId,
+        positionMs: expectedPosition,
+      })
+    }
+  })
+
+  async function operation(
+    operationId: string,
+    operation: Record<string, unknown>,
+    targetProfileId = profileId,
+  ) {
     const response = await app.inject({
       method: "POST",
-      url: `/v1/profiles/${profileId}/progress/operations`,
+      url: `/v1/profiles/${targetProfileId}/progress/operations`,
       payload: { operationId, operation },
     })
     expect(response.statusCode, response.body).toBe(200)
