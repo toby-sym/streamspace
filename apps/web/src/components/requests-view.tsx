@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react"
-import { useQuery } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { AlertCircle, LoaderCircle, Search } from "lucide-react"
-import { ApiError, api, type SeerrRequestPreview } from "../lib/api"
+import { ApiError, api, type SeerrMockRequestResult, type SeerrRequestPreview } from "../lib/api"
 import { Button } from "./ui/button"
 import { Input } from "./ui/input"
 import { PageHeader, pageClassName } from "./ui/page"
@@ -13,14 +13,37 @@ function statusLabel(value: string): string {
 export function RequestsView({ profileId, profileName }: { profileId: string; profileName: string }) {
   const [input, setInput] = useState("")
   const [submittedQuery, setSubmittedQuery] = useState("")
+  const [selectedSeasons, setSelectedSeasons] = useState<Record<number, number[]>>({})
+  const queryClient = useQueryClient()
+  const queryKey = ["seerr-search", profileId, submittedQuery]
   const search = useQuery({
-    queryKey: ["seerr-search", profileId, submittedQuery],
+    queryKey,
     enabled: submittedQuery.length > 0,
     queryFn: () =>
       api<SeerrRequestPreview>(
         `/v1/profiles/${encodeURIComponent(profileId)}/seerr/search?q=${encodeURIComponent(submittedQuery)}`,
       ),
     retry: false,
+  })
+  const request = useMutation({
+    mutationFn: (body: { mediaId: number; mediaType: "movie" | "tv"; seasons?: number[] }) =>
+      api<SeerrMockRequestResult>(
+        `/v1/profiles/${encodeURIComponent(profileId)}/seerr/requests`,
+        { method: "POST", body: JSON.stringify(body) },
+      ),
+    retry: false,
+    onSuccess: (result) => {
+      queryClient.setQueryData<SeerrRequestPreview>(queryKey, (previous) => {
+        if (!previous || previous.state !== "ready") return previous
+        return {
+          ...previous,
+          items: previous.items.map((item) => item.id === result.mediaId &&
+            (item.type === "movie" ? "movie" : "tv") === result.mediaType
+            ? { ...item, availability: result.availability, requestStatus: result.requestStatus }
+            : item),
+        }
+      })
+    },
   })
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -35,7 +58,9 @@ export function RequestsView({ profileId, profileName }: { profileId: string; pr
     <main className={pageClassName}>
       <PageHeader
         title="Requests"
-        description={`Search titles and view request status for ${profileName}. This preview does not submit requests.`}
+        description={search.data?.state === "ready" && search.data.submissionMode === "mock"
+          ? `Search and try mock requests for ${profileName}. No external service is contacted.`
+          : `Search titles and view request status for ${profileName}. Live request submission is disabled.`}
       />
 
       <form className="mb-6 flex w-full max-w-2xl flex-col gap-2 sm:flex-row" onSubmit={submit}>
@@ -107,6 +132,73 @@ export function RequestsView({ profileId, profileName }: { profileId: string; pr
                     <dd className="mt-1 text-zinc-200">{statusLabel(item.requestStatus)}</dd>
                   </div>
                 </dl>
+                {search.data?.state === "ready" && search.data.submissionMode === "mock" && item.requestStatus === "not-requested" && (
+                  <div className="mt-4 border-t border-zinc-800 pt-4">
+                    {item.type === "series" ? (
+                      <fieldset>
+                        <legend className="mb-2 text-xs font-medium text-zinc-300">Choose seasons to request</legend>
+                        {item.seasons?.filter((season) => Number.isSafeInteger(season) && season > 0).map((season) => {
+                          const checked = (selectedSeasons[item.id] ?? []).includes(season)
+                          return (
+                            <label key={season} className="mr-3 inline-flex min-h-11 items-center gap-2 text-sm text-zinc-200">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => setSelectedSeasons((current) => ({
+                                  ...current,
+                                  [item.id]: checked
+                                    ? (current[item.id] ?? []).filter((value) => value !== season)
+                                    : [...(current[item.id] ?? []), season],
+                                }))}
+                              />
+                              Season {season}
+                            </label>
+                          )
+                        })}
+                        <Button
+                          type="button"
+                          className="mt-2 w-full"
+                          disabled={request.isPending || !(selectedSeasons[item.id]?.length)}
+                          onClick={() => request.mutate({ mediaId: item.id, mediaType: "tv", seasons: selectedSeasons[item.id] })}
+                        >
+                          {request.isPending && request.variables?.mediaId === item.id ? "Sending mock request…" : "Request selected seasons"}
+                        </Button>
+                      </fieldset>
+                    ) : (
+                      <Button
+                        type="button"
+                        className="w-full"
+                        disabled={request.isPending}
+                        onClick={() => request.mutate({ mediaId: item.id, mediaType: "movie" })}
+                      >
+                        {request.isPending && request.variables?.mediaId === item.id ? "Sending mock request…" : "Request movie"}
+                      </Button>
+                    )}
+                  </div>
+                )}
+                {request.isError && request.variables?.mediaId === item.id && (
+                  <p role="alert" className="mt-3 text-sm text-amber-200">
+                    {request.error instanceof ApiError && request.error.status === 400
+                      ? "The selected season list is invalid. No request was queued."
+                      : request.error instanceof ApiError && request.error.status === 409
+                        ? "This title or season is already requested."
+                        : request.error instanceof ApiError && request.error.status === 403
+                          ? "This profile lacks request permission or has reached its request limit."
+                        : "Could not confirm whether the request was accepted. It was not retried; refresh status before trying again."}
+                  </p>
+                )}
+                {request.isSuccess && request.variables?.mediaId === item.id && (
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm">
+                    <p role="status" className="text-amber-200">
+                      {item.requestStatus === "approved" || item.availability === "available"
+                        ? "Local mock status updated."
+                        : "Queued in the local mock."}
+                    </p>
+                    <Button type="button" variant="secondary" size="sm" onClick={() => void search.refetch()}>
+                      Refresh status
+                    </Button>
+                  </div>
+                )}
               </li>
             ))}
           </ul>

@@ -70,6 +70,7 @@ class DevToolsPage {
   nextId = 0
   pending = new Map()
   requestUrls = []
+  requestEvents = []
 
   constructor(socket) {
     this.socket = socket
@@ -77,6 +78,7 @@ class DevToolsPage {
       const message = JSON.parse(event.data)
       if (message.method === "Network.requestWillBeSent") {
         this.requestUrls.push(message.params.request.url)
+        this.requestEvents.push({ method: message.params.request.method, url: message.params.request.url })
       }
       if (message.id === undefined) return
       const pending = this.pending.get(message.id)
@@ -327,8 +329,29 @@ async function testSeerrProfileRequests(port) {
       document.querySelector('#seerr-title-search').closest('form').requestSubmit()
     })()`)
     await page.waitFor("document.body.innerText.includes('Profile One Request Fixture')", "Profile One synthetic request status")
+    if (!(await page.evaluate("document.body.innerText.includes('Not Requested')"))) {
+      throw new Error("A search alone changed the synthetic request status.")
+    }
+    if (page.requestEvents.some((event) => event.method === "POST" && event.url.includes("/seerr/requests"))) {
+      throw new Error("A Seerr request was sent without an explicit user action.")
+    }
+    await page.evaluate(`[...document.querySelectorAll('button')].find((button) => button.textContent?.includes('Request movie')).click()`)
+    await page.waitFor("document.body.innerText.includes('Queued in the local mock')", "explicit local mock request")
     if (!(await page.evaluate("document.body.innerText.includes('Pending Approval')"))) {
-      throw new Error("Profile One did not show its fixture request status.")
+      throw new Error("The explicit request did not show its queued status.")
+    }
+    const duplicateStatus = await page.evaluate(`fetch('https://api.streamspace.test:3003/v1/profiles/local-playback-smoke-profile/seerr/requests', {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({mediaId:1,mediaType:'movie'})}).then((response) => response.status)`)
+    if (duplicateStatus !== 409) throw new Error(`A duplicate fixture request returned HTTP ${duplicateStatus}, expected 409.`)
+    const invalidSeasonStatus = await page.evaluate(`fetch('https://api.streamspace.test:3003/v1/profiles/local-playback-smoke-profile/seerr/requests', {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({mediaId:2,mediaType:'tv',seasons:[99]})}).then((response) => response.status)`)
+    if (invalidSeasonStatus !== 400) throw new Error(`An invalid season request returned HTTP ${invalidSeasonStatus}, expected 400.`)
+    const spoofStatus = await page.evaluate(`fetch('https://api.streamspace.test:3003/v1/profiles/local-playback-smoke-profile/seerr/requests', {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({mediaId:2,mediaType:'tv',seasons:[1],userId:999})}).then((response) => response.status)`)
+    if (spoofStatus !== 400) throw new Error(`A client-supplied user ID returned HTTP ${spoofStatus}, expected 400.`)
+    await page.evaluate(`[...document.querySelectorAll('button')].find((button) => button.textContent?.includes('Refresh status')).click()`)
+    await page.waitFor("document.body.innerText.includes('Available')", "synthetic queued-to-available status refresh")
+
+    const mockWritesBeforeProfileTwo = page.requestEvents.filter((event) => event.method === "POST" && event.url.includes("/seerr/requests")).length
+    if (mockWritesBeforeProfileTwo !== 4) {
+      throw new Error(`Expected one UI request plus duplicate, invalid-season, and spoof rejection checks before profile switch, saw ${mockWritesBeforeProfileTwo} writes.`)
     }
 
     await page.evaluate(`document.querySelector('[aria-label^="Switch profile, current profile"]').click()`)
@@ -346,10 +369,41 @@ async function testSeerrProfileRequests(port) {
       input.closest('form').requestSubmit()
     })()`)
     await page.waitFor("document.body.innerText.includes('Profile Two Request Fixture')", "Profile Two synthetic request status")
-    if (!(await page.evaluate("document.body.innerText.includes('Approved')"))) {
-      throw new Error("Profile Two did not show its distinct fixture status.")
+    if (!(await page.evaluate("document.body.innerText.includes('Not Requested')"))) {
+      throw new Error("Profile Two inherited Profile One's request status.")
     }
-    console.log("PASS Chromium Requests preview: two synthetic profiles show separate results/status; switching clears the prior profile result. No Seerr service or content was contacted.")
+    await page.evaluate(`(() => {
+      const input = document.querySelector('#seerr-title-search')
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+      setter.call(input, 'offline fixture')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      input.closest('form').requestSubmit()
+    })()`)
+    await page.waitFor("document.body.innerText.includes('Local unavailable request fixture')", "unavailable synthetic Seerr request result")
+    await page.evaluate(`[...document.querySelectorAll('button')].find((button) => button.textContent?.includes('Request movie')).click()`)
+    await page.waitFor("document.body.innerText.includes('not retried')", "ambiguous write outcome guidance")
+    const writesAfterUnavailable = page.requestEvents.filter((event) => event.method === "POST" && event.url.includes("/seerr/requests")).length
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    const writesAfterWait = page.requestEvents.filter((event) => event.method === "POST" && event.url.includes("/seerr/requests")).length
+    if (writesAfterUnavailable !== 5 || writesAfterWait !== writesAfterUnavailable) {
+      throw new Error(`The unavailable mock write was retried: count was ${writesAfterUnavailable}, then ${writesAfterWait}.`)
+    }
+    await page.evaluate(`(() => {
+      const input = document.querySelector('#seerr-title-search')
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+      setter.call(input, 'season fixture')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      input.closest('form').requestSubmit()
+    })()`)
+    await page.waitFor("document.body.innerText.includes('Local season request fixture')", "synthetic TV season search result")
+    await page.evaluate(`[...document.querySelectorAll('input[type=checkbox]')].find((checkbox) => checkbox.closest('label')?.innerText.includes('Season 1')).click()`)
+    await page.evaluate(`[...document.querySelectorAll('button')].find((button) => button.textContent?.includes('Request selected seasons')).click()`)
+    await page.waitFor("document.body.innerText.includes('Queued in the local mock')", "explicit synthetic season request")
+    const writeCount = page.requestEvents.filter((event) => event.method === "POST" && event.url.includes("/seerr/requests")).length
+    if (writeCount !== 6 || !page.requestEvents.some((event) => event.method === "POST" && event.url.includes("/profiles/local-playback-smoke-profile-two/seerr/requests"))) {
+      throw new Error(`Expected one explicit profile-two season write, got ${writeCount} total writes.`)
+    }
+    console.log("PASS Chromium Requests mock: no write on search; explicit profile-one movie request advances queued→available; duplicate is 409, invalid season and spoofed user ID are 400; profile two stays unrequested; unavailable write is not retried. No Seerr service or content was contacted.")
   } finally {
     await page.close()
   }

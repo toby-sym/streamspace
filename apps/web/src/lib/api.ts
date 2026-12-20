@@ -150,11 +150,24 @@ export type SeerrRequestPreview =
         type: "movie" | "series"
         title: string
         overview?: string
+        /** Present only in local browser fixtures; never returned by the production adapter. */
+        seasons?: number[]
         availability: "unknown" | "pending" | "processing" | "partially-available" | "available" | "deleted"
         requestStatus: "not-requested" | "pending-approval" | "approved" | "declined" | "unknown"
       }>
       hasMore: boolean
+      /** Test-only opt-in; the normal server adapter does not advertise write mode. */
+      submissionMode?: "mock"
     }
+
+export interface SeerrMockRequestResult {
+  state: "queued"
+  mediaId: number
+  mediaType: "movie" | "tv"
+  seasons?: number[]
+  availability: "pending"
+  requestStatus: "pending-approval"
+}
 
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = requestHeaders(init)
