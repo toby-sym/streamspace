@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
@@ -16,9 +17,11 @@ import android.content.res.Configuration
 import org.junit.Assume.assumeTrue
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import media.conduit.mobile.foundation.StreamspaceTheme
 import media.conduit.mobile.foundation.DevicePreferencesRepository
@@ -30,6 +33,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
 
 @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
@@ -92,6 +96,19 @@ class PlaybackPreferencesUiTest {
             keyDown(Key.DirectionCenter); keyUp(Key.DirectionCenter)
         }
         compose.runOnIdle { assertEquals(ResumeBehavior.Always, repository.load().resumeBehavior) }
+        compose.onNodeWithText("Resume behavior").assertIsFocused()
+        val screenshot = compose.onRoot().captureToImage().asAndroidBitmap()
+        try {
+            val output = File(
+                InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir(null),
+                "tv-compose-surface.png",
+            )
+            output.outputStream().use { screenshot.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+            check(output.length() > 0) { "Compose surface screenshot was empty" }
+            android.util.Log.i("StreamspaceTvCapture", "Saved focused Compose surface to ${output.name}")
+        } finally {
+            screenshot.recycle()
+        }
         compose.onNodeWithText("Network read-ahead").performScrollTo().performClick()
         compose.onNodeWithText("30 seconds").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(30, repository.load().readAheadSeconds) }
