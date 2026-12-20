@@ -648,7 +648,7 @@ describe("MediaDetails source lifecycle", () => {
 
     await act(async () =>
       resolveAlternate([
-        { ...stream("addon-b", "episode-2"), addonId: "addon-b", name: "Alternate source" },
+        { ...stream("addon-b", "episode-2"), name: "Alternate source" },
       ]),
     )
     await settle()
