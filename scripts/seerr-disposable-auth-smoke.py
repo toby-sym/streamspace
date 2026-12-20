@@ -7,6 +7,7 @@ import json
 import os
 import secrets
 import shutil
+import socket
 import subprocess
 import tempfile
 import time
@@ -40,6 +41,12 @@ def container_ip(container: str, network: str) -> str:
     if not ip or ip == "<no value>":
         raise RuntimeError("Disposable service did not join its private network")
     return ip
+
+
+def loopback_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        listener.bind(("127.0.0.1", 0))
+        return int(listener.getsockname()[1])
 
 
 def open_local(
@@ -247,6 +254,7 @@ def main() -> None:
             check=True,
         )
         containers.append(seerr)
+        seerr_host_port = loopback_port()
         docker(
             "run",
             "--detach",
@@ -257,18 +265,20 @@ def main() -> None:
             "--network-alias",
             "seerr",
             "--publish",
-            f"127.0.0.1::{SEERR_PORT}",
+            f"127.0.0.1:{seerr_host_port}:{SEERR_PORT}",
             "--env",
             "TZ=Etc/UTC",
             "--volume",
             f"{seerr_config}:/app/config",
             SEERR_IMAGE,
         )
-        published = docker("port", seerr, f"{SEERR_PORT}/tcp").splitlines()
-        if len(published) != 1 or not published[0].startswith("127.0.0.1:"):
+        bindings = json.loads(
+            docker("inspect", "--format", "{{json .HostConfig.PortBindings}}", seerr)
+        )
+        service_bindings = bindings.get(f"{SEERR_PORT}/tcp", []) if isinstance(bindings, dict) else []
+        if service_bindings != [{"HostIp": "127.0.0.1", "HostPort": str(seerr_host_port)}]:
             raise RuntimeError("Disposable Seerr did not bind only to runner loopback")
-        seerr_port = int(published[0].rsplit(":", 1)[1])
-        seerr_url = f"http://127.0.0.1:{seerr_port}"
+        seerr_url = f"http://127.0.0.1:{seerr_host_port}"
         wait_for(seerr_url, "/api/v1/status", "Seerr")
 
         # Use the supported Seerr/Jellyfin owner sign-in, not an API key.
@@ -351,8 +361,6 @@ def main() -> None:
         if denied_status != 403:
             raise RuntimeError("Seerr did not deny the no-permission request before metadata lookup")
 
-        if docker("port", seerr, f"{SEERR_PORT}/tcp") != published[0]:
-            raise RuntimeError("Disposable Seerr loopback binding changed during the smoke")
         attached_networks = docker(
             "inspect",
             "--format",
