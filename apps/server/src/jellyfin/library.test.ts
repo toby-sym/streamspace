@@ -79,6 +79,34 @@ describe("Jellyfin library adapter", () => {
     expect(fetchImpl).not.toHaveBeenCalled()
   })
 
+  it("continues through pages for the configured library", async () => {
+    const requests: URL[] = []
+    const fetchImpl = vi.fn(async (input: URL | RequestInfo) => {
+      const url = new URL(String(input))
+      requests.push(url)
+      const item = {
+        Id: `fixture-${url.searchParams.get("StartIndex")}`,
+        Name: `Fixture ${url.searchParams.get("StartIndex")}`,
+        Type: "Movie",
+      }
+      return new Response(JSON.stringify({ Items: [item], TotalRecordCount: 2 }), { status: 200 })
+    })
+    const adapter = new JellyfinLibraryAdapter(
+      "https://jellyfin.example.test",
+      "authorized-test-library",
+      async () => ({ userId: "fixture-user", accessToken: "fixture-token" }),
+      fetchImpl,
+    )
+
+    const items = await adapter.listMovies("profile-a")
+
+    expect(items.map((item) => item.id)).toEqual(["jellyfin:fixture-0", "jellyfin:fixture-1"])
+    expect(requests.map((url) => url.searchParams.get("StartIndex"))).toEqual(["0", "1"])
+    expect(
+      requests.every((url) => url.searchParams.get("ParentId") === "authorized-test-library"),
+    ).toBe(true)
+  })
+
   it("rejects an insecure non-loopback server URL", () => {
     expect(
       () =>

@@ -5,7 +5,8 @@ a profile-scoped Jellyfin library adapter, bound server-side to one configured
 library ID, and an authenticated read-only route
 at `/v1/profiles/:profileId/jellyfin/library`. The route is not registered
 unless the application is explicitly given the adapter; the normal app does
-not construct it yet. Its local contract tests use a synthetic Jellyfin API
+not construct it yet. The adapter pages the configured library and ignores
+non-movie rows. Its local contract tests use a synthetic Jellyfin API
 response named `Authorized H.264 Fixture`. They verify that the current
 Streamspace session and household membership protect the route, and that each
 profile's delegated Jellyfin token is sent only as an upstream Authorization
