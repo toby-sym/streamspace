@@ -284,7 +284,7 @@ async function testExpiredSavedSourceRecovery(port) {
     )
     await page.evaluate(`[...document.querySelectorAll('button')].find((button) => button.getAttribute('aria-label') === 'Resume Local Playback Smoke Series').click()`)
     await page.waitFor(
-      `Boolean([...document.querySelectorAll('button')].find((button) => button.getAttribute('aria-label') === 'Play Generated H.264/AAC recovery fixture'))`,
+      `document.body.innerText.includes('Saved source could not be started.') && Boolean([...document.querySelectorAll('button')].find((button) => button.getAttribute('aria-label') === 'Play Generated H.264/AAC recovery fixture'))`,
       "the source picker after the saved URL returns HTTP 410",
       30_000,
     )
