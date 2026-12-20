@@ -106,7 +106,10 @@ try {
   ], { quiet: true })
   await copyFile(join(mediaA, "Profile A Fixture.mp4"), join(mediaB, "Profile B Fixture.mp4"))
 
-  await run("docker", ["network", "create", "--internal", network])
+  // Jellyfin checks its public plugin manifest during startup. Keep the
+  // service unpublished except on runner loopback, but allow the container's
+  // normal bridge egress so this official startup check does not stall.
+  await run("docker", ["network", "create", network])
   networkCreated = true
   await run("docker", ["pull", image])
   await run("docker", [
