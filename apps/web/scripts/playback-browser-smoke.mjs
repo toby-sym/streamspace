@@ -334,9 +334,23 @@ async function testProgressContinuity(port) {
     await page.waitFor("!document.querySelector('video')", "return from playback to title details")
     await page.evaluate(`document.querySelector('button[aria-label="Back"]')?.click()`)
     await page.waitFor(`!document.querySelector('[role="dialog"][aria-label$=" details"]')`, "return to Home")
+    await page.evaluate(`(() => {
+      document.querySelector('[data-section="home"]')?.click()
+      const input = document.querySelector('input[aria-label="Search or paste a link"]')
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+      setter.call(input, '')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })()`)
+    await page.evaluate("new Promise((resolve) => setTimeout(resolve, 400))")
     await page.send("Page.reload")
     await page.waitFor("document.readyState === 'complete'", "the reloaded signed-in fixture")
     await page.waitFor("Boolean(document.querySelector('input[aria-label=\"Search or paste a link\"]'))", "the search field after reload")
+    const progressAfterReload = await page.evaluate(
+      `fetch(${JSON.stringify(`${apiOrigin}/v1/profiles/${firstProfile}/progress?view=continue&limit=50&offset=0`)}, { credentials: 'include' }).then((response) => response.json()).then(({ items }) => items.map(({ videoId, positionMs, watched, playbackSource }) => ({ videoId, positionMs, watched, hasSavedSource: Boolean(playbackSource) })))`,
+    )
+    if (!progressAfterReload.some((item) => item.videoId === videoId && !item.watched && item.hasSavedSource)) {
+      throw new Error(`The progress fixture did not retain an unfinished sourced episode after reload (${JSON.stringify(progressAfterReload)}).`)
+    }
     await page.waitFor(
       `Boolean(document.querySelector('button[aria-label="Resume Local Playback Smoke Series"]'))`,
       "the persisted Continue Watching entry for Fixture Profile",
