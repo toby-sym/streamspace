@@ -34,6 +34,7 @@ describe("Jellyfin profile library route", () => {
     await app.register(sensible)
     const adapter = new JellyfinLibraryAdapter(
       "https://jellyfin.example.test",
+      "fixture-library-one",
       async () => ({
         userId: "jf-profile-user",
         accessToken: "server-only-fixture-token",
@@ -77,6 +78,7 @@ describe("Jellyfin profile library route", () => {
     await app.register(sensible)
     const adapter = new JellyfinLibraryAdapter(
       "https://jellyfin.example.test",
+      "fixture-library-one",
       async () => ({
         userId: "jf-profile-user",
         accessToken: "server-only-fixture-token",

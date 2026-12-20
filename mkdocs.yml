@@ -57,6 +57,7 @@ nav:
   - Contribute:
       - Start here: contributing.md
       - Development: development.md
+      - Jellyfin and Seerr development: jellyfin-seerr-development.md
       - Local Streamspace smoke: local-smoke.md
       - Large catalog grid checks: large-catalog-grid.md
       - Mobile and TV: mobile-development.md

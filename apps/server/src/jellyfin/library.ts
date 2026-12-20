@@ -43,10 +43,12 @@ export class JellyfinLibraryAdapter {
 
   constructor(
     baseUrl: string,
+    private readonly libraryId: string,
     private readonly grantForProfile: JellyfinGrantResolver,
     private readonly fetchImpl: JellyfinFetch = fetch,
   ) {
     this.baseUrl = parseTrustedHttpUrl(baseUrl, "Jellyfin URL")
+    if (!libraryId.trim()) throw new Error("Jellyfin library ID is required")
     this.baseUrl.pathname = `${this.baseUrl.pathname.replace(/\/$/, "")}/`
     this.baseUrl.search = ""
     this.baseUrl.hash = ""
@@ -57,6 +59,7 @@ export class JellyfinLibraryAdapter {
     if (!grant || !grant.userId || !grant.accessToken) return []
 
     const url = new URL(`Users/${encodeURIComponent(grant.userId)}/Items`, this.baseUrl)
+    url.searchParams.set("ParentId", this.libraryId)
     url.searchParams.set("IncludeItemTypes", "Movie")
     url.searchParams.set("Recursive", "true")
     url.searchParams.set("Fields", "Overview,ProductionYear,RunTimeTicks")

@@ -1,7 +1,8 @@
 # Jellyfin and Seerr integration notes
 
 This is an experimental, disabled-by-default development slice. The server has
-a profile-scoped Jellyfin library adapter and an authenticated read-only route
+a profile-scoped Jellyfin library adapter, bound server-side to one configured
+library ID, and an authenticated read-only route
 at `/v1/profiles/:profileId/jellyfin/library`. The route is not registered
 unless the application is explicitly given the adapter; the normal app does
 not construct it yet. Its local contract tests use a synthetic Jellyfin API
