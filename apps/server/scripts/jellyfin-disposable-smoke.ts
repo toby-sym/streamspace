@@ -191,7 +191,7 @@ try {
     try {
       return await adapter.listMovies(profileId)
     } catch (error) {
-      if (error instanceof Error && /Jellyfin library request failed \(403\)/.test(error.message)) return null
+      if (error instanceof Error && /Jellyfin library request failed \((?:401|403)\)/.test(error.message)) return null
       throw error
     }
   }
@@ -199,16 +199,15 @@ try {
   const visibleToBFromA = await visibleItems(adapterA, "profile-b")
   const visibleToB = await visibleItems(adapterB, "profile-b")
   const visibleToAFromB = await visibleItems(adapterB, "profile-a")
-  if (!visibleToA?.some((item) => item.id === movieA.id) || visibleToBFromA?.length) {
-    throw new Error("Profile A library isolation check failed")
-  }
-  if (!visibleToB?.some((item) => item.id === movieB.id) || visibleToAFromB?.length) {
-    throw new Error("Profile B library isolation check failed")
-  }
+  if (!visibleToA?.some((item) => item.id === movieA.id)) throw new Error("Profile A could not list its own fixture")
+  if (visibleToBFromA?.length) throw new Error("Profile B could see profile A's configured library")
+  if (!visibleToB?.some((item) => item.id === movieB.id)) throw new Error("Profile B could not list its own fixture")
+  if (visibleToAFromB?.length) throw new Error("Profile A could see profile B's configured library")
   if ((await adapterA.playbackCapability("profile-a", movieB.id))?.state !== "not-found") {
     throw new Error("Profile A playback membership check exposed profile B's item")
   }
-  console.log("PASS: both profile-restricted users list only their configured synthetic library")
+  console.log("PASS: profile-restricted users list only their configured synthetic libraries")
+  console.log("PASS: profile A playback membership rejects profile B's fixture")
 
   const capability = await adapterA.playbackCapability("profile-a", movieA.id)
   if (capability?.state !== "direct-play") throw new Error(`Expected direct-play capability, received ${capability?.state ?? "unlinked"}`)
