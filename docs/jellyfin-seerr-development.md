@@ -228,12 +228,29 @@ patch the Seerr container or intercept TLS to simulate one. The official source
 for this implementation detail is
 [`server/api/themoviedb/index.ts`](https://github.com/seerr-team/seerr/blob/develop/server/api/themoviedb/index.ts).
 
+The pinned disposable-service run reached image download and container start,
+but the Seerr status endpoint returned no HTTP response after the runner's
+readiness window. Its Actions log did not preserve Seerr container state or
+startup logs, so the cause is unknown; no owner login, request-list or
+permission checks ran. Do not infer an API or permission failure from this
+result.
+
+For local wiring checks, run `python3 scripts/seerr_local_readiness.py` (or
+pass `--base-url http://127.0.0.1:5055` for another local port). It performs
+only an unauthenticated `GET /api/v1/status?checkUpdateAvailable=false` against
+a loopback URL, disables HTTP proxy use, and prints a short readiness result
+without the address or response body. It does not query a catalog, request
+media, send a credential, or prove profile mapping. Run its offline synthetic
+coverage with `python3 -m unittest scripts.test_seerr_local_readiness`.
+Remote hosts and credential-bearing URLs are rejected.
+
 For a later disposable run, the minimum safe setup is:
 
 1. Use a pinned Seerr image and fresh temporary database/config on an isolated
-   hosted runner. Bind diagnostics to its internal runner/container network;
-   publish no service ports, keep no volume after the job, and do not configure
-   real download clients, indexers, or production services.
+   hosted runner. Keep Seerr on an internal-only container network and, if the
+   runner host needs to probe its status endpoint, bind only to runner loopback;
+   keep no volume after the job and do not configure real download clients,
+   indexers, or production services.
 2. Create two disposable Seerr identities, each with ordinary `REQUEST`
    permission and no `ADMIN`, `AUTO_APPROVE`, `MANAGE_USERS`, or
    `MANAGE_REQUESTS` permission. Give each a distinct profile mapping. Test

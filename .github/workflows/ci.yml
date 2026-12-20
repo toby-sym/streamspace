@@ -37,7 +37,7 @@ jobs:
         with:
           tool: wasm-pack
       - name: Test Android release history lookup with mock responses
-        run: python3 -m unittest scripts.test_android_release_history scripts.test_android_release_version
+        run: python3 -m unittest scripts.test_android_release_history scripts.test_android_release_version scripts.test_seerr_local_readiness
       - name: Install Linux desktop dependencies
         run: |
           sudo apt-get update
