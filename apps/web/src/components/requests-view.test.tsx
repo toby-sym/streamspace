@@ -67,7 +67,7 @@ describe("RequestsView", () => {
     await render("profile-two", "Profile Two")
     expect(host.textContent).not.toContain("Profile One Movie")
     await search("same title")
-    expect(await vi.waitFor(() => host.textContent?.includes("Profile Two Movie"))).toBe(true)
+    await vi.waitFor(() => expect(host.textContent).toContain("Profile Two Movie"))
     expect(host.textContent).toContain("Approved")
 
     await act(async () => {
@@ -83,25 +83,25 @@ describe("RequestsView", () => {
       .mockResolvedValueOnce({ state: "profile-unlinked" })
     await render("profile-one", "Profile One")
     await search("no match")
-    expect(host.textContent).toContain("No matching titles")
+    await vi.waitFor(() => expect(host.textContent).toContain("No matching titles"))
     expect(host.querySelector("button[type=submit]")?.textContent).toContain("Search")
     expect([...host.querySelectorAll("button")].some((button) => /request now|submit request/i.test(button.textContent ?? ""))).toBe(false)
 
     await render("profile-two", "Profile Two")
     await search("unlinked")
-    expect(host.textContent).toContain("This profile isn’t linked")
+    await vi.waitFor(() => expect(host.textContent).toContain("This profile isn’t linked"))
   })
 
   it("distinguishes an unconfigured server route from a temporary Seerr outage", async () => {
     mocks.api.mockRejectedValueOnce(new ApiError(404, "Route not found"))
     await render("profile-one", "Profile One")
     await search("movie")
-    expect(host.textContent).toContain("Requests are not configured")
+    await vi.waitFor(() => expect(host.textContent).toContain("Requests are not configured"))
 
     mocks.api.mockRejectedValueOnce(new ApiError(502, '{"message":"Seerr search is unavailable"}'))
     await render("profile-two", "Profile Two")
     await search("movie")
-    expect(host.textContent).toContain("Requests are temporarily unavailable")
+    await vi.waitFor(() => expect(host.textContent).toContain("Requests are temporarily unavailable"))
     expect([...host.querySelectorAll("button")].some((button) => button.textContent?.includes("Retry search"))).toBe(true)
   })
 })
