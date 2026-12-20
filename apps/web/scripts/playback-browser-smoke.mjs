@@ -356,6 +356,9 @@ async function testProgressContinuity(port) {
       "the persisted Continue Watching entry for Fixture Profile",
       15_000,
     )
+    await page.evaluate(
+      `localStorage.setItem('conduit.device-preferences.v1', JSON.stringify({ autoSelectSavedStreams: true }))`,
+    )
     await page.evaluate(`document.querySelector('button[aria-label="Resume Local Playback Smoke Series"]')?.click()`)
     const resumeOutcome = await page.waitFor(
       `(() => {
