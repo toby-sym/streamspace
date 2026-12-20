@@ -335,7 +335,7 @@ async function testSeerrProfileRequests(port) {
     if (page.requestEvents.some((event) => event.method === "POST" && event.url.includes("/seerr/requests"))) {
       throw new Error("A Seerr request was sent without an explicit user action.")
     }
-    await page.evaluate(`[...document.querySelectorAll('button')].find((button) => button.textContent?.includes('Request movie')).click()`)
+    await page.evaluate(`[...document.querySelectorAll('button')].find((button) => button.textContent?.includes('Simulate request')).click()`)
     await page.waitFor("document.body.innerText.includes('Queued in the local mock')", "explicit local mock request")
     if (!(await page.evaluate("document.body.innerText.includes('Pending Approval')"))) {
       throw new Error("The explicit request did not show its queued status.")
@@ -380,7 +380,7 @@ async function testSeerrProfileRequests(port) {
       input.closest('form').requestSubmit()
     })()`)
     await page.waitFor("document.body.innerText.includes('Local unavailable request fixture')", "unavailable synthetic Seerr request result")
-    await page.evaluate(`[...document.querySelectorAll('button')].find((button) => button.textContent?.includes('Request movie')).click()`)
+    await page.evaluate(`[...document.querySelectorAll('button')].find((button) => button.textContent?.includes('Simulate request')).click()`)
     await page.waitFor("document.body.innerText.includes('not retried')", "ambiguous write outcome guidance")
     const writesAfterUnavailable = page.requestEvents.filter((event) => event.method === "POST" && event.url.includes("/seerr/requests")).length
     await new Promise((resolve) => setTimeout(resolve, 500))
@@ -397,13 +397,59 @@ async function testSeerrProfileRequests(port) {
     })()`)
     await page.waitFor("document.body.innerText.includes('Local season request fixture')", "synthetic TV season search result")
     await page.evaluate(`[...document.querySelectorAll('input[type=checkbox]')].find((checkbox) => checkbox.closest('label')?.innerText.includes('Season 1')).click()`)
-    await page.evaluate(`[...document.querySelectorAll('button')].find((button) => button.textContent?.includes('Request selected seasons')).click()`)
+    await page.evaluate(`[...document.querySelectorAll('button')].find((button) => button.textContent?.includes('Simulate selected seasons')).click()`)
     await page.waitFor("document.body.innerText.includes('Queued in the local mock')", "explicit synthetic season request")
     const writeCount = page.requestEvents.filter((event) => event.method === "POST" && event.url.includes("/seerr/requests")).length
     if (writeCount !== 6 || !page.requestEvents.some((event) => event.method === "POST" && event.url.includes("/profiles/local-playback-smoke-profile-two/seerr/requests"))) {
       throw new Error(`Expected one explicit profile-two season write, got ${writeCount} total writes.`)
     }
-    console.log("PASS Chromium Requests mock: no write on search; explicit profile-one movie request advances queued→available; duplicate is 409, invalid season and spoofed user ID are 400; profile two stays unrequested; unavailable write is not retried. No Seerr service or content was contacted.")
+    console.log("PASS Chromium Add to Library fixture: no write on search; explicit profile-one movie request advances queued→available; duplicate is 409, invalid season and spoofed user ID are 400; profile two stays unrequested; unavailable write is not retried. No Seerr service or content was contacted.")
+  } finally {
+    await page.close()
+  }
+}
+
+async function testPrimaryDestinations(port) {
+  const page = await openPage(port)
+  const expected = [
+    ["discover", "Streaming"],
+    ["library", "Library"],
+    ["requests", "Add to Library"],
+  ]
+  try {
+    await page.waitFor("Boolean(document.querySelector('[data-section=\"discover\"]'))", "the primary navigation")
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 320, height: 800, deviceScaleFactor: 1, mobile: true })
+    const mobile = await page.evaluate(`(() => {
+      const nav = document.querySelector('nav[aria-label="Main navigation"]')
+      const buttons = [...nav.querySelectorAll('button[data-section]')].slice(0, 3)
+      const navRect = nav.getBoundingClientRect()
+      return {
+        destinations: buttons.map((button) => [button.dataset.section, button.getAttribute('aria-label')]),
+        overflow: getComputedStyle(nav).overflowX,
+        canScroll: nav.scrollWidth > nav.clientWidth,
+        primaryVisible: buttons.every((button) => button.getBoundingClientRect().right <= navRect.right),
+      }
+    })()`)
+    if (JSON.stringify(mobile.destinations) !== JSON.stringify(expected) || mobile.overflow !== "auto" || !mobile.canScroll || !mobile.primaryVisible) {
+      throw new Error(`The primary mobile destinations did not fit or scroll as expected: ${JSON.stringify(mobile)}.`)
+    }
+    for (const [section, label] of expected) {
+      await page.evaluate(`document.querySelector('[data-section="${section}"]').click()`)
+      await page.waitFor(`document.querySelector('h1')?.textContent === ${JSON.stringify(label)}`, `${label} on mobile`)
+    }
+
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
+    const desktop = await page.evaluate(`(() => {
+      const nav = document.querySelector('nav[aria-label="Main navigation"]')
+      return {
+        destinations: [...nav.querySelectorAll('button[data-section]')].slice(0, 3).map((button) => [button.dataset.section, button.getAttribute('aria-label')]),
+        direction: getComputedStyle(nav).flexDirection,
+      }
+    })()`)
+    if (JSON.stringify(desktop.destinations) !== JSON.stringify(expected) || desktop.direction !== "column") {
+      throw new Error(`The primary desktop destinations were not exposed in the sidebar: ${JSON.stringify(desktop)}.`)
+    }
+    console.log("PASS Chromium navigation fixture: Streaming, Library, and Add to Library open independently at 320px; the mobile rail scrolls; desktop keeps a vertical sidebar. Synthetic account only.")
   } finally {
     await page.close()
   }
@@ -451,6 +497,7 @@ try {
   await testPlayableSource(9222)
   await testPlayableHlsSource(9222)
   await testMixedContentGuidance(9222)
+  await testPrimaryDestinations(9222)
   await testJellyfinProfileLibrary(9222)
   await testSeerrProfileRequests(9222)
   console.log("The unsupported-format message remains covered by playback-compatibility and player component tests; this smoke does not infer codec support from a URL.")
