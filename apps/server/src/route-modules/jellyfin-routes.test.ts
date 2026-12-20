@@ -52,6 +52,7 @@ describe("Jellyfin profile library route", () => {
     const response = await app.inject({ url: `/v1/profiles/${profileId}/jellyfin/library` })
     expect(response.statusCode).toBe(200)
     expect(response.json()).toEqual({
+      state: "ready",
       items: [{ id: "jellyfin:one", type: "movie", name: "Fixture" }],
     })
     expect(response.body).not.toContain("server-only-fixture-token")
@@ -71,6 +72,29 @@ describe("Jellyfin profile library route", () => {
 
     const response = await app.inject({ url: `/v1/profiles/${profileId}/jellyfin/library` })
     expect(response.statusCode).toBe(404)
+  })
+
+  it("distinguishes an enabled adapter with an unlinked profile", async () => {
+    const app = Fastify()
+    await app.register(sensible)
+    const adapter = new JellyfinLibraryAdapter(
+      "https://jellyfin.example.test",
+      "fixture-library-one",
+      async () => null,
+      async () => {
+        throw new Error("a profile without a grant must not fetch")
+      },
+    )
+    registerJellyfinRoutes(app, {
+      auth: {} as Auth,
+      db: {} as Database,
+      jellyfin: adapter,
+    } as RouteContext)
+    apps.push(app)
+
+    const response = await app.inject({ url: `/v1/profiles/${profileId}/jellyfin/library` })
+    expect(response.statusCode).toBe(200)
+    expect(response.json()).toEqual({ state: "profile-unlinked", items: [] })
   })
 
   it("returns a generic upstream error without exposing credential-bearing diagnostics", async () => {

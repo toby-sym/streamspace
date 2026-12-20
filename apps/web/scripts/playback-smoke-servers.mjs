@@ -216,7 +216,10 @@ const apiServer = makeServer(async (request, response) => {
           id: "local-playback-smoke-household",
           name: "Local Playback Smoke",
           role: "owner",
-          profiles: [{ id: "local-playback-smoke-profile", name: "Fixture Profile", isKids: false }],
+          profiles: [
+            { id: "local-playback-smoke-profile", name: "Fixture Profile", isKids: false },
+            { id: "local-playback-smoke-profile-two", name: "Fixture Profile Two", isKids: false },
+          ],
         },
       ],
     })
@@ -225,6 +228,21 @@ const apiServer = makeServer(async (request, response) => {
 
   if (url.pathname.endsWith("/addons")) {
     json(response, { addons })
+    return
+  }
+  const jellyfinProfile = url.pathname.match(/^\/v1\/profiles\/([^/]+)\/jellyfin\/library$/)?.[1]
+  if (jellyfinProfile) {
+    const items =
+      jellyfinProfile === "local-playback-smoke-profile"
+        ? [{ id: "jellyfin:fixture-one", type: "movie", name: "Profile One Jellyfin Fixture" }]
+        : jellyfinProfile === "local-playback-smoke-profile-two"
+          ? [{ id: "jellyfin:fixture-two", type: "movie", name: "Profile Two Jellyfin Fixture" }]
+          : undefined
+    if (!items) {
+      json(response, { message: "Forbidden" }, 403)
+      return
+    }
+    json(response, { state: "ready", items })
     return
   }
   if (url.pathname.endsWith("/progress/operations")) {

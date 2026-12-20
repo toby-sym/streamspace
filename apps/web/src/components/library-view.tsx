@@ -24,6 +24,7 @@ import { PageHeader, pageClassName } from "./ui/page"
 import { Select } from "./ui/select"
 import { EmptyState } from "./ui/empty-state"
 import { PosterArtwork } from "./poster-artwork"
+import { JellyfinLibraryPreview } from "./jellyfin-library-preview"
 
 type Filter = "all" | "movie" | "series"
 
@@ -171,6 +172,8 @@ export function LibraryView({
         title="Library"
         description={profileName ? `Saved movies and series for ${profileName}.` : "Movies and series saved to this profile."}
       />
+
+      <JellyfinLibraryPreview profileId={profileId} />
 
       <div ref={libraryControlsRef} className="flex flex-wrap gap-3">
         <Select

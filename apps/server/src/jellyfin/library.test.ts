@@ -75,7 +75,7 @@ describe("Jellyfin library adapter", () => {
       async () => null,
       fetchImpl,
     )
-    await expect(adapter.listMovies("profile-unlinked")).resolves.toEqual([])
+    await expect(adapter.listMovies("profile-unlinked")).resolves.toBeNull()
     expect(fetchImpl).not.toHaveBeenCalled()
   })
 
