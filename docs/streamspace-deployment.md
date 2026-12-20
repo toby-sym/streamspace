@@ -164,6 +164,17 @@ values in Git, build arguments, screenshots, webhook URLs, or chat.
 | `STREAMSPACE_RELEASE_VERSION` | Optional display/version value; use the exact release version when one exists. |
 | `TRAKT_CLIENT_ID`, `TRAKT_CLIENT_SECRET`, `SIMKL_CLIENT_ID` | Optional integration credentials; omit until needed. |
 
+For a visible web-build revision, Coolify must make its predefined
+`SOURCE_COMMIT` available during the build. In **Advanced > Build**, set
+**Source commit availability** to **Available during build**. Compose passes
+that value only as the Docker build argument `RELEASE_REVISION`; the web About
+screen shows its short revision. If it is absent or malformed, the UI shows
+`Unavailable`. This is build metadata, not a credential or runtime environment
+dump. Coolify excludes `SOURCE_COMMIT` from builds by default to preserve cache
+reuse, so this setting is required for the About revision to match the source.
+See Coolify's [Docker Compose build settings](https://coolify.io/docs/applications/builds/docker-compose)
+and [Advanced build configuration](https://coolify.io/docs/applications/configuration/advanced).
+
 Generate new values directly in a trusted shell or secret manager, then paste
 them into Coolify's secret fields:
 

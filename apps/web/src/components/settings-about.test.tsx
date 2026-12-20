@@ -51,6 +51,7 @@ describe("Streamspace about settings", () => {
     expect(host.textContent).not.toContain("built on the Conduit project")
     expect(host.textContent).toContain("ApplicationStreamspace")
     expect(host.textContent).toContain("VersionDevelopment build")
+    expect(host.textContent).toContain("RevisionUnavailable")
     expect(host.querySelector('a[href="https://github.com/toby-sym/streamspace"]')).not.toBeNull()
     expect(
       host.querySelector('a[href="https://github.com/davidvanderklay/conduit"]'),

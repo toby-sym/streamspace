@@ -14,8 +14,6 @@ RUN pnpm --filter @conduit/server build \
     && pnpm --filter @conduit/server deploy --prod --legacy /prod/server
 
 FROM dependencies AS web-build
-ARG RELEASE_VERSION=development
-ENV VITE_RELEASE_VERSION=$RELEASE_VERSION
 RUN pnpm --filter conduit --filter @conduit/web... install --frozen-lockfile
 COPY apps/web apps/web
 COPY packages/core packages/core
@@ -23,6 +21,10 @@ RUN apk add --no-cache curl build-base pkgconf openssl-dev
 RUN curl https://sh.rustup.rs -sSf | sh -s -- -y --profile minimal --target wasm32-unknown-unknown
 ENV PATH="/root/.cargo/bin:${PATH}"
 RUN cargo install wasm-pack --locked
+ARG RELEASE_VERSION=development
+ARG RELEASE_REVISION=development
+ENV VITE_RELEASE_VERSION=$RELEASE_VERSION
+ENV VITE_RELEASE_REVISION=$RELEASE_REVISION
 RUN pnpm core:build && pnpm --filter @conduit/web build
 
 FROM nginx:1.31-alpine AS web

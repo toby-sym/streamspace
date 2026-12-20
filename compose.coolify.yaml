@@ -21,6 +21,7 @@ services:
       target: server
       args:
         RELEASE_VERSION: ${STREAMSPACE_RELEASE_VERSION:-development}
+        RELEASE_REVISION: ${SOURCE_COMMIT:-development}
     restart: unless-stopped
     environment:
       NODE_ENV: production
@@ -57,6 +58,7 @@ services:
       target: web-coolify
       args:
         RELEASE_VERSION: ${STREAMSPACE_RELEASE_VERSION:-development}
+        RELEASE_REVISION: ${SOURCE_COMMIT:-development}
     restart: unless-stopped
     expose:
       - "8080"

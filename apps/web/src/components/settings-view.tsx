@@ -37,7 +37,7 @@ import {
   type Profile,
 } from "../lib/api"
 import { API_URL, authClient } from "../lib/auth"
-import { CLIENT_BUILD_VERSION } from "../lib/build-info"
+import { CLIENT_BUILD_REVISION, CLIENT_BUILD_VERSION } from "../lib/build-info"
 import { isDesktop, prepareNativeTextSave } from "../lib/desktop"
 import {
   connectApiKey,
@@ -1299,6 +1299,7 @@ function AboutSettings() {
           <Stat label="Application" value="Streamspace" />
           <Stat label="Client" value={isDesktop() ? "Desktop" : "Web"} />
           <Stat label="Version" value={CLIENT_BUILD_VERSION} />
+          <Stat label="Revision" value={CLIENT_BUILD_REVISION} />
         </div>
       </Section>
     </div>
