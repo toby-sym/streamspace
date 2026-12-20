@@ -56,7 +56,8 @@ async function waitForServer(): Promise<void> {
     } catch { /* server is still starting */ }
     await delay(1_000)
   }
-  throw new Error("Jellyfin did not become ready within 90 seconds")
+  const state = await run("docker", ["inspect", "--format", "{{.State.Status}} exit={{.State.ExitCode}}", container], { quiet: true }).catch(() => "unavailable")
+  throw new Error(`Jellyfin did not become ready within 90 seconds (container ${state})`)
 }
 
 const port = Number(process.env.JELLYFIN_SMOKE_PORT ?? "18096")
@@ -94,6 +95,8 @@ try {
 
   const mediaA = join(directory, "profile-a")
   const mediaB = join(directory, "profile-b")
+  const runnerUid = await run("id", ["-u"])
+  const runnerGid = await run("id", ["-g"])
   await Promise.all([mkdir(mediaA), mkdir(mediaB), mkdir(join(directory, "config")), mkdir(join(directory, "cache"))])
   await run("ffmpeg", [
     "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=black:s=320x240:r=24:d=6",
@@ -106,7 +109,7 @@ try {
   networkCreated = true
   await run("docker", ["pull", image])
   await run("docker", [
-    "run", "--detach", "--name", container, "--network", network,
+    "run", "--detach", "--name", container, "--user", `${runnerUid}:${runnerGid}`, "--network", network,
     "--publish", `127.0.0.1:${port}:8096`, "--log-driver", "none",
     "--mount", `type=bind,source=${join(directory, "config")},target=/config`,
     "--mount", `type=bind,source=${join(directory, "cache")},target=/cache`,
