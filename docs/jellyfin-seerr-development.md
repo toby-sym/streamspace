@@ -289,14 +289,25 @@ shared server-side API-key design. Do not assume Streamspace can access
 Coolify's private service network until the actual resource/network
 configuration is checked.
 
-The current Streamspace read adapter authenticates to Seerr with a single
-server-side `X-Api-Key` and selects `/api/v1/user/{mapped-user-id}/requests`
-from a server-side profile mapping. Streamspace login and profile ownership
-are checked before each route call, and the key/user ID are not sent to the
-browser. This still means upstream reads use one shared Seerr API credential;
-it is not a per-user Seerr session. Replacing that with per-user credentials
-or a supported least-privilege identity model is a separate auth-design
-decision before claiming the requested no-shared-admin request path.
+Seerr documents both API-key and session-cookie authentication. Its
+`GET /api/v1/request` endpoint returns all requests to `ADMIN` or
+`MANAGE_REQUESTS` users, and only the logged-in user's requests otherwise.
+The disposable auth smoke now exercises a test-only profile-to-session
+resolver: it validates `/api/v1/auth/me` against the mapped Seerr user, reads
+the own-user list with that user's cookie, and rejects unmapped profiles,
+profile/session mismatches, stale-cookie failures, and cross-user filtering.
+It keeps session cookies inside the CI script and never returns them to a
+browser. An invalid cookie simulates an expired session; the test does not
+wait out Seerr's real session lifetime.
+
+The production Streamspace read adapter still authenticates with one
+server-side `X-Api-Key` and uses a profile mapping to request a user-specific
+list. That key is not sent to the browser, but this is not a per-user Seerr
+session. The disposable spike proves Seerr supports profile-bound reads with
+individual sessions; it does not introduce a production credential storage
+or account-linking model. Choosing how a Streamspace profile securely links,
+refreshes, revokes, and recovers its own Seerr session remains a design
+decision before changing production auth.
 
 Official API references: [Jellyfin authentication](https://kotlin-sdk.jellyfin.org/guide/authentication.html),
 [Jellyfin API SDK](https://typescript-sdk.jellyfin.org/),

@@ -370,6 +370,39 @@ def create_local_user(
     return user["id"], session_cookie(set_cookies)
 
 
+def read_requests_for_profile(
+    probe: str,
+    profile_id: str,
+    profile_sessions: dict[str, tuple[int, str]],
+) -> tuple[str, int]:
+    """Test-only profile-bound adapter using each user's Seerr session cookie."""
+    binding = profile_sessions.get(profile_id)
+    if binding is None:
+        return "profile-unlinked", 0
+    expected_user_id, cookie = binding
+    auth_status, user, _ = json_request(
+        SEERR_URL,
+        "/api/v1/auth/me",
+        cookie=cookie,
+        probe_container=probe,
+    )
+    if auth_status in (401, 403):
+        return "session-unavailable", 0
+    if auth_status != 200 or not isinstance(user, dict) or user.get("id") != expected_user_id:
+        return "profile-session-mismatch", 0
+    status, result, _ = json_request(
+        SEERR_URL,
+        "/api/v1/request?take=10&skip=0&filter=all",
+        cookie=cookie,
+        probe_container=probe,
+    )
+    if status in (401, 403):
+        return "session-unavailable", 0
+    if status != 200 or not isinstance(result, dict) or not isinstance(result.get("results"), list):
+        return "read-unavailable", 0
+    return "ready", len(result["results"])
+
+
 def start_arr_service(
     service: dict[str, Any], container: str, root: Path, network: str
 ) -> tuple[str, Path, Path]:
@@ -676,8 +709,8 @@ def main() -> None:
             configure_seerr_arr(probe, owner_cookie, service, arr_url, api_key)
 
         # The real Seerr container is isolated from the public network, and no
-        # search or permitted request is sent. Only the permission-denied POST
-        # below is allowed to reach Seerr's request route.
+        # No catalog or media request is sent. The only request write below is
+        # a permission-denied probe that Seerr rejects before metadata lookup.
         unauthed, _, _ = json_request(
             SEERR_URL, "/api/v1/user", probe_container=probe
         )
@@ -715,14 +748,27 @@ def main() -> None:
             )
             if me.get("id") != seerr_user_id or me.get("permissions") != expected_permissions:
                 raise RuntimeError("Seerr profile mapping returned the wrong user or permissions")
-            own_requests = api_cookie(
-                SEERR_URL,
-                "/api/v1/request?take=10&skip=0&filter=all",
-                cookie,
-                probe_container=probe,
-            )
-            if not isinstance(own_requests, dict) or not isinstance(own_requests.get("results"), list):
-                raise RuntimeError("Seerr did not return the mapped user's request list")
+            state, _count = read_requests_for_profile(probe, profile_id, profile_to_seerr)
+            if state != "ready":
+                raise RuntimeError("Per-profile Seerr session could not read its own request list")
+
+        unlinked, _ = read_requests_for_profile(probe, "fixture-profile-unmapped", profile_to_seerr)
+        if unlinked != "profile-unlinked":
+            raise RuntimeError("Unmapped Streamspace profile was not rejected locally")
+        mismatched, _ = read_requests_for_profile(
+            probe,
+            "fixture-profile-mismatched",
+            {"fixture-profile-mismatched": (request_id, denied_cookie)},
+        )
+        if mismatched != "profile-session-mismatch":
+            raise RuntimeError("Mismatched Seerr session reached the request-list path")
+        expired, _ = read_requests_for_profile(
+            probe,
+            "fixture-profile-expired",
+            {"fixture-profile-expired": (request_id, "connect.sid=invalid-session-fixture")},
+        )
+        if expired != "session-unavailable":
+            raise RuntimeError("Invalid/stale Seerr session was not rejected before reading")
 
         cross_status, _, _ = json_request(
             SEERR_URL,
@@ -774,7 +820,7 @@ def main() -> None:
             raise RuntimeError("Seerr remained reachable after its disposable container stopped")
 
         print(
-            "Seerr smoke passed: supported Jellyfin owner setup, two profile-mapped local sessions, correct per-user permissions, own request lists, cross-user denial, request-permission denial before metadata lookup, Sonarr/Radarr root and quality profiles visible through Seerr, no content request submitted, and private unavailable behavior."
+            "Seerr smoke passed: supported Jellyfin owner setup, two profile-bound local sessions reading their own lists, unmapped/mismatched/stale sessions rejected, cross-user list denial, request-permission denial before metadata lookup, Sonarr/Radarr root and quality profiles visible through Seerr, no accepted content request, and private unavailable behavior."
         )
     except Exception:
         for container in (seerr, probe):
