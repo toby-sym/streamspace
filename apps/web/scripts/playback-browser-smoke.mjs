@@ -206,6 +206,109 @@ async function testPlayableSource(port) {
   }
 }
 
+async function selectProfile(page, currentProfileName, nextProfileName) {
+  await page.evaluate(`(() => {
+    const button = document.querySelector(${JSON.stringify(`[aria-label="Switch profile, current profile ${currentProfileName}"]`)})
+    if (!button) throw new Error('The expected fixture profile switcher was unavailable.')
+    button.click()
+  })()`)
+  await page.waitFor(
+    `Boolean([...document.querySelectorAll('[role="option"]')].find((candidate) => candidate.textContent.includes(${JSON.stringify(nextProfileName)})))`,
+    `${nextProfileName} in the profile switcher`,
+  )
+  await page.evaluate(`(() => {
+    const option = [...document.querySelectorAll('[role="option"]')].find((candidate) => candidate.textContent.includes(${JSON.stringify(nextProfileName)}))
+    if (!option) throw new Error('The requested fixture profile was unavailable.')
+    option.click()
+  })()`)
+  await page.waitFor(
+    `Boolean(document.querySelector(${JSON.stringify(`[aria-label="Switch profile, current profile ${nextProfileName}"]`)}))`,
+    `${nextProfileName} becoming the active profile`,
+  )
+}
+
+async function openFixturePlayer(page) {
+  await searchForFixture(page)
+  await selectSource(page, "Generated H.264/AAC HTTPS fixture")
+  await page.waitFor(
+    `(() => { const video = document.querySelector('video'); return video && video.readyState >= 2 && !video.paused && video.videoWidth > 0 && video.currentTime > 0.4 })()`,
+    "the synthetic H.264/AAC clip decoding in the Streamspace player",
+    30_000,
+  )
+}
+
+async function saveFixturePosition(page, profileId, positionSeconds) {
+  await page.evaluate(`(() => {
+    const video = document.querySelector('video')
+    video.currentTime = ${positionSeconds}
+  })()`)
+  await page.waitFor(
+    `document.querySelector('video').currentTime >= ${positionSeconds - 0.2}`,
+    `seeking the synthetic clip to ${positionSeconds} seconds`,
+  )
+  await page.evaluate("document.querySelector('video').pause()")
+  const saved = await page.waitFor(
+    `fetch('https://api.streamspace.test:3003/v1/profiles/${profileId}/progress/local-playback-smoke-episode').then((response) => response.json()).then((payload) => payload.item && payload.item.positionMs >= ${Math.round((positionSeconds - 0.4) * 1000)})`,
+    `the fixture API to store the ${positionSeconds}-second profile checkpoint`,
+  )
+  if (!saved) throw new Error(`Profile ${profileId} did not save its fixture checkpoint.`)
+}
+
+async function assertFixtureResume(page, profileId, expectedSeconds, toleranceSeconds = 2) {
+  await page.waitFor(
+    `fetch('https://api.streamspace.test:3003/v1/profiles/${profileId}/progress/local-playback-smoke-episode').then((response) => response.json()).then((payload) => payload.item && Math.abs(payload.item.positionMs / 1000 - ${expectedSeconds}) <= ${toleranceSeconds})`,
+    `the saved profile ${profileId} checkpoint`,
+  )
+  await page.waitFor(
+    `(() => { const video = document.querySelector('video'); return video && video.readyState >= 2 && video.videoWidth > 0 && Math.abs(video.currentTime - ${expectedSeconds}) <= ${toleranceSeconds} })()`,
+    "the resumed synthetic clip to load",
+    30_000,
+  )
+  const resumedAt = await page.evaluate("document.querySelector('video').currentTime")
+  if (Math.abs(resumedAt - expectedSeconds) > toleranceSeconds) {
+    throw new Error(`Profile resume was ${resumedAt.toFixed(1)}s; expected about ${expectedSeconds}s.`)
+  }
+}
+
+async function testProfileScopedPlaybackResume(port) {
+  const page = await openPage(port)
+  const profileOne = "local-playback-smoke-profile"
+  const profileTwo = "local-playback-smoke-profile-two"
+  try {
+    await openFixturePlayer(page)
+    await saveFixturePosition(page, profileOne, 8)
+    await page.evaluate("location.reload()")
+    await page.waitFor("Boolean(document.querySelector('input[aria-label=\"Search or paste a link\"]'))", "the reloaded Streamspace app")
+    await selectProfile(page, "Fixture Profile", "Fixture Profile Two")
+    await openFixturePlayer(page)
+    const profileTwoStart = await page.evaluate("document.querySelector('video').currentTime")
+    if (profileTwoStart > 2.5) {
+      throw new Error(`Profile Two inherited Profile One's saved position (${profileTwoStart.toFixed(1)}s).`)
+    }
+    await saveFixturePosition(page, profileTwo, 17)
+
+    await page.evaluate("location.reload()")
+    await page.waitFor("Boolean(document.querySelector('input[aria-label=\"Search or paste a link\"]'))", "the app reloaded with Profile Two active")
+    await openFixturePlayer(page)
+    await assertFixtureResume(page, profileTwo, 17)
+
+    await selectProfile(page, "Fixture Profile Two", "Fixture Profile")
+    await openFixturePlayer(page)
+    await assertFixtureResume(page, profileOne, 8)
+
+    const first = await page.evaluate(`fetch('https://api.streamspace.test:3003/v1/profiles/${profileOne}/progress/local-playback-smoke-episode').then((response) => response.json()).then((payload) => payload.item.positionMs)`)
+    const second = await page.evaluate(`fetch('https://api.streamspace.test:3003/v1/profiles/${profileTwo}/progress/local-playback-smoke-episode').then((response) => response.json()).then((payload) => payload.item.positionMs)`)
+    if (first < 7_000 || first > 10_000 || second < 16_000 || second > 20_000 || second - first < 5_000) {
+      throw new Error("The fixture did not retain distinct saved positions for both profiles.")
+    }
+    console.log(
+      `PASS Chromium Streamspace player: generated H.264/AAC decode, seek and profile-scoped resume across reloads (Profile One ${Math.round(first / 1000)}s; Profile Two ${Math.round(second / 1000)}s). Progress used an in-memory test API fixture, not PostgreSQL or Jellyfin playback.`,
+    )
+  } finally {
+    await page.close()
+  }
+}
+
 async function testPlayableHlsSource(port) {
   const page = await openPage(port)
   try {
@@ -484,7 +587,9 @@ try {
   children.push(fixtures)
   await Promise.all([waitForPort(3001, fixtures, "Media fixture"), waitForPort(3002, fixtures, "Add-on fixture"), waitForPort(3003, fixtures, "API fixture"), waitForPort(3004, fixtures, "HTTP media fixture")])
 
-  const vite = run("pnpm", ["run", "dev", "--host", "127.0.0.1", "--port", "3000", "--strictPort"], { cwd: appDir, env })
+  // Run the installed workspace CLI directly so this smoke doesn't trigger
+  // pnpm's auto-install/store setup while starting an already-installed app.
+  const vite = run(join(appDir, "../../node_modules/.bin/vp"), ["dev", "--host", "127.0.0.1", "--port", "3000", "--strictPort"], { cwd: appDir, env })
   children.push(vite)
   await waitForPort(3000, vite, "Vite dev server")
 
@@ -497,6 +602,7 @@ try {
   children.push(chrome)
   await waitForDevTools(9222, chrome)
   await testPlayableSource(9222)
+  await testProfileScopedPlaybackResume(9222)
   await testPlayableHlsSource(9222)
   await testMixedContentGuidance(9222)
   await testPrimaryDestinations(9222)

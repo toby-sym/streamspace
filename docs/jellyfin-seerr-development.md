@@ -64,23 +64,30 @@ Jellyfin API and authenticated range check on an isolated runner. It does not
 prove Streamspace browser playback, Safari behavior, a media relay, or saved
 progress persistence.
 
+The Chromium player smoke separately decodes and seeks a locally generated
+H.264/AAC MP4 through the normal web player, then reloads the app and verifies
+two synthetic profiles keep distinct resume positions through a disposable
+in-memory API fixture. This exercises browser playback and profile-scoped
+resume behavior only. It does not use Jellyfin's media bytes or database and
+does not prove that Streamspace can play a Jellyfin item in a browser.
+
 ## Browser playback decision
 
 The real Jellyfin UI remains a read-only preview. Its server endpoint returns
 only the capability label; it deliberately discards source IDs, media paths,
 URLs, and required headers. The preview rows are not connected to the web
-player. The existing browser-player smoke exercises the generic player with
-local synthetic sources, separately from Jellyfin.
+player. The browser-player smoke exercises the generic player with local
+synthetic sources, separately from Jellyfin. Its media fixture serves the
+generated file directly to Chromium; the progress fixture is in-memory.
 
 A test-only same-origin relay could prove that the browser decodes fixture
-bytes while a harness holds a disposable Jellyfin grant. It would not prove
-that the current Streamspace login, profile mapping, or production playback
-path delivers Jellyfin media: no such production delivery path exists yet.
-Adding a relay just for this test would also change the transport under test.
-Decision: do not add that relay or claim an in-browser Jellyfin integration
-test. Keep the current explicit “playback not connected” UI. Revisit browser
-playback after the app has a reviewed profile grant and media-delivery design;
-then test the real player and profile progress end to end.
+bytes while a harness holds a disposable Jellyfin grant. That relay is not
+implemented. The current test separately verifies generic browser decode/seek
+and profile-scoped progress using local synthetic media and an in-memory API;
+it does not claim an in-browser Jellyfin integration. Keep the explicit
+“playback not connected” UI until the app has a reviewed profile grant and
+media-delivery design, then test Jellyfin media and profile progress end to
+end.
 
 For a manual local run, the equivalent requirements are a Docker host with
 8 GiB free at its Docker data root and `ffmpeg`, Node/pnpm dependencies, and
