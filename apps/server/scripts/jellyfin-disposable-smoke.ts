@@ -52,7 +52,12 @@ async function waitForServer(): Promise<void> {
   for (let attempt = 0; attempt < 90; attempt += 1) {
     try {
       const response = await fetch(`${baseUrl}/System/Info/Public`, { signal: AbortSignal.timeout(1_000) })
-      if (response.ok) return
+      await response.arrayBuffer()
+      if (response.ok) {
+        const startup = await fetch(`${baseUrl}/Startup/User`, { signal: AbortSignal.timeout(1_000) })
+        await startup.arrayBuffer()
+        if (startup.ok) return
+      }
     } catch { /* server is still starting */ }
     await delay(1_000)
   }
@@ -124,7 +129,6 @@ try {
   containerCreated = true
   await waitForServer()
 
-  await json("/Startup/User")
   const ownerPassword = randomBytes(32).toString("base64url")
   await request("/Startup/User", { method: "POST", body: JSON.stringify({ Name: "streamspace-smoke-owner", Password: ownerPassword }) })
   await request("/Startup/Complete", { method: "POST", body: "{}" })
