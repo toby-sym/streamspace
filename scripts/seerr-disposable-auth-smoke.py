@@ -100,15 +100,18 @@ def session_cookie(set_cookies: list[str]) -> str:
 
 def wait_for(base_url: str, path: str, label: str, timeout: int = 120) -> None:
     deadline = time.monotonic() + timeout
+    last_status: int | None = None
     while time.monotonic() < deadline:
         try:
             status, _, _ = open_local(f"{base_url}{path}", timeout=2)
+            last_status = status
             if status == 200:
                 return
         except (urllib.error.URLError, TimeoutError):
             pass
         time.sleep(2)
-    raise RuntimeError(f"Disposable {label} did not become ready")
+    detail = f"last HTTP status {last_status}" if last_status is not None else "no HTTP response"
+    raise RuntimeError(f"Disposable {label} did not become ready ({detail})")
 
 
 def api_cookie(
@@ -253,13 +256,19 @@ def main() -> None:
             internal,
             "--network-alias",
             "seerr",
+            "--publish",
+            f"127.0.0.1::{SEERR_PORT}",
             "--env",
             "TZ=Etc/UTC",
             "--volume",
             f"{seerr_config}:/app/config",
             SEERR_IMAGE,
         )
-        seerr_url = f"http://{container_ip(seerr, internal)}:{SEERR_PORT}"
+        published = docker("port", seerr, f"{SEERR_PORT}/tcp").splitlines()
+        if len(published) != 1 or not published[0].startswith("127.0.0.1:"):
+            raise RuntimeError("Disposable Seerr did not bind only to runner loopback")
+        seerr_port = int(published[0].rsplit(":", 1)[1])
+        seerr_url = f"http://127.0.0.1:{seerr_port}"
         wait_for(seerr_url, "/api/v1/status", "Seerr")
 
         # Use the supported Seerr/Jellyfin owner sign-in, not an API key.
@@ -342,9 +351,8 @@ def main() -> None:
         if denied_status != 403:
             raise RuntimeError("Seerr did not deny the no-permission request before metadata lookup")
 
-        published = docker("port", seerr)
-        if published:
-            raise RuntimeError("Disposable Seerr unexpectedly published a host port")
+        if docker("port", seerr, f"{SEERR_PORT}/tcp") != published[0]:
+            raise RuntimeError("Disposable Seerr loopback binding changed during the smoke")
         attached_networks = docker(
             "inspect",
             "--format",
