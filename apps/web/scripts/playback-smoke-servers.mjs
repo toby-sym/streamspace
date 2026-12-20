@@ -109,6 +109,7 @@ const addonId = "streamspace.local.playback-smoke"
 const addonName = "Local Playback Smoke Add-on"
 const mediaId = "local-playback-smoke-series"
 const episodeId = "local-playback-smoke-episode"
+const progressByProfile = new Map()
 const manifestUrl = `${addonOrigin}/manifest.json`
 const series = {
   id: mediaId,
@@ -152,6 +153,12 @@ const addons = [
     enabled: true,
   },
 ]
+
+async function readJson(request) {
+  const chunks = []
+  for await (const chunk of request) chunks.push(Buffer.from(chunk))
+  return JSON.parse(Buffer.concat(chunks).toString("utf8"))
+}
 
 function json(response, body, status = 200) {
   response.statusCode = status
@@ -216,7 +223,10 @@ const apiServer = makeServer(async (request, response) => {
           id: "local-playback-smoke-household",
           name: "Local Playback Smoke",
           role: "owner",
-          profiles: [{ id: "local-playback-smoke-profile", name: "Fixture Profile", isKids: false }],
+          profiles: [
+            { id: "local-playback-smoke-profile", name: "Fixture Profile", isKids: false },
+            { id: "local-playback-smoke-profile-two", name: "Second Fixture Profile", isKids: false },
+          ],
         },
       ],
     })
@@ -227,16 +237,48 @@ const apiServer = makeServer(async (request, response) => {
     json(response, { addons })
     return
   }
-  if (url.pathname.endsWith("/progress/operations")) {
-    json(response, { accepted: true, generation: 1, revision: 1 })
+  if (url.pathname === "/__smoke/reset-progress" && request.method === "POST") {
+    progressByProfile.clear()
+    json(response, { reset: true })
     return
   }
-  if (url.pathname.includes("/progress/") && !url.pathname.endsWith("/operations")) {
-    json(response, { item: null })
+  const profileProgress = url.pathname.match(/^\/v1\/profiles\/([^/]+)\/progress(?:\/([^/]+))?$/)
+  if (profileProgress && url.pathname.endsWith("/progress/operations") && request.method === "POST") {
+    const profileId = profileProgress[1]
+    const { operationId, operation } = await readJson(request)
+    if (operation?.type === "upsert" && operation.identity?.videoId) {
+      const key = `${profileId}:${operation.identity.videoId}`
+      const current = progressByProfile.get(key)
+      const revision = (current?.revision ?? 0) + 1
+      progressByProfile.set(key, {
+        ...operation.identity,
+        revision,
+        name: operation.name,
+        ...(operation.poster ? { poster: operation.poster } : {}),
+        ...(operation.videoTitle ? { videoTitle: operation.videoTitle } : {}),
+        positionMs: operation.positionMs,
+        durationMs: operation.durationMs,
+        watched: operation.watched,
+        continueWatching: !operation.watched,
+        ...(operation.playbackSource ? { playbackSource: operation.playbackSource } : {}),
+        updatedAt: new Date().toISOString(),
+      })
+      json(response, { accepted: true, generation: 1, revision, operationId })
+      return
+    }
+    json(response, { accepted: false, generation: 1, revision: 0 })
     return
   }
-  if (url.pathname.includes("/progress")) {
-    json(response, { items: [] })
+  if (profileProgress?.[2]) {
+    const item = progressByProfile.get(`${profileProgress[1]}:${decodeURIComponent(profileProgress[2])}`) ?? null
+    json(response, { item })
+    return
+  }
+  if (profileProgress) {
+    const items = [...progressByProfile.entries()]
+      .filter(([key]) => key.startsWith(`${profileProgress[1]}:`))
+      .map(([, item]) => item)
+    json(response, { items })
     return
   }
   if (url.pathname.endsWith("/queue")) {
