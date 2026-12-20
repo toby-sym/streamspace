@@ -127,7 +127,8 @@ const savedProgress = {
   updatedAt: "2026-12-18T08:00:00.000Z",
   playbackSource: {
     addonId,
-    sourceKey: `url:${expiredMediaUrl}`,
+    // Playback source keys normalize auth-like query values out of saved URLs.
+    sourceKey: `url:${mediaOrigin}/expired.mp4`,
     kind: "url",
   },
 }
