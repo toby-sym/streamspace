@@ -69,7 +69,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" > "$RUNNER_TEMP/android-releases.json"
+          # The public read endpoint includes draft releases; the read-only workflow token omits them.
+          curl --fail --silent --show-error --location \
+            --header 'Accept: application/vnd.github+json' \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+            > "$RUNNER_TEMP/android-releases.json"
           gh api "repos/${GITHUB_REPOSITORY}/git/matching-refs/tags/android/" > "$RUNNER_TEMP/android-tags.json"
           resolved=$(python3 scripts/android_release_version.py \
             --releases "$RUNNER_TEMP/android-releases.json" \
