@@ -37,6 +37,7 @@ describe("AppSidebar", () => {
       ["library", "Library"],
       ["continue", "Continue"],
       ["history", "History"],
+      ["requests", "Requests"],
     ]) {
       const button = nav.querySelector<HTMLButtonElement>(`[data-section="${section}"]`)
       expect(button).not.toBeNull()

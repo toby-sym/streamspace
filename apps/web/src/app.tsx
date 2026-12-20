@@ -56,6 +56,7 @@ import { LazyPageBoundary } from "./components/lazy-page-boundary"
 import type { SettingsPage } from "./components/settings-view"
 import { LibraryView } from "./components/library-view"
 import { CalendarView } from "./components/calendar-view"
+import { RequestsView } from "./components/requests-view"
 import { PosterWatchStatus, PosterWatchStatusProvider } from "./components/poster-watch-status"
 import {
   ContinueWatching,
@@ -157,6 +158,7 @@ const appSections: AppSection[] = [
   "continue",
   "history",
   "calendar",
+  "requests",
   "addons",
   "settings",
   "updates",
@@ -1590,6 +1592,9 @@ function ProfileApp({
           addons={addons.data?.addons ?? []}
           onSelect={(item, videoId) => selectMedia({ item, videoId })}
         />
+      )}
+      {!searchInput && section === "requests" && (
+        <RequestsView key={profile.id} profileId={profile.id} profileName={profile.name} />
       )}
       {!searchInput && section === "addons" && (
         <AddonsView

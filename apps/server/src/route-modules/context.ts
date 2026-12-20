@@ -4,6 +4,7 @@ import type { Database } from "../db/index.js"
 import type { IntegrationSync } from "../integrations/service.js"
 import type { RuntimeAuthSettings } from "../instance-auth.js"
 import type { JellyfinLibraryAdapter } from "../jellyfin/library.js"
+import type { SeerrClient } from "../seerr/client.js"
 
 export interface RouteContext {
   auth: Auth
@@ -14,6 +15,8 @@ export interface RouteContext {
   integrations?: IntegrationSync
   /** Opt-in only; absence leaves the Jellyfin route unregistered. */
   jellyfin?: JellyfinLibraryAdapter
+  /** Absent unless the server operator explicitly constructs a Seerr client. */
+  seerr?: SeerrClient
 }
 
 export interface SessionUser {

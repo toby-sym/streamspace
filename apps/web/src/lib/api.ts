@@ -141,6 +141,21 @@ export interface PlayerArtwork {
   poster?: string
 }
 
+export type SeerrRequestPreview =
+  | { state: "profile-unlinked" }
+  | {
+      state: "ready"
+      items: Array<{
+        id: number
+        type: "movie" | "series"
+        title: string
+        overview?: string
+        availability: "unknown" | "pending" | "processing" | "partially-available" | "available" | "deleted"
+        requestStatus: "not-requested" | "pending-approval" | "approved" | "declined" | "unknown"
+      }>
+      hasMore: boolean
+    }
+
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = requestHeaders(init)
   const response = await fetch(`${API_URL}${path}`, {
@@ -150,9 +165,16 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   })
   if (!response.ok) {
     const message = await response.text()
-    throw new Error(message || `Request failed with ${response.status}`)
+    throw new ApiError(response.status, message || `Request failed with ${response.status}`)
   }
   return response.status === 204 ? (undefined as T) : ((await response.json()) as T)
+}
+
+export class ApiError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message)
+    this.name = "ApiError"
+  }
 }
 
 /** Pulls the server's `message` out of a failed `api` call. */
