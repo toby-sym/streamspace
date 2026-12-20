@@ -118,15 +118,18 @@ export class SeerrClient {
     }
 
     const requestStatusByItem = new Map<string, SeerrRequestStatus>()
+    const requestStatusById = new Map<number, SeerrRequestStatus[]>()
     for (const value of requestsResponse.results) {
       if (!isSeerrRequestDto(value) || !isObject(value.media)) continue
       const media = value.media as SeerrMediaDto
       const type = seerrType(value.type) ?? seerrType(media.mediaType)
-      if (!type || !positiveInteger(media.tmdbId)) continue
-      requestStatusByItem.set(
-        itemKey(type, media.tmdbId),
-        requestStatus(value.status),
-      )
+      if (!positiveInteger(media.tmdbId)) continue
+      const status = requestStatus(value.status)
+      if (type) {
+        requestStatusByItem.set(itemKey(type, media.tmdbId), status)
+      } else {
+        requestStatusById.set(media.tmdbId, [...(requestStatusById.get(media.tmdbId) ?? []), status])
+      }
     }
 
     const rawResults = searchResponse.results
@@ -134,12 +137,27 @@ export class SeerrClient {
       typeof searchResponse.totalResults === "number" && Number.isFinite(searchResponse.totalResults)
         ? Math.max(0, searchResponse.totalResults)
         : rawResults.length
+    const searchTypesById = new Map<number, Set<string>>()
+    for (const value of rawResults) {
+      if (!isSeerrSearchItemDto(value) || !positiveInteger(value.id)) continue
+      const type = seerrType(value.mediaType)
+      if (!type) continue
+      const types = searchTypesById.get(value.id) ?? new Set<string>()
+      types.add(type)
+      searchTypesById.set(value.id, types)
+    }
     const items = rawResults.slice(0, 20).flatMap((value) => {
       if (!isSeerrSearchItemDto(value) || !positiveInteger(value.id)) return []
       const type = seerrType(value.mediaType)
       const title = nonEmptyString(value.title) ? value.title : value.name
       if (!type || !nonEmptyString(title)) return []
       const mediaInfo = isObject(value.mediaInfo) ? (value.mediaInfo as SeerrMediaInfoDto) : undefined
+      const typedRequest = requestStatusByItem.get(itemKey(type, value.id))
+      const untypedRequests = requestStatusById.get(value.id)
+      const fallbackRequest =
+        untypedRequests && searchTypesById.get(value.id)?.size === 1
+          ? singleRequestStatus(untypedRequests)
+          : undefined
       return [
         {
           id: value.id,
@@ -147,21 +165,13 @@ export class SeerrClient {
           title: title.trim().slice(0, 300),
           ...(nonEmptyString(value.overview) ? { overview: value.overview.trim().slice(0, 500) } : {}),
           availability: availability(mediaInfo?.status),
-          requestStatus: requestStatusByItem.get(itemKey(type, value.id)) ?? "not-requested",
+          requestStatus:
+            typedRequest ??
+            fallbackRequest ??
+            (untypedRequests || requestPagesFor(requestsResponse) > 1 ? "unknown" : "not-requested"),
         },
       ]
     })
-
-    const pageInfo = isObject(requestsResponse.pageInfo) ? requestsResponse.pageInfo : undefined
-    const requestPages =
-      pageInfo && typeof pageInfo.pages === "number" && Number.isFinite(pageInfo.pages)
-        ? pageInfo.pages
-        : 1
-    for (const item of items) {
-      if (item.requestStatus === "not-requested" && requestPages > 1) {
-        item.requestStatus = "unknown"
-      }
-    }
 
     return { state: "ready", items, hasMore: totalResults > 20 }
   }
@@ -188,6 +198,18 @@ export class SeerrClient {
       throw new Error("Seerr returned an invalid response")
     }
   }
+}
+
+function requestPagesFor(value: SeerrUserRequestsDto): number {
+  if (!isObject(value.pageInfo)) return 1
+  return typeof value.pageInfo.pages === "number" && Number.isFinite(value.pageInfo.pages)
+    ? value.pageInfo.pages
+    : 1
+}
+
+function singleRequestStatus(statuses: SeerrRequestStatus[]): SeerrRequestStatus | undefined {
+  const unique = [...new Set(statuses)]
+  return unique.length === 1 ? unique[0] : "unknown"
 }
 
 async function readBoundedText(response: Response, limit: number): Promise<string> {
