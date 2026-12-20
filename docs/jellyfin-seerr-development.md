@@ -44,9 +44,12 @@ This is a fail-closed runner-headroom threshold; it is not a claim about
 Jellyfin's exact minimum disk requirement. If the runner fails the preflight,
 the image pull is not attempted.
 
-The script generates a short H.264/AAC MP4, uses an isolated internal Docker
-network with only `127.0.0.1` published to the runner, and creates fresh
-server configuration, owner/user credentials, and libraries. It tests:
+The script generates a short H.264/AAC MP4, uses a disposable Docker bridge
+with only `127.0.0.1` published to the runner, and creates fresh server
+configuration, owner/user credentials, and libraries. Jellyfin's own startup
+checks its public plugin manifest, so the container can make normal outbound
+requests; no user media or account data is mounted or sent externally. It
+tests:
 
 1. Profile A and profile B can each list only their own generated movie via
    the current Streamspace adapter and library gate.
@@ -57,8 +60,9 @@ server configuration, owner/user credentials, and libraries. It tests:
 
 Passwords and user tokens exist only in the runner process memory and request
 bodies/headers. They are not printed or passed in URLs. The container uses
-Docker's no-logs driver, has no external container network, and the script
-removes only its named container, network, and temporary files in `finally`.
+The container's server logs are used only for startup diagnosis before any
+test credentials are sent. The script removes only its named container,
+network, and temporary files in `finally`.
 This is a real Jellyfin API and authenticated byte-range check. It still does
 not prove Streamspace browser playback, Safari behavior, media relay, or
 profile progress persistence.
