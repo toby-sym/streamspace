@@ -7,11 +7,12 @@ import {
   History,
   Library,
   Puzzle,
+  Send,
   Settings,
   type LucideIcon,
 } from "lucide-react"
 
-export type AppSection = "home" | "discover" | "library" | "continue" | "history" | "calendar" | "addons" | "settings" | "updates"
+export type AppSection = "home" | "discover" | "library" | "continue" | "history" | "calendar" | "requests" | "addons" | "settings" | "updates"
 
 const items: Array<{ id: AppSection; label: string; icon: LucideIcon; primary?: boolean }> = [
   { id: "home", label: "Home", icon: Home, primary: true },
@@ -20,6 +21,7 @@ const items: Array<{ id: AppSection; label: string; icon: LucideIcon; primary?: 
   { id: "continue", label: "Continue", icon: CirclePlay, primary: true },
   { id: "history", label: "History", icon: History, primary: true },
   { id: "calendar", label: "Calendar", icon: CalendarDays },
+  { id: "requests", label: "Requests", icon: Send, primary: true },
   { id: "addons", label: "Add-ons", icon: Puzzle },
   { id: "updates", label: "Updates", icon: Download },
   { id: "settings", label: "Settings", icon: Settings, primary: true },

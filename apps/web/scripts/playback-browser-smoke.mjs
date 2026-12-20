@@ -270,6 +270,47 @@ async function testMixedContentGuidance(port) {
   }
 }
 
+async function testSeerrProfileRequests(port) {
+  const page = await openPage(port)
+  try {
+    await page.evaluate(`document.querySelector('[data-section="requests"]')?.click()`)
+    await page.waitFor("Boolean(document.querySelector('#seerr-title-search'))", "the Requests search view")
+    await page.evaluate(`(() => {
+      const input = document.querySelector('#seerr-title-search')
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+      setter.call(input, 'fixture title')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      document.querySelector('#seerr-title-search').closest('form').requestSubmit()
+    })()`)
+    await page.waitFor("document.body.innerText.includes('Profile One Request Fixture')", "Profile One synthetic request status")
+    if (!(await page.evaluate("document.body.innerText.includes('Pending Approval')"))) {
+      throw new Error("Profile One did not show its fixture request status.")
+    }
+
+    await page.evaluate(`document.querySelector('[aria-label^="Switch profile, current profile"]').click()`)
+    await page.waitFor("Boolean([...document.querySelectorAll('[role=option]')].find((item) => item.innerText.includes('Profile Two Fixture')))", "Profile Two in the profile switcher")
+    await page.evaluate(`[...document.querySelectorAll('[role=option]')].find((item) => item.innerText.includes('Profile Two Fixture')).click()`)
+    await page.waitFor("Boolean(document.querySelector('#seerr-title-search'))", "Requests after profile switch")
+    if (await page.evaluate("document.body.innerText.includes('Profile One Request Fixture')")) {
+      throw new Error("The previous profile’s request result remained visible after switching profiles.")
+    }
+    await page.evaluate(`(() => {
+      const input = document.querySelector('#seerr-title-search')
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+      setter.call(input, 'fixture title')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      input.closest('form').requestSubmit()
+    })()`)
+    await page.waitFor("document.body.innerText.includes('Profile Two Request Fixture')", "Profile Two synthetic request status")
+    if (!(await page.evaluate("document.body.innerText.includes('Approved')"))) {
+      throw new Error("Profile Two did not show its distinct fixture status.")
+    }
+    console.log("PASS Chromium Requests preview: two synthetic profiles show separate results/status; switching clears the prior profile result. No Seerr service or content was contacted.")
+  } finally {
+    await page.close()
+  }
+}
+
 let chrome
 try {
   requireCommand("openssl", ["version"])
@@ -312,6 +353,7 @@ try {
   await testPlayableSource(9222)
   await testPlayableHlsSource(9222)
   await testMixedContentGuidance(9222)
+  await testSeerrProfileRequests(9222)
   console.log("The unsupported-format message remains covered by playback-compatibility and player component tests; this smoke does not infer codec support from a URL.")
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error))
