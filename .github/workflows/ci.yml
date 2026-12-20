@@ -36,6 +36,8 @@ jobs:
       - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
         with:
           tool: wasm-pack
+      - name: Test Android release history lookup with mock responses
+        run: python3 -m unittest scripts.test_android_release_history scripts.test_android_release_version
       - name: Install Linux desktop dependencies
         run: |
           sudo apt-get update
