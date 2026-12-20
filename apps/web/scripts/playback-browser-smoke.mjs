@@ -10,6 +10,7 @@ const tlsKey = join(tempDir, "local.key")
 const tlsCert = join(tempDir, "local.crt")
 const browserProfile = join(tempDir, "browser")
 const origin = "https://streamspace.test:3000"
+const apiOrigin = "https://api.streamspace.test:3003"
 const children = []
 
 function run(command, args, options = {}) {
@@ -143,7 +144,7 @@ async function openPage(devToolsPort) {
   return page
 }
 
-async function searchForFixture(page) {
+async function searchForFixture(page, waitForSourcePicker = true) {
   await page.evaluate(`(() => {
     const input = document.querySelector('input[aria-label="Search or paste a link"]')
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
@@ -160,7 +161,9 @@ async function searchForFixture(page) {
     "the synthetic episode",
   )
   await page.evaluate(`document.querySelector('[data-video-id="local-playback-smoke-episode"]').click()`)
-  await page.waitFor("Boolean(document.querySelector('[data-source-provider]'))", "the add-on source list")
+  if (waitForSourcePicker) {
+    await page.waitFor("Boolean(document.querySelector('[data-source-provider]'))", "the add-on source list")
+  }
 }
 
 async function selectSource(page, name) {
@@ -270,6 +273,91 @@ async function testMixedContentGuidance(port) {
   }
 }
 
+async function testProgressContinuity(port) {
+  const page = await openPage(port)
+  const firstProfile = "local-playback-smoke-profile"
+  const secondProfile = "local-playback-smoke-profile-two"
+  const videoId = "local-playback-smoke-episode"
+  const progressUrl = `${apiOrigin}/v1/profiles/${firstProfile}/progress/${videoId}`
+  try {
+    await searchForFixture(page)
+    await selectSource(page, "Generated H.264/AAC HTTPS fixture")
+    await page.waitFor(
+      `(() => { const video = document.querySelector('video'); return video && video.readyState >= 2 && !video.paused && video.videoWidth > 0 })()`,
+      "playback before saving fixture progress",
+      30_000,
+    )
+    await page.evaluate(`(() => {
+      const seek = document.querySelector('input[aria-label="Seek"]')
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+      setter.call(seek, '12')
+      seek.dispatchEvent(new Event('input', { bubbles: true }))
+      seek.dispatchEvent(new Event('change', { bubbles: true }))
+    })()`)
+    await page.waitFor("document.querySelector('video').currentTime >= 11.5", "the progress test seek", 10_000)
+    await page.evaluate(`[...document.querySelectorAll('button')].find((button) => button.getAttribute('aria-label') === 'Pause')?.click()`)
+    await page.waitFor("document.querySelector('video')?.paused", "the player pause before saving progress")
+
+    const appProgressReadWasSent = page.requestUrls.some((url) => url === progressUrl)
+    const savedPosition = await page.waitFor(
+      `fetch(${JSON.stringify(progressUrl)}, { credentials: 'include' }).then((response) => response.json()).then(({ item }) => item && item.positionMs >= 11_500 ? item.positionMs : false)`,
+      "the authenticated profile progress write",
+      15_000,
+    )
+    if (savedPosition < 11_500 || savedPosition > 30_000) {
+      throw new Error(`The saved progress position was outside the expected fixture range (${savedPosition} ms).`)
+    }
+    const progressWriteWasSent = page.requestUrls.some(
+      (url) => new URL(url).pathname === `/v1/profiles/${firstProfile}/progress/operations`,
+    )
+    if (!appProgressReadWasSent || !progressWriteWasSent) {
+      throw new Error("Progress did not use the app's profile-scoped API read and write paths.")
+    }
+
+    await page.evaluate(`document.querySelector('button[aria-label="Back to details"]')?.click()`)
+    await page.waitFor("!document.querySelector('video')", "return from playback to title details")
+    await page.evaluate(`document.querySelector('button[aria-label="Back"]')?.click()`)
+    await page.waitFor(`!document.querySelector('[aria-label$=" details"]')`, "return to Home")
+    await page.send("Page.reload")
+    await page.waitFor("document.readyState === 'complete'", "the reloaded signed-in fixture")
+    await page.waitFor("Boolean(document.querySelector('input[aria-label=\"Search or paste a link\"]'))", "the search field after reload")
+    await searchForFixture(page, false)
+    await page.waitFor(
+      `(() => { const video = document.querySelector('video'); return video && video.readyState >= 2 && !video.paused && video.currentTime >= ${(savedPosition / 1000) - 1} && video.videoWidth > 0 })()`,
+      "same-profile resume from the persisted position",
+      30_000,
+    )
+    const resumed = await page.evaluate(`(() => ({
+      profile: document.querySelector('button[aria-label^="Switch profile, current profile"]')?.getAttribute('aria-label'),
+      sourceOrigin: new URL(document.querySelector('video').currentSrc).origin,
+      position: document.querySelector('video').currentTime,
+    }))()`)
+    if (!resumed.profile?.includes("Fixture Profile") || resumed.sourceOrigin !== "https://media.streamspace.test:3001") {
+      throw new Error(`Progress resumed under the wrong profile or source (${JSON.stringify(resumed)}).`)
+    }
+
+    await page.evaluate(`document.querySelector('button[aria-label="Back to details"]')?.click()`)
+    await page.waitFor("!document.querySelector('video')", "return from resumed playback")
+    await page.evaluate(`document.querySelector('button[aria-label="Back"]')?.click()`)
+    await page.waitFor(`!document.querySelector('[aria-label$=" details"]')`, "return Home before changing profiles")
+    await page.evaluate(`document.querySelector('button[aria-label="Switch profile, current profile Fixture Profile"]')?.click()`)
+    await page.waitFor(`Boolean(document.querySelector('[role="listbox"]'))`, "the profile picker")
+    await page.evaluate(`[...document.querySelectorAll('[role="option"]')].find((option) => option.textContent?.includes('Second Fixture Profile'))?.click()`)
+    await page.waitFor(
+      `document.querySelector('button[aria-label^="Switch profile, current profile"]')?.getAttribute('aria-label') === 'Switch profile, current profile Second Fixture Profile'`,
+      "switching to the second synthetic profile",
+    )
+    await searchForFixture(page)
+    const secondProfileItem = await page.evaluate(`fetch(${JSON.stringify(`${apiOrigin}/v1/profiles/${secondProfile}/progress/${videoId}`)}, { credentials: 'include' }).then((response) => response.json()).then(({ item }) => item)`)
+    if (secondProfileItem !== null || await page.evaluate("Boolean(document.querySelector('video'))")) {
+      throw new Error("The second profile saw or automatically played the first profile's saved progress.")
+    }
+    console.log(`PASS Chromium progress continuity: authenticated UI saved ${Math.round(savedPosition)} ms for Fixture Profile, reloaded and resumed the same HTTPS source, and left Second Fixture Profile empty without autoplay.`)
+  } finally {
+    await page.close()
+  }
+}
+
 let chrome
 try {
   requireCommand("openssl", ["version"])
@@ -312,6 +400,7 @@ try {
   await testPlayableSource(9222)
   await testPlayableHlsSource(9222)
   await testMixedContentGuidance(9222)
+  await testProgressContinuity(9222)
   console.log("The unsupported-format message remains covered by playback-compatibility and player component tests; this smoke does not infer codec support from a URL.")
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error))
