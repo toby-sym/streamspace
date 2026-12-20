@@ -70,6 +70,7 @@ class DevToolsPage {
   nextId = 0
   pending = new Map()
   requestUrls = []
+  responseStatuses = []
 
   constructor(socket) {
     this.socket = socket
@@ -77,6 +78,9 @@ class DevToolsPage {
       const message = JSON.parse(event.data)
       if (message.method === "Network.requestWillBeSent") {
         this.requestUrls.push(message.params.request.url)
+      }
+      if (message.method === "Network.responseReceived") {
+        this.responseStatuses.push({ url: message.params.response.url, status: message.params.response.status })
       }
       if (message.id === undefined) return
       const pending = this.pending.get(message.id)
@@ -270,6 +274,53 @@ async function testMixedContentGuidance(port) {
   }
 }
 
+async function testExpiredSavedSourceRecovery(port) {
+  const page = await openPage(port)
+  try {
+    await page.waitFor(
+      `Boolean([...document.querySelectorAll('button')].find((button) => button.getAttribute('aria-label') === 'Resume Local Playback Smoke Series'))`,
+      "the synthetic Continue Watching item",
+    )
+    await page.evaluate(`[...document.querySelectorAll('button')].find((button) => button.getAttribute('aria-label') === 'Resume Local Playback Smoke Series').click()`)
+    await page.waitFor(
+      `Boolean([...document.querySelectorAll('button')].find((button) => button.getAttribute('aria-label') === 'Play Generated H.264/AAC recovery fixture'))`,
+      "the source picker after the saved URL returns HTTP 410",
+      30_000,
+    )
+    const expiredResponse = page.responseStatuses.find(
+      ({ url, status }) => new URL(url).pathname === "/expired.mp4" && status === 410,
+    )
+    const alternateWasRequested = page.requestUrls.some(
+      (url) => new URL(url).pathname === "/fixture.mp4",
+    )
+    const state = await page.evaluate(`({
+      player: Boolean(document.querySelector('video')),
+      resumeCue: [...document.querySelectorAll('[aria-label]')].some((node) => node.getAttribute('aria-label') === 'Resume from 0:08'),
+      text: document.body.innerText,
+    })`)
+    if (!expiredResponse) throw new Error("The saved fixture did not receive an actual HTTP 410 response.")
+    if (alternateWasRequested || state.player) {
+      throw new Error("The browser started the alternate source before the viewer chose it.")
+    }
+    if (!state.resumeCue) throw new Error("The saved eight-second resume position was not shown in the picker.")
+    if (state.text.includes("synthetic-expired") || state.text.includes("media.streamspace.test")) {
+      throw new Error("The source recovery UI exposed the synthetic signed URL.")
+    }
+
+    await selectSource(page, "Generated H.264/AAC recovery fixture")
+    await page.waitFor(
+      `(() => { const video = document.querySelector('video'); return video && video.readyState >= 2 && !video.paused && video.videoWidth > 0 && video.currentTime >= 7.5 })()`,
+      "explicit alternate-source playback resuming at the saved position",
+      30_000,
+    )
+    const resumedAt = await page.evaluate("document.querySelector('video').currentTime")
+    if (resumedAt < 7.5) throw new Error("The explicitly chosen working source lost the saved resume position.")
+    console.log(`PASS Chromium Streamspace player: saved URL returned actual HTTP 410; alternate was not fetched before selection; chosen MP4 resumed at ${resumedAt.toFixed(1)}s.`)
+  } finally {
+    await page.close()
+  }
+}
+
 let chrome
 try {
   requireCommand("openssl", ["version"])
@@ -312,6 +363,7 @@ try {
   await testPlayableSource(9222)
   await testPlayableHlsSource(9222)
   await testMixedContentGuidance(9222)
+  await testExpiredSavedSourceRecovery(9222)
   console.log("The unsupported-format message remains covered by playback-compatibility and player component tests; this smoke does not infer codec support from a URL.")
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error))

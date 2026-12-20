@@ -110,6 +110,26 @@ const addonName = "Local Playback Smoke Add-on"
 const mediaId = "local-playback-smoke-series"
 const episodeId = "local-playback-smoke-episode"
 const manifestUrl = `${addonOrigin}/manifest.json`
+const expiredMediaUrl = `${mediaOrigin}/expired.mp4?token=synthetic-expired`
+const savedProgress = {
+  videoId: episodeId,
+  mediaType: "series",
+  mediaId,
+  name: "Local Playback Smoke Series",
+  videoTitle: "Thirty Second Playback and Seek Check",
+  season: 1,
+  episode: 1,
+  positionMs: 8_000,
+  durationMs: 30_000,
+  watched: false,
+  continueWatching: true,
+  updatedAt: "2026-12-18T08:00:00.000Z",
+  playbackSource: {
+    addonId,
+    sourceKey: `url:${expiredMediaUrl}`,
+    kind: "url",
+  },
+}
 const series = {
   id: mediaId,
   type: "series",
@@ -232,11 +252,13 @@ const apiServer = makeServer(async (request, response) => {
     return
   }
   if (url.pathname.includes("/progress/") && !url.pathname.endsWith("/operations")) {
-    json(response, { item: null })
+    json(response, { item: savedProgress })
     return
   }
   if (url.pathname.includes("/progress")) {
-    json(response, { items: [] })
+    json(response, {
+      items: url.searchParams.get("view") === "continue" ? [savedProgress] : [],
+    })
     return
   }
   if (url.pathname.endsWith("/queue")) {
@@ -268,6 +290,16 @@ const addonServer = makeServer((request, response) => {
     json(response, {
       streams: [
         {
+          name: "Generated expired signed HTTPS fixture",
+          description: "Synthetic expired direct URL that returns HTTP 410.",
+          url: expiredMediaUrl,
+        },
+        {
+          name: "Generated H.264/AAC recovery fixture",
+          description: "Working synthetic MP4 served directly from a separate HTTPS origin.",
+          url: `${mediaOrigin}/fixture.mp4`,
+        },
+        {
           name: `Generated H.264/AAC ${secure ? "HTTPS" : "HTTP"} fixture`,
           description: `Thirty-second synthetic clip served directly from a separate ${protocol.toUpperCase()} origin.`,
           url: `${mediaOrigin}/fixture.mp4`,
@@ -298,6 +330,13 @@ const mediaServer = makeServer((request, response) => {
 
   if (handleOptions(request, response)) return
   const pathname = new URL(request.url ?? "/", mediaOrigin).pathname
+  if (pathname === "/expired.mp4") {
+    console.log(`[media] ${request.method} /expired.mp4 -> 410`)
+    response.statusCode = 410
+    response.setHeader("Cache-Control", "no-store")
+    response.end()
+    return
+  }
   if (pathname === "/fixture.mp4") {
     response.setHeader("Content-Type", "video/mp4")
     response.setHeader("Accept-Ranges", "bytes")
