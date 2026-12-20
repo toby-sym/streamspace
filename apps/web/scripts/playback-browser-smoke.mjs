@@ -337,10 +337,15 @@ async function testProgressContinuity(port) {
     await page.send("Page.reload")
     await page.waitFor("document.readyState === 'complete'", "the reloaded signed-in fixture")
     await page.waitFor("Boolean(document.querySelector('input[aria-label=\"Search or paste a link\"]'))", "the search field after reload")
-    await searchForFixture(page, false)
+    await page.waitFor(
+      `Boolean(document.querySelector('button[aria-label="Resume Local Playback Smoke Series"]'))`,
+      "the persisted Continue Watching entry for Fixture Profile",
+      15_000,
+    )
+    await page.evaluate(`document.querySelector('button[aria-label="Resume Local Playback Smoke Series"]')?.click()`)
     await page.waitFor(
       `(() => { const video = document.querySelector('video'); return video && video.readyState >= 2 && !video.paused && video.currentTime >= ${(savedPosition / 1000) - 1} && video.videoWidth > 0 })()`,
-      "same-profile resume from the persisted position",
+      "same-profile Continue Watching resume from the persisted position",
       30_000,
     )
     const resumed = await page.evaluate(`(() => ({
@@ -363,12 +368,18 @@ async function testProgressContinuity(port) {
       `document.querySelector('button[aria-label^="Switch profile, current profile"]')?.getAttribute('aria-label') === 'Switch profile, current profile Second Fixture Profile'`,
       "switching to the second synthetic profile",
     )
+    const secondProfileResumeVisible = await page.evaluate(
+      `Boolean(document.querySelector('button[aria-label="Resume Local Playback Smoke Series"]'))`,
+    )
+    if (secondProfileResumeVisible) {
+      throw new Error("The first profile's Continue Watching entry appeared in the second profile.")
+    }
     await searchForFixture(page)
     const secondProfileItem = await page.evaluate(`fetch(${JSON.stringify(`${apiOrigin}/v1/profiles/${secondProfile}/progress/${videoId}`)}, { credentials: 'include' }).then((response) => response.json()).then(({ item }) => item)`)
     if (secondProfileItem !== null || await page.evaluate("Boolean(document.querySelector('video'))")) {
       throw new Error("The second profile saw or automatically played the first profile's saved progress.")
     }
-    console.log(`PASS Chromium progress continuity: authenticated UI saved ${Math.round(savedPosition)} ms for Fixture Profile, reloaded and resumed the same HTTPS source, and left Second Fixture Profile empty without autoplay.`)
+    console.log(`PASS Chromium progress continuity: authenticated UI saved ${Math.round(savedPosition)} ms for Fixture Profile, reloaded and resumed from Continue Watching on the same HTTPS source, and kept Second Fixture Profile empty without autoplay.`)
   } finally {
     await page.close()
   }
