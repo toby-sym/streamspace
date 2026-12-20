@@ -290,6 +290,8 @@ describe("browser player shortcuts", () => {
     const audioButton = host.querySelector<HTMLButtonElement>('button[aria-label^="Audio"]')!
     expect(audioButton.getAttribute("aria-haspopup")).toBe("dialog")
     expect(audioButton.getAttribute("aria-expanded")).toBe("false")
+    expect(audioButton.className).toContain("size-11")
+    expect(audioButton.className).toContain("sm:size-10")
 
     await act(async () => press("a"))
     const audioDialog = host.querySelector<HTMLElement>('[role="dialog"]')!

@@ -405,7 +405,15 @@ describe("MediaDetails source lifecycle", () => {
     expect(labels[2]?.title).not.toContain("app")
     expect(labels[3]?.textContent).toBe("Unsupported transport")
     expect(host.querySelector('[aria-label="Open Direct fixture in external player"]')).toBeNull()
-    expect(host.querySelector('[aria-label="Play Direct fixture"]')).not.toBeNull()
+    const playButton = host.querySelector<HTMLButtonElement>('[aria-label="Play Direct fixture"]')
+    expect(playButton).not.toBeNull()
+    expect(playButton?.className).toContain("size-11")
+    expect(playButton?.className).toContain("sm:size-10")
+    const addonFilter = host.querySelector<HTMLButtonElement>(
+      '[aria-label="Show sources from Add-on ADDON-A"]',
+    )
+    expect(addonFilter?.className).toContain("min-h-11")
+    expect(addonFilter?.className).toContain("sm:min-h-8")
     expect(
       host.querySelector('[aria-label="Open external link for External fixture"]'),
     ).not.toBeNull()

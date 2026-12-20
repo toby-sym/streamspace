@@ -1481,6 +1481,7 @@ function WebPlayer({
           </span>
           <Control
             label={`Audio${selectedAudioChoice ? `: ${selectedAudioChoice.display.primary}` : ""}`}
+            touchTarget
             active={trackMenu === "audio"}
             buttonRef={audioButton}
             popupId={trackMenuPanelId}
