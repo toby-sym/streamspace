@@ -30,11 +30,33 @@ status for the same title, that arbitrary user IDs and origins in the client
 query are ignored, and that nested user details and external URLs do not reach
 the client. No real Seerr instance or account was contacted.
 
-The official API supports cookie or `X-Api-Key` authentication. Its request
-list can expose all requests to administrator/request-manager users, so future
-code must retain the Streamspace profile gate and use the mapped user's
-endpoint, then whitelist response fields. Request submission requires Seerr's
-`REQUEST` permission and is outside this read-only slice. See [Seerr API
-authentication](https://docs.seerr.dev/api/seerr-api/), [search](https://docs.seerr.dev/api/search-for-movies-tv-shows-or-people/),
-[requests for a user](https://docs.seerr.dev/api/get-requests-for-a-specific-user/),
-and [request-list permissions](https://docs.seerr.dev/api/get-all-requests/).
+The UI also has a deliberately fixture-only request prototype. A deterministic
+local browser fixture advertises `submissionMode: "mock"`; only then can a
+viewer explicitly submit a movie or selected TV seasons to the local mock.
+Search itself never submits anything. The fixture checks profile route scope,
+season validity, duplicates, and an unavailable-service response, and advances
+a successful mock from pending approval to available after an explicit status
+refresh. The browser smoke uses no real Seerr instance or content. The normal
+server route and `SeerrClient` remain read-only and do not advertise mock mode,
+so the request controls are absent in ordinary Streamspace. This is not a real
+Seerr submission implementation.
+
+Do not add an external write call until identity and authorization are designed
+end to end. Official Seerr API docs say request creation requires `REQUEST`,
+and administrators or users with Auto-Approve can have requests approved
+automatically. The create request endpoint accepts a TV season list and can
+return `409` for a duplicate, `403` for permission/quota, or `202` when no
+eligible seasons remain. Its API-key middleware defaults API-key calls to the
+administrator identity; `X-API-User` can override that identity. Therefore a
+server-held administrator key is not a safe substitute for a mapped profile's
+authorized Seerr identity. A production design still needs an explicit,
+owner-authorized profile mapping, Seerr permission/quota enforcement under the
+correct user, duplicate and ambiguous-write handling, and no automatic retry
+after an unknown write outcome. Do not pass an API key, user ID, base URL, or
+request ownership from the browser.
+
+References: [create request](https://docs.seerr.dev/api/create-new-request/),
+[per-user quotas](https://docs.seerr.dev/api/get-quotas-for-a-specific-user/),
+[per-user requests and statuses](https://docs.seerr.dev/api/get-requests-for-a-specific-user/),
+[Seerr API authentication](https://docs.seerr.dev/api/seerr-api/), and the
+[official API-key middleware](https://github.com/seerr-team/seerr/blob/develop/server/middleware/auth.ts).

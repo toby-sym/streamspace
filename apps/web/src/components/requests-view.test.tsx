@@ -12,8 +12,8 @@ vi.mock("../lib/api", async (original) => ({ ...(await original<object>()), api:
 
 ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-function ready(title: string, requestStatus: "approved" | "not-requested" = "not-requested") {
-  return { state: "ready" as const, items: [{ id: 1, type: "movie" as const, title, availability: "available" as const, requestStatus }], hasMore: false }
+function ready(title: string, requestStatus: "approved" | "not-requested" = "not-requested", submissionMode?: "mock") {
+  return { state: "ready" as const, items: [{ id: 1, type: "movie" as const, title, availability: "available" as const, requestStatus }], hasMore: false, submissionMode }
 }
 
 describe("RequestsView", () => {
@@ -103,5 +103,61 @@ describe("RequestsView", () => {
     await search("movie")
     await vi.waitFor(() => expect(host.textContent).toContain("Requests are temporarily unavailable"))
     expect([...host.querySelectorAll("button")].some((button) => button.textContent?.includes("Retry search"))).toBe(true)
+  })
+
+  it("submits only after an explicit mock action and shows queued then available status", async () => {
+    mocks.api
+      .mockResolvedValueOnce(ready("Fixture Movie", "not-requested", "mock"))
+      .mockResolvedValueOnce({ state: "queued", mediaId: 1, mediaType: "movie", availability: "pending", requestStatus: "pending-approval" })
+      .mockResolvedValueOnce(ready("Fixture Movie", "approved", "mock"))
+    await render("profile-one", "Profile One")
+    await search("fixture movie")
+    await vi.waitFor(() => expect(host.textContent).toContain("Fixture Movie"))
+    expect(mocks.api).toHaveBeenCalledTimes(1)
+    expect(host.textContent).toContain("No external service is contacted")
+
+    await act(async () => {
+      const requestButton = [...host.querySelectorAll("button")].find((button) => button.textContent?.includes("Request movie"))!
+      requestButton.click()
+      await Promise.resolve()
+    })
+    await vi.waitFor(() => expect(host.textContent).toContain("Queued in the local mock"))
+    expect(mocks.api).toHaveBeenLastCalledWith(
+      "/v1/profiles/profile-one/seerr/requests",
+      expect.objectContaining({ method: "POST", body: JSON.stringify({ mediaId: 1, mediaType: "movie" }) }),
+    )
+    expect(mocks.api.mock.calls[1][1]?.body).not.toContain("userId")
+
+    await act(async () => {
+      ;[...host.querySelectorAll("button")].find((button) => button.textContent?.includes("Refresh status"))!.click()
+      await Promise.resolve()
+    })
+    await vi.waitFor(() => expect(host.textContent).toContain("Approved"))
+  })
+
+  it("keeps ordinary server search results read-only when mock mode is absent", async () => {
+    mocks.api.mockResolvedValueOnce(ready("Ordinary server result"))
+    await render("profile-one", "Profile One")
+    await search("ordinary")
+    await vi.waitFor(() => expect(host.textContent).toContain("Ordinary server result"))
+    expect(host.textContent).toContain("Live request submission is disabled")
+    expect([...host.querySelectorAll("button")].some((button) => /Request movie|Request selected seasons/.test(button.textContent ?? ""))).toBe(false)
+    expect(mocks.api).toHaveBeenCalledTimes(1)
+  })
+
+  it("does not retry ambiguous or duplicate mock writes", async () => {
+    mocks.api
+      .mockResolvedValueOnce(ready("Fixture Movie", "not-requested", "mock"))
+      .mockRejectedValueOnce(new ApiError(503, "offline"))
+    await render("profile-one", "Profile One")
+    await search("fixture movie")
+    await vi.waitFor(() => expect(host.textContent).toContain("Fixture Movie"))
+    await act(async () => {
+      ;[...host.querySelectorAll("button")].find((button) => button.textContent?.includes("Request movie"))!.click()
+      await Promise.resolve()
+    })
+    await vi.waitFor(() => expect(host.textContent).toContain("not retried"))
+    expect(mocks.api).toHaveBeenCalledTimes(2)
+    expect(mocks.api.mock.calls[1][1]?.method).toBe("POST")
   })
 })

@@ -152,6 +152,7 @@ const addons = [
     enabled: true,
   },
 ]
+const seerrMockRequests = new Map()
 
 function json(response, body, status = 200) {
   response.statusCode = status
@@ -263,20 +264,99 @@ const apiServer = makeServer(async (request, response) => {
   }
   if (url.pathname.includes("/seerr/search")) {
     const profileId = url.pathname.match(/\/profiles\/([^/]+)\/seerr\/search/)?.[1]
-    const title = profileId === "local-playback-smoke-profile-two"
-      ? "Profile Two Request Fixture"
-      : "Profile One Request Fixture"
+    const readKey = (mediaType, mediaId) => `${profileId}:${mediaType}:${mediaId}`
+    const readStatus = (mediaType, mediaId) => {
+      const saved = seerrMockRequests.get(readKey(mediaType, mediaId))
+      if (!saved) return undefined
+      saved.refreshes += 1
+      if (saved.refreshes > 1) {
+        saved.availability = "available"
+        saved.requestStatus = "approved"
+      }
+      return { availability: saved.availability, requestStatus: saved.requestStatus }
+    }
+    const query = url.searchParams.get("q")?.toLowerCase() ?? ""
+    if (profileId !== "local-playback-smoke-profile" && profileId !== "local-playback-smoke-profile-two") {
+      json(response, { message: "Forbidden" }, 403)
+      return
+    }
+    const items = query.includes("offline")
+      ? [{ id: 3, type: "movie", title: "Local unavailable request fixture", availability: "unknown", requestStatus: "not-requested" }]
+      : query.includes("season")
+        ? [{ id: 2, type: "series", title: "Local season request fixture", seasons: [1, 2], availability: "unknown", requestStatus: "not-requested", ...readStatus("tv", 2) }]
+        : [{
+          id: 1,
+          type: "movie",
+          title: profileId === "local-playback-smoke-profile-two" ? "Profile Two Request Fixture" : "Profile One Request Fixture",
+          availability: "pending",
+          requestStatus: "not-requested",
+          ...readStatus("movie", 1),
+        }]
     json(response, {
       state: "ready",
-      items: [{
-        id: profileId === "local-playback-smoke-profile-two" ? 2 : 1,
-        type: "movie",
-        title,
-        availability: "pending",
-        requestStatus: profileId === "local-playback-smoke-profile-two" ? "approved" : "pending-approval",
-      }],
+      items,
       hasMore: false,
+      submissionMode: "mock",
     })
+    return
+  }
+  const seerrRequestMatch = url.pathname.match(/^\/v1\/profiles\/([^/]+)\/seerr\/requests$/)
+  if (seerrRequestMatch && request.method === "POST") {
+    const profileId = seerrRequestMatch[1]
+    if (profileId !== "local-playback-smoke-profile" && profileId !== "local-playback-smoke-profile-two") {
+      json(response, { message: "Forbidden" }, 403)
+      return
+    }
+    let body
+    try {
+      const chunks = []
+      for await (const chunk of request) chunks.push(chunk)
+      body = JSON.parse(Buffer.concat(chunks).toString("utf8"))
+    } catch {
+      json(response, { message: "Invalid request body" }, 400)
+      return
+    }
+    const allowedKeys = new Set(["mediaId", "mediaType", "seasons"])
+    if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).some((key) => !allowedKeys.has(key))) {
+      json(response, { message: "Request identity is selected by the fixture profile route." }, 400)
+      return
+    }
+    if (body.mediaId === 3) {
+      json(response, { message: "Fixture service unavailable" }, 503)
+      return
+    }
+    if (body.mediaType === "tv" && (!Array.isArray(body.seasons) || body.seasons.length === 0 || body.seasons.some((season) => ![1, 2].includes(season)))) {
+      json(response, { message: "Invalid season selection" }, 400)
+      return
+    }
+    if (body.mediaType !== "movie" && body.mediaType !== "tv") {
+      json(response, { message: "Invalid media type" }, 400)
+      return
+    }
+    if ((body.mediaType === "movie" && ![1, 3].includes(body.mediaId)) || (body.mediaType === "tv" && body.mediaId !== 2)) {
+      json(response, { message: "Unknown fixture title" }, 404)
+      return
+    }
+    const key = `${profileId}:${body.mediaType}:${body.mediaId}`
+    if (seerrMockRequests.has(key)) {
+      json(response, { message: "Duplicate fixture request" }, 409)
+      return
+    }
+    const saved = {
+      refreshes: 1,
+      availability: "pending",
+      requestStatus: "pending-approval",
+      ...(body.mediaType === "tv" ? { seasons: body.seasons } : {}),
+    }
+    seerrMockRequests.set(key, saved)
+    json(response, {
+      state: "queued",
+      mediaId: body.mediaId,
+      mediaType: body.mediaType,
+      ...(saved.seasons ? { seasons: saved.seasons } : {}),
+      availability: saved.availability,
+      requestStatus: saved.requestStatus,
+    }, 201)
     return
   }
   if (url.pathname.startsWith("/v1/")) {
