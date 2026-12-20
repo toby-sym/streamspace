@@ -100,7 +100,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
           script: |
-            set -euo pipefail
+            set -eu
             cd apps/mobile
             ./gradlew --no-daemon :composeApp:connectedDebugAndroidTest \
               -Pandroid.testInstrumentationRunnerArguments.class=media.conduit.mobile.PlaybackPreferencesUiTest#tvChoicesSupportRemoteSelectionAndPersist
