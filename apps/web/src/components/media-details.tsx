@@ -1516,7 +1516,7 @@ function StreamRail({
             <Button
               size="sm"
               variant={selectedAddonId == null ? "default" : "secondary"}
-              className="min-h-11 min-w-11 shrink-0 rounded-full sm:min-h-10 sm:min-w-10"
+              className="min-h-11 min-w-11 shrink-0 rounded-full lg:min-h-10 lg:min-w-10"
               aria-label="Show sources from all add-ons"
               aria-pressed={selectedAddonId == null}
               onClick={() => onSelectAddon(undefined)}
@@ -1528,7 +1528,7 @@ function StreamRail({
                 key={addon.id}
                 size="sm"
                 variant={selectedAddonId === addon.id ? "default" : "secondary"}
-                className="min-h-11 min-w-11 max-w-[min(12rem,60vw)] shrink-0 truncate rounded-full sm:min-h-10 sm:min-w-10"
+                className="min-h-11 min-w-11 max-w-[min(12rem,60vw)] shrink-0 truncate rounded-full lg:min-h-10 lg:min-w-10"
                 aria-label={`Show sources from ${addon.manifest.name}`}
                 title={addon.manifest.name}
                 aria-pressed={selectedAddonId === addon.id}
@@ -1643,7 +1643,7 @@ function StreamRail({
                       <Button
                         size="icon"
                         variant="secondary"
-                        className="size-11 shrink-0 sm:size-10"
+                        className="size-11 shrink-0 lg:size-10"
                         aria-label={`Open ${title} in external player`}
                         title="Open in external player"
                         onClick={() => onOpenExternally(directUrl)}
@@ -1653,7 +1653,7 @@ function StreamRail({
                     )}
                     <Button
                       size="icon"
-                      className="size-11 shrink-0 sm:size-10"
+                      className="size-11 shrink-0 lg:size-10"
                       aria-label={`Play ${title}`}
                       onClick={() => onPlay(stream)}
                     >
@@ -1664,7 +1664,7 @@ function StreamRail({
                   <Button
                     size="icon"
                     variant="secondary"
-                    className="size-11 shrink-0 sm:size-10"
+                    className="size-11 shrink-0 lg:size-10"
                     aria-label={`Open external link for ${title}`}
                     title="Open external link"
                     onClick={() => window.open(stream.externalUrl, "_blank", "noopener,noreferrer")}

@@ -274,7 +274,7 @@ describe("browser player shortcuts", () => {
     expect(seek.className).toContain("h-11")
     expect(seek.getAttribute("aria-valuetext")).toBe("0:45 of 2:00")
     expect(play.className).toContain("size-11")
-    expect(play.className).toContain("sm:size-10")
+    expect(play.className).toContain("lg:size-10")
     expect(nextEpisode.className).toContain("size-11")
     expect(nextEpisode.className).toContain("focus-visible:ring-2")
   })
@@ -291,7 +291,7 @@ describe("browser player shortcuts", () => {
     expect(audioButton.getAttribute("aria-haspopup")).toBe("dialog")
     expect(audioButton.getAttribute("aria-expanded")).toBe("false")
     expect(audioButton.className).toContain("size-11")
-    expect(audioButton.className).toContain("sm:size-10")
+    expect(audioButton.className).toContain("lg:size-10")
 
     await act(async () => press("a"))
     const audioDialog = host.querySelector<HTMLElement>('[role="dialog"]')!

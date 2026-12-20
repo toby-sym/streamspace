@@ -408,14 +408,14 @@ describe("MediaDetails source lifecycle", () => {
     const playButton = host.querySelector<HTMLButtonElement>('[aria-label="Play Direct fixture"]')
     expect(playButton).not.toBeNull()
     expect(playButton?.className).toContain("size-11")
-    expect(playButton?.className).toContain("sm:size-10")
+    expect(playButton?.className).toContain("lg:size-10")
     const addonFilter = host.querySelector<HTMLButtonElement>(
       '[aria-label="Show sources from Add-on ADDON-A"]',
     )
     expect(addonFilter?.className).toContain("min-h-11")
-    expect(addonFilter?.className).toContain("sm:min-h-10")
+    expect(addonFilter?.className).toContain("lg:min-h-10")
     expect(addonFilter?.className).toContain("min-w-11")
-    expect(addonFilter?.className).toContain("sm:min-w-10")
+    expect(addonFilter?.className).toContain("lg:min-w-10")
     expect(
       host.querySelector('[aria-label="Open external link for External fixture"]'),
     ).not.toBeNull()

@@ -64,7 +64,7 @@ jobs:
           STREAMSPACE_PLAYER_CAPTURE_DIR: ${{ github.ref == 'refs/heads/feature/phone-player-touch-targets' && format('{0}/streamspace-phone-player-captures', runner.temp) || '' }}
         run: node apps/web/scripts/playback-browser-smoke.mjs
       - name: Upload phone player viewport captures
-        if: github.ref == 'refs/heads/feature/phone-player-touch-targets'
+        if: always() && github.ref == 'refs/heads/feature/phone-player-touch-targets'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: streamspace-phone-player-viewports-${{ github.sha }}

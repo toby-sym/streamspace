@@ -176,6 +176,8 @@ async function captureResponsivePlayerFixtures(port) {
         const rect = (element) => { const box = element.getBoundingClientRect(); return { width: box.width, height: box.height, left: box.left, right: box.right } }
         return { viewport: window.innerWidth, documentWidth: document.documentElement.scrollWidth, filter: rect(filter), play: rect(play), focusedFilter: document.activeElement === filter }
       })()`)
+      const sourceShot = await page.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: false })
+      writeFileSync(join(captureDir, `${viewport.name}-source-picker.png`), Buffer.from(sourceShot.data, "base64"))
       if (sourceState.viewport !== viewport.width || sourceState.documentWidth > viewport.width + 1) {
         throw new Error(`${viewport.name}: source picker overflows the viewport (${JSON.stringify(sourceState)}).`)
       }
@@ -185,9 +187,6 @@ async function captureResponsivePlayerFixtures(port) {
       if (sourceState.play.width < viewport.minimumTarget || sourceState.play.height < viewport.minimumTarget || sourceState.play.left < 0 || sourceState.play.right > viewport.width + 1) {
         throw new Error(`${viewport.name}: source Play action is cramped or clipped (${JSON.stringify(sourceState)}).`)
       }
-      const sourceShot = await page.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: false })
-      writeFileSync(join(captureDir, `${viewport.name}-source-picker.png`), Buffer.from(sourceShot.data, "base64"))
-
       await selectSource(page, "Generated H.264/AAC HTTPS fixture")
       await page.waitFor(
         `(() => { const video = document.querySelector('video'); return video && video.readyState >= 2 && !video.paused && video.videoWidth > 0 })()`,
@@ -203,14 +202,14 @@ async function captureResponsivePlayerFixtures(port) {
         const rect = (element) => { const box = element.getBoundingClientRect(); return { width: box.width, height: box.height, left: box.left, right: box.right } }
         return { audio: rect(audio), vlc: rect(vlc), rowScrollWidth: row.scrollWidth, rowClientWidth: row.clientWidth, focusedAudio: document.activeElement === audio }
       })()`)
+      const playerShot = await page.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: false })
+      writeFileSync(join(captureDir, `${viewport.name}-player.png`), Buffer.from(playerShot.data, "base64"))
       if (!playerState.focusedAudio || playerState.audio.width < viewport.minimumTarget || playerState.audio.height < viewport.minimumTarget || playerState.vlc.width < viewport.minimumTarget || playerState.vlc.height < viewport.minimumTarget) {
         throw new Error(`${viewport.name}: Audio/VLC focus or target size failed (${JSON.stringify(playerState)}).`)
       }
       if (playerState.rowScrollWidth > playerState.rowClientWidth + 1) {
         throw new Error(`${viewport.name}: player controls overflow horizontally (${JSON.stringify(playerState)}).`)
       }
-      const playerShot = await page.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: false })
-      writeFileSync(join(captureDir, `${viewport.name}-player.png`), Buffer.from(playerShot.data, "base64"))
       console.log(`PASS ${viewport.name}: source filter ${sourceState.filter.width}×${sourceState.filter.height}px; source action ${sourceState.play.width}×${sourceState.play.height}px; Audio/VLC ${playerState.audio.width}×${playerState.audio.height}/${playerState.vlc.width}×${playerState.vlc.height}px; player row ${playerState.rowClientWidth}px without overflow.`)
     } finally {
       await page.close()

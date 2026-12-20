@@ -1689,7 +1689,7 @@ function Control({
 }) {
   return (
     <button
-      className={`rounded-lg ${touchTarget ? "grid size-11 place-items-center p-0 sm:size-10" : "p-1 sm:p-1.5"} text-zinc-200 hover:bg-white/15 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${active ? "text-amber-300" : "text-zinc-200"}`}
+      className={`rounded-lg ${touchTarget ? "grid size-11 place-items-center p-0 lg:size-10" : "p-1 sm:p-1.5"} text-zinc-200 hover:bg-white/15 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${active ? "text-amber-300" : "text-zinc-200"}`}
       type="button"
       onClick={onClick}
       aria-label={label}
