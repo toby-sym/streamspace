@@ -168,7 +168,17 @@ export class JellyfinLibraryAdapter {
     membershipUrl.searchParams.set("IncludeItemTypes", "Movie")
     membershipUrl.searchParams.set("Recursive", "true")
     membershipUrl.searchParams.set("Limit", "1")
-    const membership = await this.fetchJson(membershipUrl, grant.accessToken, "GET")
+    let membership: unknown
+    try {
+      membership = await this.fetchJson(membershipUrl, grant.accessToken, "GET")
+    } catch (error) {
+      // Jellyfin may answer 404 when an item is hidden by the user's library
+      // policy. Treat that as an absent item, without probing playback info.
+      if (error instanceof Error && error.message === "Jellyfin request failed (404)") {
+        return { state: "not-found" }
+      }
+      throw error
+    }
     if (!isItemsDto(membership) || !Array.isArray(membership.Items)) {
       throw new Error("Jellyfin returned an invalid library response")
     }
