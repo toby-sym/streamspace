@@ -120,10 +120,7 @@ describe("Jellyfin library adapter", () => {
       if (url.pathname.endsWith("/Items")) {
         return new Response(
           JSON.stringify({
-            Items:
-              url.searchParams.get("Ids") === "fixture-movie"
-                ? [{ Id: "fixture-movie", Type: "Movie" }]
-                : [],
+            Items: [{ Id: "fixture-movie", Name: "Fixture Movie", Type: "Movie" }],
           }),
           { status: 200 },
         )
@@ -163,9 +160,10 @@ describe("Jellyfin library adapter", () => {
       expect(url.searchParams.get("api_key")).toBeNull()
       expect(url.href).not.toContain("fixture-token")
       expect(new Headers(init?.headers).get("authorization")).toContain("fixture-token-")
-      if (init?.method === "GET") {
+      if (init?.method !== "POST") {
         expect(url.searchParams.get("ParentId")).toBe("configured-library")
-        expect(url.searchParams.get("Ids")).toBe("fixture-movie")
+        expect(url.searchParams.get("Ids")).toBeNull()
+        expect(url.searchParams.get("Recursive")).toBe("true")
       } else {
         expect(url.pathname).toBe("/Items/fixture-movie/PlaybackInfo")
         expect(JSON.parse(String(init.body))).toEqual({
@@ -201,7 +199,7 @@ describe("Jellyfin library adapter", () => {
     expect(requests[0]?.searchParams.get("ParentId")).toBe("configured-library")
   })
 
-  it("treats Jellyfin 404 on a hidden membership lookup as not found", async () => {
+  it("treats Jellyfin 404 on a configured-library listing as not found", async () => {
     const requests: URL[] = []
     const fetchImpl = vi.fn(async (input: URL | RequestInfo) => {
       requests.push(new URL(String(input)))
@@ -226,8 +224,8 @@ describe("Jellyfin library adapter", () => {
       const url = new URL(String(input))
       return new Response(
         JSON.stringify(
-          url.pathname.endsWith("/Items")
-            ? { Items: [{ Id: "fixture-movie", Type: "Movie" }] }
+            url.pathname.endsWith("/Items")
+              ? { Items: [{ Id: "fixture-movie", Name: "Fixture Movie", Type: "Movie" }] }
             : { MediaSources: [{ SupportsDirectPlay: false, SupportsDirectStream: false, SupportsTranscoding: false }] },
         ),
         { status: 200 },

@@ -111,7 +111,7 @@ describe("Jellyfin profile library route", () => {
         return new Response(
           JSON.stringify(
             url.pathname.endsWith("/Items")
-              ? { Items: [{ Id: "fixture-movie", Type: "Movie" }] }
+              ? { Items: [{ Id: "fixture-movie", Name: "Fixture Movie", Type: "Movie" }] }
               : {
                   MediaSources: [
                     {
