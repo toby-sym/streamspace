@@ -624,7 +624,7 @@ describe("MediaDetails source lifecycle", () => {
     mocks.useSavedSourceMatching = true
     const expiredUrl = "https://media.fixture.invalid/episode-2.mp4?token=fixture-expired"
     let resolveAlternate!: (streams: Stream[]) => void
-    mocks.loadStreams.mockImplementation(async (url: string, _type: string, videoId: string) => {
+    mocks.loadStreams.mockImplementation(async (url: string, _type: string, _videoId: string) => {
       if (url.includes("addon-a.")) return [{ name: "Saved signed source", url: expiredUrl }]
       return new Promise((resolve) => {
         resolveAlternate = resolve
