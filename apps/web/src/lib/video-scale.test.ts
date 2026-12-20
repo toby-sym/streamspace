@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import {
   mpvVideoScaleCommands,
   nextVideoScale,
+  subtitlePositionAboveControls,
   subtitlePositionForVideoScale,
   videoObjectFit,
 } from "./video-scale"
@@ -36,6 +37,13 @@ describe("video scaling", () => {
     expect(subtitlePositionForVideoScale(90, "fit", video, viewport)).toBe(90)
     expect(subtitlePositionForVideoScale(90, "stretch", video, viewport)).toBe(90)
     expect(subtitlePositionForVideoScale(90, "crop", video, viewport)).toBe(90)
+  })
+
+  it("keeps captions above the controls while preserving lower user positions", () => {
+    const player = { top: 100, height: 500 }
+    expect(subtitlePositionAboveControls(90, player, 520)).toBe(76)
+    expect(subtitlePositionAboveControls(70, player, 520)).toBe(70)
+    expect(subtitlePositionAboveControls(90, player)).toBe(90)
   })
 
   it("cycles through the three modes", () => {

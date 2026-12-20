@@ -23,7 +23,12 @@ import { playbackBufferState } from "../lib/playback-buffer"
 import { browserPlaybackError } from "../lib/playback-compatibility"
 import { playerHeading, type PlayerHeading } from "../lib/player-title"
 import { AUTO_SELECTION_STARTUP_TIMEOUT_MS } from "../lib/stream-selection"
-import { subtitlePositionForVideoScale, videoObjectFit, type VideoScale } from "../lib/video-scale"
+import {
+  subtitlePositionAboveControls,
+  subtitlePositionForVideoScale,
+  videoObjectFit,
+  type VideoScale,
+} from "../lib/video-scale"
 import { usePlaybackProgress } from "../lib/progress"
 import { usePlayerMediaSession } from "../lib/media-session"
 import {
@@ -392,20 +397,31 @@ function WebPlayer({
     onAutoRecoveryStartedRef.current?.()
   }, [])
 
+  const safeSubtitlePosition = useCallback((position: number) => {
+    const shell = shellRef.current
+    if (!shell) return position
+    const bounds = shell.getBoundingClientRect()
+    const controlsTop = shell.querySelector<HTMLElement>(".web-player-controls")
+      ?.getBoundingClientRect().top
+    return subtitlePositionAboveControls(position, bounds, controlsTop)
+  }, [])
+
   const currentSubtitlePosition = useCallback(
     (position: number) => {
       const video = mediaRef.current
       const shell = shellRef.current
       if (!video || !shell) return position
       const bounds = shell.getBoundingClientRect()
-      return subtitlePositionForVideoScale(
-        position,
-        videoScale,
-        { width: video.videoWidth, height: video.videoHeight },
-        { width: bounds.width, height: bounds.height },
+      return safeSubtitlePosition(
+        subtitlePositionForVideoScale(
+          position,
+          videoScale,
+          { width: video.videoWidth, height: video.videoHeight },
+          { width: bounds.width, height: bounds.height },
+        ),
       )
     },
-    [videoScale],
+    [safeSubtitlePosition, videoScale],
   )
 
   const repositionVisibleSubtitles = useCallback(() => {
@@ -1200,9 +1216,10 @@ function WebPlayer({
   }
 
   const changeSubtitlePosition = (value: number) => {
-    setSubtitlePosition(value)
-    writePreferences({ ...readPreferences(), subtitlePosition: value })
-    if (selectedSubtitle !== "off") void chooseSubtitle(selectedSubtitle, value)
+    const safePosition = safeSubtitlePosition(value)
+    setSubtitlePosition(safePosition)
+    writePreferences({ ...readPreferences(), subtitlePosition: safePosition })
+    if (selectedSubtitle !== "off") void chooseSubtitle(selectedSubtitle, safePosition)
   }
 
   const runShortcut = (shortcut: PlayerShortcut) => {
@@ -1618,7 +1635,7 @@ function WebPlayer({
               off={selectedSubtitle === "off"}
               loading={subtitleLoading}
               error={subtitleError}
-              position={subtitlePosition}
+              position={currentSubtitlePosition(subtitlePosition)}
               onPositionChange={changeSubtitlePosition}
               delayMs={subtitleDelayMs}
               onDelayChange={changeSubtitleDelay}

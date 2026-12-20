@@ -43,6 +43,30 @@ export function subtitlePositionForVideoScale(
   )
 }
 
+/** Keeps the requested subtitle line above the fixed playback controls. */
+export function subtitlePositionAboveControls(
+  position: number,
+  player: { top: number; height: number },
+  controlsTop?: number,
+  clearance = 40,
+): number {
+  const requested = Math.max(0, Math.min(100, position))
+  if (
+    controlsTop === undefined ||
+    !Number.isFinite(controlsTop) ||
+    !Number.isFinite(player.top) ||
+    !Number.isFinite(player.height) ||
+    player.height <= 0
+  ) {
+    return requested
+  }
+  const controlLimit = Math.max(
+    0,
+    Math.min(100, ((controlsTop - player.top - clearance) / player.height) * 100),
+  )
+  return controlLimit < requested ? Math.floor(controlLimit) : requested
+}
+
 export function nextVideoScale(scale: VideoScale): VideoScale {
   return scale === "fit" ? "crop" : scale === "crop" ? "stretch" : "fit"
 }
