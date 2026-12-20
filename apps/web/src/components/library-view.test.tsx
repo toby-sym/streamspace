@@ -146,7 +146,7 @@ describe("LibraryView", () => {
   it("keeps library failures separate from empty results and retries the failed request", async () => {
     let libraryAttempts = 0
     mocks.api.mockImplementation(async (path) => {
-      if (path.endsWith("/library") && libraryAttempts++ === 0) {
+      if (path === "/v1/profiles/profile-one/library" && libraryAttempts++ === 0) {
         throw new Error("private profile endpoint failed")
       }
       return { items: [] }

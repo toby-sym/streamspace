@@ -45,7 +45,10 @@ describe("Jellyfin library preview", () => {
           <JellyfinLibraryPreview profileId={profileId} />
         </QueryClientProvider>,
       )
-      await new Promise((resolve) => setTimeout(resolve, 0))
+      await new Promise((resolve) => setTimeout(resolve, 25))
+    })
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 25))
     })
   }
 
