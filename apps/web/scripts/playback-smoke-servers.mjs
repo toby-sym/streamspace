@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process"
 import { createServer as createHttpsServer } from "node:https"
 import { createServer } from "node:http"
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs"
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -15,6 +15,9 @@ const apiOrigin = `${protocol}://${namedHosts ? "api.streamspace.test" : "127.0.
 const httpMediaOrigin = `http://${namedHosts ? "insecure-media.streamspace.test" : "127.0.0.1"}:3004`
 const tempDir = mkdtempSync(join(tmpdir(), "streamspace-playback-smoke-"))
 const mediaPath = join(tempDir, "fixture.mp4")
+const hlsDirectory = join(tempDir, "hls")
+const hlsPlaylistPath = join(hlsDirectory, "fixture.m3u8")
+mkdirSync(hlsDirectory, { recursive: true })
 const tls = secure
   ? {
       key: readFileSync(process.env.STREAMSPACE_PLAYBACK_SMOKE_TLS_KEY),
@@ -72,6 +75,36 @@ if (generated.status !== 0) {
 }
 
 const media = readFileSync(mediaPath)
+const hlsGenerated = spawnSync(
+  "ffmpeg",
+  [
+    "-nostdin",
+    "-hide_banner",
+    "-loglevel",
+    "error",
+    "-i",
+    mediaPath,
+    "-c",
+    "copy",
+    "-hls_time",
+    "5",
+    "-hls_playlist_type",
+    "vod",
+    "-hls_segment_filename",
+    join(hlsDirectory, "segment%03d.ts"),
+    hlsPlaylistPath,
+  ],
+  { encoding: "utf8" },
+)
+
+if (hlsGenerated.status !== 0) {
+  rmSync(tempDir, { recursive: true, force: true })
+  throw new Error(`Could not generate the H.264/AAC HLS fixture: ${hlsGenerated.stderr}`)
+}
+
+const hlsAssets = new Map(
+  readdirSync(hlsDirectory).map((filename) => [filename, readFileSync(join(hlsDirectory, filename))]),
+)
 const addonId = "streamspace.local.playback-smoke"
 const addonName = "Local Playback Smoke Add-on"
 const mediaId = "local-playback-smoke-series"
@@ -240,6 +273,11 @@ const addonServer = makeServer((request, response) => {
           url: `${mediaOrigin}/fixture.mp4`,
         },
         {
+          name: `Generated H.264/AAC HLS ${secure ? "HTTPS" : "HTTP"} fixture`,
+          description: `Synthetic HLS playlist and segments served directly from a separate ${protocol.toUpperCase()} origin.`,
+          url: `${mediaOrigin}/fixture.m3u8`,
+        },
+        {
           name: "Generated HTTP-only fixture",
           description: "Synthetic direct source available only over HTTP to exercise secure-page guidance.",
           url: `${httpMediaOrigin}/fixture.mp4`,
@@ -255,15 +293,30 @@ const addonServer = makeServer((request, response) => {
 
 const mediaServer = makeServer((request, response) => {
   allowCors(response)
-  response.setHeader("Content-Type", "video/mp4")
-  response.setHeader("Accept-Ranges", "bytes")
   response.setHeader("Cache-Control", "no-store")
   response.setHeader("Cross-Origin-Resource-Policy", "cross-origin")
 
   if (handleOptions(request, response)) return
-  if (new URL(request.url ?? "/", mediaOrigin).pathname !== "/fixture.mp4") {
-    response.statusCode = 404
-    response.end()
+  const pathname = new URL(request.url ?? "/", mediaOrigin).pathname
+  if (pathname === "/fixture.mp4") {
+    response.setHeader("Content-Type", "video/mp4")
+    response.setHeader("Accept-Ranges", "bytes")
+  } else {
+    const filename = pathname.slice(1)
+    const asset = hlsAssets.get(filename)
+    if (!asset) {
+      response.statusCode = 404
+      response.end()
+      return
+    }
+    response.setHeader(
+      "Content-Type",
+      filename.endsWith(".m3u8") ? "application/vnd.apple.mpegurl" : "video/mp2t",
+    )
+    console.log(`[media] ${request.method} ${filename}`)
+    response.statusCode = 200
+    response.setHeader("Content-Length", asset.length)
+    response.end(request.method === "HEAD" ? undefined : asset)
     return
   }
 
@@ -325,7 +378,8 @@ await Promise.all(
 )
 
 console.log(`Generated H.264/AAC fixture: ${statSync(mediaPath).size} bytes`)
-console.log(`Synthetic API: ${apiOrigin}; add-on: ${addonOrigin}; direct media: ${mediaOrigin}/fixture.mp4`)
+console.log(`Generated H.264/AAC HLS fixture: ${hlsAssets.size} playlist/segment files`)
+console.log(`Synthetic API: ${apiOrigin}; add-on: ${addonOrigin}; direct MP4: ${mediaOrigin}/fixture.mp4; HLS: ${mediaOrigin}/fixture.m3u8`)
 if (secure) console.log(`HTTP-only synthetic source: ${httpMediaOrigin}/fixture.mp4`)
 console.log(`Open ${appOrigin}/playback-smoke.html after starting the Streamspace Vite dev server.`)
 console.log("All accounts, API responses, add-on responses and media are disposable local fixtures.")
