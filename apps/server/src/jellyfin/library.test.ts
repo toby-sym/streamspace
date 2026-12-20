@@ -100,6 +100,7 @@ describe("Jellyfin library adapter", () => {
 
     const items = await adapter.listMovies("profile-a")
 
+    if (items === null) throw new Error("The linked profile should receive its library items")
     expect(items.map((item) => item.id)).toEqual(["jellyfin:fixture-0", "jellyfin:fixture-1"])
     expect(requests.map((url) => url.searchParams.get("StartIndex"))).toEqual(["0", "1"])
     expect(
