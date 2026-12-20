@@ -93,8 +93,11 @@ class PlaybackPreferencesUiTest {
         }
         val focusedChoice = compose.onNode(hasText("Always resume") and hasAnyAncestor(isDialog()))
         focusedChoice.assertIsFocused()
-        val screenshot = compose.onNode(isDialog()).captureToImage().asAndroidBitmap()
+        val screenshot = focusedChoice.captureToImage().asAndroidBitmap()
         try {
+            check(screenshot.width >= 100 && screenshot.height >= 20) {
+                "Focused Compose surface unexpectedly small: ${screenshot.width}x${screenshot.height}"
+            }
             val output = File(
                 InstrumentationRegistry.getInstrumentation().targetContext.filesDir,
                 "tv-compose-surface.png",
