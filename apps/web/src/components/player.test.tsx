@@ -4,6 +4,14 @@ import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { Player } from "./player"
 
+const { hlsIsSupported } = vi.hoisted(() => ({ hlsIsSupported: vi.fn(() => false) }))
+
+vi.mock("hls.js", () => ({
+  default: class HlsMock {
+    static isSupported = hlsIsSupported
+  },
+}))
+
 vi.mock("../lib/progress", () => ({
   usePlaybackProgress: () => ({
     progress: { isSuccess: true, data: null },
@@ -51,6 +59,7 @@ describe("browser player shortcuts", () => {
 
   beforeEach(async () => {
     vi.useFakeTimers()
+    hlsIsSupported.mockClear()
     english.mode = "disabled"
     host = document.createElement("div")
     document.body.append(host)
@@ -159,6 +168,39 @@ describe("browser player shortcuts", () => {
         Reflect.deleteProperty(navigator, "clipboard")
       }
     }
+  })
+
+  it("uses native HLS when advertised and skips the JavaScript HLS route", async () => {
+    const url = "https://media.fixture.invalid/episode.m3u8?sig=fixture-signature"
+    const canPlayType = vi
+      .spyOn(HTMLMediaElement.prototype, "canPlayType")
+      .mockImplementation((mimeType) =>
+        mimeType === "application/vnd.apple.mpegurl" ? "probably" : "",
+      )
+
+    await act(async () => {
+      root.render(
+        <Player
+          url={url}
+          type="movie"
+          videoId="movie"
+          profileId="profile"
+          progressMetadata={{ mediaType: "movie", mediaId: "movie", name: "Movie" }}
+          addons={[]}
+          onClose={close}
+        />,
+      )
+    })
+
+    await act(async () => {
+      vi.useRealTimers()
+      await new Promise((resolve) => setTimeout(resolve, 25))
+    })
+
+    expect(canPlayType).toHaveBeenCalledWith("application/vnd.apple.mpegurl")
+    expect(hlsIsSupported).not.toHaveBeenCalled()
+    expect(host.querySelector("video")?.src).toBe(url)
+    expect(host.textContent).not.toContain("fixture-signature")
   })
 
   it("keeps episode navigation available without offering a missing next episode", async () => {
