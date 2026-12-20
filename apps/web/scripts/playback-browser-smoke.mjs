@@ -363,8 +363,9 @@ async function testProgressContinuity(port) {
         if (video && video.readyState >= 2 && !video.paused && video.currentTime >= ${(savedPosition / 1000) - 1} && video.videoWidth > 0) {
           return { kind: 'playing', position: video.currentTime, sourceOrigin: new URL(video.currentSrc).origin }
         }
-        if (document.querySelector('[data-source-provider]')) {
-          return { kind: 'picker', error: document.querySelector('[role="alert"]')?.textContent?.trim() ?? '' }
+        const recoveryMessage = document.querySelector('[role="alert"]')?.textContent?.trim()
+        if (recoveryMessage) {
+          return { kind: 'picker', error: recoveryMessage }
         }
         return false
       })()`,
