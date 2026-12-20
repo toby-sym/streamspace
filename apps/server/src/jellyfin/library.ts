@@ -162,31 +162,22 @@ export class JellyfinLibraryAdapter {
     const upstreamItemId = parseJellyfinItemId(appItemId)
     if (!upstreamItemId) return { state: "not-found" }
 
-    const membershipUrl = new URL(`Users/${encodeURIComponent(grant.userId)}/Items`, this.baseUrl)
-    membershipUrl.searchParams.set("Ids", upstreamItemId)
-    membershipUrl.searchParams.set("ParentId", this.libraryId)
-    membershipUrl.searchParams.set("IncludeItemTypes", "Movie")
-    membershipUrl.searchParams.set("Recursive", "true")
-    membershipUrl.searchParams.set("Limit", "1")
-    let membership: unknown
+    let libraryItems: JellyfinLibraryItem[] | null
     try {
-      membership = await this.fetchJson(membershipUrl, grant.accessToken, "GET")
+      // Keep membership checks on the same ParentId-filtered path as browse.
+      // Jellyfin can prioritize an Ids query over ParentId and expose a
+      // foreign item to playback negotiation even when the user cannot list
+      // that item's library.
+      libraryItems = await this.listMovies(profileId)
     } catch (error) {
       // Jellyfin may answer 404 when an item is hidden by the user's library
       // policy. Treat that as an absent item, without probing playback info.
-      if (error instanceof Error && error.message === "Jellyfin request failed (404)") {
+      if (error instanceof Error && /^Jellyfin (?:library )?request failed \(404\)$/.test(error.message)) {
         return { state: "not-found" }
       }
       throw error
     }
-    if (!isItemsDto(membership) || !Array.isArray(membership.Items)) {
-      throw new Error("Jellyfin returned an invalid library response")
-    }
-    if (
-      !membership.Items.some(
-        (item) => isItemDto(item) && item.Id === upstreamItemId && item.Type === "Movie",
-      )
-    ) {
+    if (!libraryItems?.some((item) => item.id === appItemId)) {
       return { state: "not-found" }
     }
 
