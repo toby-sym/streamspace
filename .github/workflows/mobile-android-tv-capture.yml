@@ -105,6 +105,7 @@ jobs:
           api-level: 36
           arch: x86_64
           target: android-tv
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
           script: sh apps/mobile/scripts/capture-android-tv.sh navigation
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -116,7 +117,7 @@ jobs:
           retention-days: 14
 
   capture-playback:
-    if: github.repository == 'toby-sym/streamspace' && github.ref == 'refs/heads/feature/android-tv-smoke' && github.event_name == 'workflow_dispatch'
+    if: github.repository == 'toby-sym/streamspace' && github.ref == 'refs/heads/feature/android-tv-smoke'
     needs: build
     runs-on: ubuntu-24.04
     env:
@@ -145,6 +146,7 @@ jobs:
           api-level: 36
           arch: x86_64
           target: android-tv
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
           script: sh apps/mobile/scripts/capture-android-tv.sh playback
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
