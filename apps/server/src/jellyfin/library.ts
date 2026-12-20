@@ -55,9 +55,9 @@ export class JellyfinLibraryAdapter {
     this.baseUrl.hash = ""
   }
 
-  async listMovies(profileId: string): Promise<JellyfinLibraryItem[]> {
+  async listMovies(profileId: string): Promise<JellyfinLibraryItem[] | null> {
     const grant = await this.grantForProfile(profileId)
-    if (!grant || !grant.userId || !grant.accessToken) return []
+    if (!grant || !grant.userId || !grant.accessToken) return null
 
     const rawItems: JellyfinItemDto[] = []
     const pageSize = 100

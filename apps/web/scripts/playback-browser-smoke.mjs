@@ -270,6 +270,48 @@ async function testMixedContentGuidance(port) {
   }
 }
 
+async function testJellyfinProfileLibrary(port) {
+  const page = await openPage(port)
+  try {
+    await page.evaluate(`document.querySelector('button[data-section="library"]').click()`)
+    await page.waitFor(
+      `document.body.innerText.includes('Profile One Jellyfin Fixture')`,
+      "the first profile's Jellyfin library fixture",
+    )
+    if (await page.evaluate("document.body.innerText.includes('Profile Two Jellyfin Fixture')")) {
+      throw new Error("The first profile could see the other profile's Jellyfin title.")
+    }
+    await page.evaluate(`(() => {
+      const button = [...document.querySelectorAll('button')].find((candidate) => candidate.getAttribute('aria-label') === 'Switch profile, current profile Fixture Profile')
+      if (!button) throw new Error('The fixture profile switcher was unavailable.')
+      button.click()
+    })()`)
+    await page.evaluate(`(() => {
+      const option = [...document.querySelectorAll('[role="option"]')].find((candidate) => candidate.textContent.includes('Fixture Profile Two'))
+      if (!option) throw new Error('The second fixture profile was unavailable.')
+      option.click()
+    })()`)
+    await page.waitFor(
+      `document.body.innerText.includes('Profile Two Jellyfin Fixture') && !document.body.innerText.includes('Profile One Jellyfin Fixture')`,
+      "the second profile's isolated Jellyfin fixture",
+    )
+    const routes = page.requestUrls
+      .map((value) => new URL(value).pathname)
+      .filter((path) => path.includes("/jellyfin/library"))
+    if (
+      !routes.includes("/v1/profiles/local-playback-smoke-profile/jellyfin/library") ||
+      !routes.includes("/v1/profiles/local-playback-smoke-profile-two/jellyfin/library")
+    ) {
+      throw new Error("The browser did not request the Jellyfin library through each active profile route.")
+    }
+    console.log(
+      "PASS Chromium Streamspace library: profile-scoped Jellyfin fixture routing and title isolation; browse only, no Jellyfin playback.",
+    )
+  } finally {
+    await page.close()
+  }
+}
+
 let chrome
 try {
   requireCommand("openssl", ["version"])
@@ -312,6 +354,7 @@ try {
   await testPlayableSource(9222)
   await testPlayableHlsSource(9222)
   await testMixedContentGuidance(9222)
+  await testJellyfinProfileLibrary(9222)
   console.log("The unsupported-format message remains covered by playback-compatibility and player component tests; this smoke does not infer codec support from a URL.")
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error))

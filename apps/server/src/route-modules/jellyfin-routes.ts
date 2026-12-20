@@ -17,7 +17,10 @@ export function registerJellyfinRoutes(app: FastifyInstance, context: RouteConte
       const { profileId } = request.params as { profileId: string }
       if (!(await canAccessProfile(context.db, user.id, profileId))) return reply.forbidden()
       try {
-        return { items: await adapter.listMovies(profileId) }
+        const items = await adapter.listMovies(profileId)
+        return items === null
+          ? { state: "profile-unlinked" as const, items: [] }
+          : { state: "ready" as const, items }
       } catch {
         // Do not forward upstream URLs or any credential-bearing diagnostics.
         return reply.badGateway("Jellyfin library is unavailable")

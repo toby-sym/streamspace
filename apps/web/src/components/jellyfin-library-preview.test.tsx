@@ -1,0 +1,114 @@
+// @vitest-environment jsdom
+
+import { act } from "react"
+import { createRoot, type Root } from "react-dom/client"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { JellyfinLibraryPreview } from "./jellyfin-library-preview"
+
+const mocks = vi.hoisted(() => ({ api: vi.fn() }))
+vi.mock("../lib/api", async (original) => ({
+  ...(await original<object>()),
+  api: mocks.api,
+}))
+
+;(
+  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true
+
+const profileOne = "profile-one"
+const profileTwo = "profile-two"
+
+describe("Jellyfin library preview", () => {
+  let host: HTMLDivElement
+  let root: Root
+  let client: QueryClient
+
+  beforeEach(() => {
+    host = document.createElement("div")
+    document.body.append(host)
+    root = createRoot(host)
+    client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    mocks.api.mockReset()
+  })
+
+  afterEach(() => {
+    act(() => root.unmount())
+    client.clear()
+    host.remove()
+  })
+
+  async function renderProfile(profileId: string) {
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={client}>
+          <JellyfinLibraryPreview profileId={profileId} />
+        </QueryClientProvider>,
+      )
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+  }
+
+  it("requests through the active profile route and never keeps the previous profile title visible", async () => {
+    mocks.api.mockImplementation(async (path: string) => {
+      if (path === `/v1/profiles/${profileOne}/jellyfin/library`) {
+        return { state: "ready", items: [{ id: "jellyfin:one", type: "movie", name: "Profile One Fixture" }] }
+      }
+      if (path === `/v1/profiles/${profileTwo}/jellyfin/library`) {
+        return { state: "ready", items: [{ id: "jellyfin:two", type: "movie", name: "Profile Two Fixture" }] }
+      }
+      throw new Error(`Unexpected route: ${path}`)
+    })
+
+    await renderProfile(profileOne)
+    expect(host.textContent).toContain("Profile One Fixture")
+    expect(host.textContent).not.toContain("Profile Two Fixture")
+    expect(host.textContent).toContain("Browse only · playback not connected")
+
+    await renderProfile(profileTwo)
+    expect(host.textContent).toContain("Profile Two Fixture")
+    expect(host.textContent).not.toContain("Profile One Fixture")
+    expect(mocks.api.mock.calls.map(([path]) => path)).toEqual([
+      `/v1/profiles/${profileOne}/jellyfin/library`,
+      `/v1/profiles/${profileTwo}/jellyfin/library`,
+    ])
+  })
+
+  it("explains that Jellyfin is unconfigured when the opt-in route is disabled", async () => {
+    mocks.api.mockRejectedValue(new Error(JSON.stringify({ statusCode: 404 })))
+    await renderProfile(profileOne)
+    expect(host.textContent).toContain("Jellyfin is not configured for this Streamspace server.")
+    expect(host.textContent).not.toContain("Profile One Fixture")
+  })
+
+  it("distinguishes an enabled Jellyfin feature from an unlinked profile", async () => {
+    mocks.api.mockResolvedValue({ state: "profile-unlinked", items: [] })
+    await renderProfile(profileOne)
+    expect(host.textContent).toContain("This Streamspace profile is not linked to a Jellyfin user.")
+    expect(host.textContent).not.toContain("No movies are available")
+  })
+
+  it("shows a generic unavailable state without leaking server diagnostics", async () => {
+    mocks.api
+      .mockRejectedValueOnce(
+        new Error(
+          JSON.stringify({
+            statusCode: 502,
+            message: "upstream token and URL must remain private",
+          }),
+        ),
+      )
+      .mockResolvedValueOnce({ state: "ready", items: [] })
+    await renderProfile(profileOne)
+    expect(host.textContent).toContain("The configured Jellyfin library is unavailable.")
+    expect(host.textContent).not.toContain("upstream token")
+    const retry = host.querySelector<HTMLButtonElement>("button")
+    expect(retry?.textContent).toBe("Retry")
+    await act(async () => {
+      retry?.click()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    expect(host.textContent).toContain("No movies are available in the configured Jellyfin library")
+    expect(mocks.api).toHaveBeenCalledTimes(2)
+  })
+})
