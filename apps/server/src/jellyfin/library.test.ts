@@ -31,6 +31,7 @@ describe("Jellyfin library adapter", () => {
     })
     const adapter = new JellyfinLibraryAdapter(
       "http://127.0.0.1:8096/",
+      "fixture-library-one",
       async (profileId) => tokenByProfile.get(profileId) ?? null,
       fetchImpl,
     )
@@ -61,6 +62,7 @@ describe("Jellyfin library adapter", () => {
       expect(url.href).not.toContain("fixture-token")
       expect(url.searchParams.get("api_key")).toBeNull()
       expect(url.searchParams.get("IncludeItemTypes")).toBe("Movie")
+      expect(url.searchParams.get("ParentId")).toBe("fixture-library-one")
       expect(url.searchParams.get("Recursive")).toBe("true")
     }
   })
@@ -69,6 +71,7 @@ describe("Jellyfin library adapter", () => {
     const fetchImpl = vi.fn()
     const adapter = new JellyfinLibraryAdapter(
       "https://jellyfin.example.test",
+      "fixture-library-one",
       async () => null,
       fetchImpl,
     )
@@ -77,8 +80,13 @@ describe("Jellyfin library adapter", () => {
   })
 
   it("rejects an insecure non-loopback server URL", () => {
-    expect(() => new JellyfinLibraryAdapter("http://media.example.test", async () => null)).toThrow(
-      "Jellyfin URL must use HTTP or HTTPS (non-loopback HTTP is disallowed; use HTTPS)",
-    )
+    expect(
+      () =>
+        new JellyfinLibraryAdapter(
+          "http://media.example.test",
+          "fixture-library-one",
+          async () => null,
+        ),
+    ).toThrow("Jellyfin URL must use HTTP or HTTPS (non-loopback HTTP is disallowed; use HTTPS)")
   })
 })
