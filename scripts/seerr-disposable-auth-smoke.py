@@ -14,6 +14,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +25,10 @@ JELLYFIN_PORT = 8096
 SEERR_PORT = 5055
 SEERR_URL = f"http://seerr:{SEERR_PORT}"
 PROBE_TIMEOUT_SECONDS = 90
+ARR_SERVICES = (
+    {"name": "Sonarr", "alias": "sonarr", "port": 8989, "slug": "sonarr", "image": "lscr.io/linuxserver/sonarr@sha256:cc6192b35a9e29b784f7ea5f5d0aed048efbecc31289283c502814c51cb56ec7"},
+    {"name": "Radarr", "alias": "radarr", "port": 7878, "slug": "radarr", "image": "lscr.io/linuxserver/radarr@sha256:07d984c203ea7f124d7382cf8155b3a84737f2d7877447259c9d20b69702d994"},
+)
 
 NODE_PROBE_REQUEST = r"""
 (async () => {
@@ -31,7 +36,7 @@ NODE_PROBE_REQUEST = r"""
   for await (const chunk of process.stdin) input += chunk;
   const request = JSON.parse(input);
   try {
-    const response = await fetch(`http://seerr:5055${request.path}`, {
+    const response = await fetch(new URL(request.path, request.baseUrl || "http://seerr:5055"), {
       method: request.method,
       headers: {
         accept: "application/json",
@@ -115,6 +120,7 @@ def json_request(
     if probe_container:
         request = {
             "path": path,
+            "baseUrl": base_url,
             "method": method,
             "body": body,
             "cookie": cookie,
@@ -364,6 +370,207 @@ def create_local_user(
     return user["id"], session_cookie(set_cookies)
 
 
+def start_arr_service(
+    service: dict[str, Any], container: str, root: Path, network: str
+) -> tuple[str, Path, Path]:
+    config_dir = root / service["slug"] / "config"
+    library_dir = root / service["slug"] / "library"
+    config_dir.mkdir(parents=True)
+    library_dir.mkdir(parents=True)
+    library_dir.chmod(0o777)
+    (library_dir / "synthetic-empty-library").mkdir()
+    docker(
+        "run",
+        "--detach",
+        "--name",
+        container,
+        "--network",
+        network,
+        "--network-alias",
+        service["alias"],
+        "--env",
+        f"PUID={os.getuid()}",
+        "--env",
+        f"PGID={os.getgid()}",
+        "--env",
+        "TZ=Etc/UTC",
+        "--volume",
+        f"{config_dir}:/config",
+        "--volume",
+        f"{library_dir}:/fixture",
+        service["image"],
+    )
+    bindings = docker("inspect", "--format", "{{json .HostConfig.PortBindings}}", container)
+    if bindings not in ("null", "{}"):
+        raise RuntimeError(f"Disposable {service['name']} unexpectedly has host port bindings")
+    return f"http://{service['alias']}:{service['port']}", config_dir, library_dir
+
+
+def probe_json(
+    probe: str,
+    base_url: str,
+    path: str,
+    api_key: str | None = None,
+    method: str = "GET",
+    body: dict[str, Any] | None = None,
+    expected_status: int = 200,
+) -> Any:
+    extra_headers = {"X-Api-Key": api_key} if api_key else None
+    status, payload, _ = json_request(
+        base_url,
+        path,
+        method=method,
+        body=body,
+        extra_headers=extra_headers,
+        probe_container=probe,
+    )
+    if status != expected_status:
+        raise RuntimeError(f"Disposable service API {method} {path.split('?')[0]} returned HTTP {status}")
+    return payload
+
+
+def wait_for_arr(probe: str, base_url: str, label: str) -> None:
+    deadline = time.monotonic() + 150
+    while time.monotonic() < deadline:
+        try:
+            status, _, _ = json_request(base_url, "/ping", probe_container=probe)
+            if status == 200:
+                return
+        except (ConnectionError, RuntimeError):
+            pass
+        time.sleep(2)
+    raise RuntimeError(f"Disposable {label} did not become ready on the private service network")
+
+
+def secure_arr_config(config_path: Path) -> str:
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline and not config_path.is_file():
+        time.sleep(1)
+    if not config_path.is_file():
+        raise RuntimeError("Disposable Arr service did not create its config")
+    tree = ET.parse(config_path)
+    root = tree.getroot()
+    api_key = root.findtext("ApiKey")
+    if not api_key:
+        raise RuntimeError("Disposable Arr service did not generate an API key")
+    for key, value in (("AuthenticationMethod", "Forms"), ("AuthenticationRequired", "Enabled")):
+        element = root.find(key)
+        if element is None:
+            element = ET.SubElement(root, key)
+        element.text = value
+    tree.write(config_path, encoding="utf-8", xml_declaration=True)
+    return api_key
+
+
+def configure_seerr_arr(
+    probe: str,
+    owner_cookie: str,
+    service: dict[str, Any],
+    base_url: str,
+    api_key: str,
+) -> None:
+    slug = service["slug"]
+    label = service["name"]
+    quality_profiles = probe_json(probe, base_url, "/api/v3/qualityprofile", api_key)
+    if not isinstance(quality_profiles, list) or not quality_profiles:
+        raise RuntimeError(f"Disposable {label} has no quality profile to configure")
+    profile = quality_profiles[0]
+    if not isinstance(profile, dict) or not isinstance(profile.get("id"), int) or not isinstance(profile.get("name"), str):
+        raise RuntimeError(f"Disposable {label} returned an invalid quality profile")
+
+    expected_root = "/fixture/synthetic-empty-library"
+    root_folders = probe_json(probe, base_url, "/api/v3/rootfolder", api_key)
+    if not isinstance(root_folders, list):
+        raise RuntimeError(f"Disposable {label} returned invalid root folders")
+    if not any(isinstance(folder, dict) and folder.get("path") == expected_root for folder in root_folders):
+        probe_json(
+            probe,
+            base_url,
+            "/api/v3/rootfolder",
+            api_key,
+            method="POST",
+            body={"path": expected_root},
+            expected_status=201,
+        )
+    root_folders = probe_json(probe, base_url, "/api/v3/rootfolder", api_key)
+    if not any(isinstance(folder, dict) and folder.get("path") == expected_root for folder in root_folders):
+        raise RuntimeError(f"Disposable {label} did not retain the synthetic root folder")
+
+    service_path = f"/api/v1/settings/{slug}"
+    connection = {"hostname": service["alias"], "port": service["port"], "apiKey": api_key, "useSsl": False, "baseUrl": ""}
+    tested = api_cookie(
+        SEERR_URL,
+        f"{service_path}/test",
+        owner_cookie,
+        method="POST",
+        body=connection,
+        probe_container=probe,
+    )
+    if not isinstance(tested, dict) or not isinstance(tested.get("profiles"), list):
+        raise RuntimeError(f"Seerr did not return {label} profiles from the supported test endpoint")
+    if not any(isinstance(item, dict) and item.get("id") == profile["id"] and item.get("name") == profile["name"] for item in tested["profiles"]):
+        raise RuntimeError(f"Seerr did not see the configured {label} quality profile")
+    if not isinstance(tested.get("rootFolders"), list) or not any(
+        isinstance(item, dict) and item.get("path") == expected_root for item in tested["rootFolders"]
+    ):
+        raise RuntimeError(f"Seerr did not see the configured {label} root folder")
+
+    if slug == "sonarr":
+        config = {
+            **connection,
+            "name": "Disposable Sonarr",
+            "activeProfileId": profile["id"],
+            "activeProfileName": profile["name"],
+            "activeDirectory": expected_root,
+            "is4k": False,
+            "enableSeasonFolders": False,
+            "isDefault": True,
+            "syncEnabled": False,
+            "preventSearch": True,
+        }
+    else:
+        config = {
+            **connection,
+            "name": "Disposable Radarr",
+            "activeProfileId": profile["id"],
+            "activeProfileName": profile["name"],
+            "activeDirectory": expected_root,
+            "is4k": False,
+            "minimumAvailability": "inCinemas",
+            "isDefault": True,
+            "syncEnabled": False,
+            "preventSearch": True,
+        }
+    created = api_cookie(
+        SEERR_URL,
+        service_path,
+        owner_cookie,
+        method="POST",
+        body=config,
+        expected_status=201,
+        probe_container=probe,
+    )
+    if not isinstance(created, dict) or not isinstance(created.get("id"), int):
+        raise RuntimeError(f"Seerr did not save the disposable {label} configuration")
+    settings = api_cookie(SEERR_URL, service_path, owner_cookie, probe_container=probe)
+    if not isinstance(settings, list):
+        raise RuntimeError(f"Seerr did not return its configured {label} instance")
+    saved = next((item for item in settings if isinstance(item, dict) and item.get("id") == created["id"]), None)
+    if not saved or any(
+        saved.get(field) != value
+        for field, value in (
+            ("hostname", service["alias"]),
+            ("port", service["port"]),
+            ("activeDirectory", expected_root),
+            ("activeProfileId", profile["id"]),
+            ("activeProfileName", profile["name"]),
+            ("preventSearch", True),
+        )
+    ):
+        raise RuntimeError(f"Seerr did not retain the expected {label} service/root/profile settings")
+    print(f"Seerr {label} wiring passed: private service reachable, quality profile and synthetic root visible and saved; search prevention enabled; no request submitted.")
+
+
 def main() -> None:
     run_id = uuid.uuid4().hex[:8]
     bridge = f"streamspace-seerr-bridge-{run_id}"
@@ -374,6 +581,7 @@ def main() -> None:
     root = Path(tempfile.mkdtemp(prefix="streamspace-seerr-smoke-"))
     containers: list[str] = []
     networks: list[str] = []
+    arr_services: list[tuple[dict[str, Any], str, str]] = []
     try:
         docker("network", "create", bridge)
         networks.append(bridge)
@@ -429,6 +637,20 @@ def main() -> None:
         )
         wait_for_seerr(probe)
 
+        # Start Arr services on the same internal-only network. Their only
+        # configured data path is an empty synthetic directory; no indexers or
+        # download clients are added, and Seerr search prevention is enabled.
+        for service in ARR_SERVICES:
+            container = f"streamspace-seerr-{run_id}-{service['slug']}"
+            containers.append(container)
+            arr_url, config_dir, _ = start_arr_service(service, container, root, internal)
+            wait_for_arr(probe, arr_url, service["name"])
+            docker("stop", container)
+            api_key = secure_arr_config(config_dir / "config.xml")
+            docker("start", container)
+            wait_for_arr(probe, arr_url, service["name"])
+            arr_services.append((service, arr_url, api_key))
+
         # Use the supported Seerr/Jellyfin owner sign-in, not an API key.
         status, owner, set_cookies = json_request(
             SEERR_URL,
@@ -449,6 +671,9 @@ def main() -> None:
         if status != 200 or not isinstance(owner, dict) or owner.get("permissions") != 2:
             raise RuntimeError("Seerr did not create the disposable Jellyfin owner")
         owner_cookie = session_cookie(set_cookies)
+
+        for service, arr_url, api_key in arr_services:
+            configure_seerr_arr(probe, owner_cookie, service, arr_url, api_key)
 
         # The real Seerr container is isolated from the public network, and no
         # search or permitted request is sent. Only the permission-denied POST
@@ -549,7 +774,7 @@ def main() -> None:
             raise RuntimeError("Seerr remained reachable after its disposable container stopped")
 
         print(
-            "Seerr smoke passed: supported Jellyfin owner setup, two profile-mapped local sessions, correct per-user permissions, own request lists, cross-user denial, request-permission denial before metadata lookup, and private unavailable behavior."
+            "Seerr smoke passed: supported Jellyfin owner setup, two profile-mapped local sessions, correct per-user permissions, own request lists, cross-user denial, request-permission denial before metadata lookup, Sonarr/Radarr root and quality profiles visible through Seerr, no content request submitted, and private unavailable behavior."
         )
     except Exception:
         for container in (seerr, probe):

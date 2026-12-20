@@ -277,12 +277,26 @@ Use a least-privilege request identity for each profile; never place the
 Seerr administrator key in the app's user flow. Persist and back up Seerr's
 database/config independently, and verify restoration before relying on it.
 
-Keep Sonarr and Radarr separate and disabled until Toby chooses to wire them.
-If later enabled, keep their services private and leave indexers and download
-clients unconfigured unless separately authorized. Do not assume Streamspace
-can access Coolify's private service network until the actual resource/network
-configuration is checked. No Seerr, Sonarr, or Radarr service has been created
-or changed as part of this development work.
+Keep Sonarr and Radarr separate and disabled in production until Toby chooses
+to wire them. The disposable integration smoke now creates isolated Sonarr and
+Radarr containers, gives each an empty synthetic root folder, and configures
+them in a disposable Seerr instance using Seerr's supported test/create/read
+settings APIs. It asserts Seerr sees each service's quality profile and root
+folder, keeps `preventSearch` on, leaves indexers and download clients empty,
+and submits no media request. This proves the disposable service wiring only;
+it does not configure production or verify the Streamspace Seerr adapter's
+shared server-side API-key design. Do not assume Streamspace can access
+Coolify's private service network until the actual resource/network
+configuration is checked.
+
+The current Streamspace read adapter authenticates to Seerr with a single
+server-side `X-Api-Key` and selects `/api/v1/user/{mapped-user-id}/requests`
+from a server-side profile mapping. Streamspace login and profile ownership
+are checked before each route call, and the key/user ID are not sent to the
+browser. This still means upstream reads use one shared Seerr API credential;
+it is not a per-user Seerr session. Replacing that with per-user credentials
+or a supported least-privilege identity model is a separate auth-design
+decision before claiming the requested no-shared-admin request path.
 
 Official API references: [Jellyfin authentication](https://kotlin-sdk.jellyfin.org/guide/authentication.html),
 [Jellyfin API SDK](https://typescript-sdk.jellyfin.org/),
