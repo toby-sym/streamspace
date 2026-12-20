@@ -119,6 +119,11 @@ class DevToolsPage {
   }
 
   async close() {
+    try {
+      await this.send("Page.close")
+    } catch {
+      // Chrome may close the target before its command response reaches DevTools.
+    }
     this.socket.close()
   }
 }
@@ -142,6 +147,13 @@ async function openPage(devToolsPort) {
   await page.waitFor("document.readyState === 'complete'", "the Streamspace smoke page")
   await page.waitFor("Boolean(document.querySelector('input[aria-label=\"Search or paste a link\"]'))", "the Streamspace search field")
   return page
+}
+
+async function resetProgressFixture(page) {
+  const status = await page.evaluate(
+    `fetch(${JSON.stringify(`${apiOrigin}/__smoke/reset-progress`)}, { method: 'POST', credentials: 'include' }).then((response) => response.status)`,
+  )
+  if (status !== 200) throw new Error("The synthetic progress fixture could not be reset between browser checks.")
 }
 
 async function searchForFixture(page, waitForSourcePicker = true) {
@@ -177,6 +189,7 @@ async function selectSource(page, name) {
 async function testPlayableSource(port) {
   const page = await openPage(port)
   try {
+    await resetProgressFixture(page)
     await searchForFixture(page)
     await selectSource(page, "Generated H.264/AAC HTTPS fixture")
     await page.waitFor(
@@ -210,6 +223,7 @@ async function testPlayableSource(port) {
 async function testPlayableHlsSource(port) {
   const page = await openPage(port)
   try {
+    await resetProgressFixture(page)
     await searchForFixture(page)
     const requestStart = page.requestUrls.length
     await selectSource(page, "Generated H.264/AAC HLS HTTPS fixture")
@@ -254,6 +268,7 @@ async function testPlayableHlsSource(port) {
 async function testMixedContentGuidance(port) {
   const page = await openPage(port)
   try {
+    await resetProgressFixture(page)
     await searchForFixture(page)
     await selectSource(page, "Generated HTTP-only fixture")
     const message = await page.waitFor(
@@ -280,6 +295,7 @@ async function testProgressContinuity(port) {
   const videoId = "local-playback-smoke-episode"
   const progressUrl = `${apiOrigin}/v1/profiles/${firstProfile}/progress/${videoId}`
   try {
+    await resetProgressFixture(page)
     await searchForFixture(page)
     await selectSource(page, "Generated H.264/AAC HTTPS fixture")
     await page.waitFor(

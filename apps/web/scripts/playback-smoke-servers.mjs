@@ -237,6 +237,11 @@ const apiServer = makeServer(async (request, response) => {
     json(response, { addons })
     return
   }
+  if (url.pathname === "/__smoke/reset-progress" && request.method === "POST") {
+    progressByProfile.clear()
+    json(response, { reset: true })
+    return
+  }
   const profileProgress = url.pathname.match(/^\/v1\/profiles\/([^/]+)\/progress(?:\/([^/]+))?$/)
   if (profileProgress && url.pathname.endsWith("/progress/operations") && request.method === "POST") {
     const profileId = profileProgress[1]
