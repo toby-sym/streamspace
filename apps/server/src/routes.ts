@@ -20,6 +20,7 @@ import {
 } from "./route-modules/progress-routes.js"
 import { registerProgressSyncRoutes } from "./route-modules/progress-sync-routes.js"
 import { registerPlaybackRoutes } from "./route-modules/playback-routes.js"
+import { registerSeerrRoutes } from "./route-modules/seerr-routes.js"
 
 import { registerWatchPartyRoutes } from "./route-modules/watch-party-routes.js"
 
@@ -48,6 +49,7 @@ export async function registerRoutes(app: FastifyInstance, context: RouteContext
   registerPlaybackRoutes(app)
   registerQueueRoutes(app, context)
   registerIntegrationRoutes(app, context)
+  registerSeerrRoutes(app, context)
   registerWatchPartyRoutes(app, context)
 }
 
