@@ -122,9 +122,10 @@ class DevToolsPage {
   }
 }
 
-async function openPage(devToolsPort) {
+async function openPage(devToolsPort, viewport) {
+  const initialUrl = viewport ? "about:blank" : `${origin}/playback-smoke.html?tls=1`
   const response = await fetch(
-    `http://127.0.0.1:${devToolsPort}/json/new?${encodeURIComponent(`${origin}/playback-smoke.html?tls=1`)}`,
+    `http://127.0.0.1:${devToolsPort}/json/new?${encodeURIComponent(initialUrl)}`,
     { method: "PUT" },
   )
   if (!response.ok) throw new Error("Chrome could not create a playback smoke tab.")
@@ -138,6 +139,15 @@ async function openPage(devToolsPort) {
   await page.send("Page.enable")
   await page.send("Network.enable")
   await page.send("Runtime.enable")
+  if (viewport) {
+    await page.send("Emulation.setDeviceMetricsOverride", {
+      width: viewport.width,
+      height: viewport.height,
+      deviceScaleFactor: 1,
+      mobile: viewport.mobile,
+    })
+    await page.send("Page.navigate", { url: `${origin}/playback-smoke.html?tls=1` })
+  }
   await page.waitFor("document.readyState === 'complete'", "the Streamspace smoke page")
   await page.waitFor("Boolean(document.querySelector('input[aria-label=\"Search or paste a link\"]'))", "the Streamspace search field")
   return page
@@ -249,7 +259,7 @@ async function testPlayableHlsSource(port) {
 }
 
 async function testMixedContentGuidance(port) {
-  const page = await openPage(port)
+  const page = await openPage(port, { width: 390, height: 844, mobile: true })
   try {
     await searchForFixture(page)
     await selectSource(page, "Generated HTTP-only fixture")
@@ -264,7 +274,33 @@ async function testMixedContentGuidance(port) {
     if (message.includes("127.0.0.1") || message.includes("3004")) {
       throw new Error("The playback error exposed the fixture source URL.")
     }
-    console.log("PASS Chromium Streamspace player: HTTP source on HTTPS app shows mixed-content guidance without exposing its URL.")
+    await page.evaluate(`(() => {
+      const chooseAnother = [...document.querySelectorAll('button')].find((button) => button.textContent?.trim() === 'Choose another source')
+      if (!chooseAnother) throw new Error('The failed-source recovery action was not visible.')
+      chooseAnother.click()
+    })()`)
+    await page.waitFor("Boolean(document.querySelector('[data-source-provider]'))", "the source picker after a failed source")
+    const returnedToSources = await page.evaluate(`(() => ({
+      hasPlayer: Boolean(document.querySelector('video')),
+      hasEpisode: document.body.textContent?.includes('Thirty Second Playback and Seek Check') ?? false,
+      hasMp4: [...document.querySelectorAll('button')].some((button) => button.getAttribute('aria-label') === 'Play Generated H.264/AAC HTTPS fixture'),
+      hasHls: [...document.querySelectorAll('button')].some((button) => button.getAttribute('aria-label') === 'Play Generated H.264/AAC HLS HTTPS fixture'),
+      viewport: window.innerWidth,
+    }))()`)
+    if (returnedToSources.hasPlayer || !returnedToSources.hasEpisode || !returnedToSources.hasMp4 || !returnedToSources.hasHls || returnedToSources.viewport !== 390) {
+      throw new Error(`Phone recovery did not return to the same episode's idle source list (${JSON.stringify(returnedToSources)}).`)
+    }
+    await selectSource(page, "Generated H.264/AAC HTTPS fixture")
+    await page.waitFor(
+      `(() => { const video = document.querySelector('video'); return video && video.readyState >= 2 && !video.paused && video.videoWidth > 0 })()`,
+      "explicit selection of a compatible HTTPS fixture after recovery",
+      30_000,
+    )
+    const recoveredOrigin = await page.evaluate("new URL(document.querySelector('video').currentSrc).origin")
+    if (recoveredOrigin !== "https://media.streamspace.test:3001") {
+      throw new Error("The explicitly selected recovery source was not requested directly from the fixture origin.")
+    }
+    console.log("PASS Chromium phone recovery: mixed-content error returns to the same idle source picker; a user-selected HTTPS H.264/AAC fixture plays directly.")
   } finally {
     await page.close()
   }

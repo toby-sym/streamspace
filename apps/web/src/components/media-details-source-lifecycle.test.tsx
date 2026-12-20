@@ -84,8 +84,16 @@ vi.mock("./episode-selector", async () => {
 vi.mock("./player", async () => {
   const { createElement } = await import("react")
   return {
-    Player: ({ url }: { url: string }) =>
-      createElement("div", { "data-player-selected-source": url }),
+    Player: ({ url, onClose }: { url: string; onClose: () => void }) =>
+      createElement(
+        "div",
+        { "data-player-selected-source": url },
+        createElement(
+          "button",
+          { type: "button", "data-player-choose-another": true, onClick: onClose },
+          "Choose another source",
+        ),
+      ),
   }
 })
 vi.mock("./library-toggle", () => ({ LibraryToggle: () => null, EpisodeWatchAction: () => null }))
@@ -517,5 +525,51 @@ describe("MediaDetails source lifecycle", () => {
       "episode-2",
     )
     expect(host.textContent).not.toContain("addon-a/episode-2.mp4")
+  })
+
+  it("returns after choosing another episode source without autoplay and keeps its resume position", async () => {
+    const savedProgress: WatchProgress = {
+      videoId: "episode-2",
+      mediaType: "series",
+      mediaId: "fixture-series",
+      name: "Fixture Series",
+      videoTitle: "Episode Two",
+      season: 1,
+      episode: 2,
+      positionMs: 456_000,
+      durationMs: 1_800_000,
+      watched: false,
+      updatedAt: "2026-12-18T08:00:00.000Z",
+    }
+
+    await render([addon("addon-a"), addon("addon-b")], {
+      initialVideoId: "episode-2",
+      initialProgress: savedProgress,
+    })
+
+    expect(host.querySelector('[aria-label="Resume from 7:36"]')).not.toBeNull()
+    expect(host.textContent).toContain("Episode Two")
+    expect(host.querySelector("[data-player-selected-source]")).toBeNull()
+
+    await click('[aria-label="Play Source ADDON-A episode-2"]')
+    expect(
+      host
+        .querySelector("[data-player-selected-source]")
+        ?.getAttribute("data-player-selected-source"),
+    ).toBe("https://media.fixture.invalid/addon-a/episode-2.mp4")
+
+    await click("[data-player-choose-another]")
+    expect(host.querySelector("[data-player-selected-source]")).toBeNull()
+    expect(host.querySelector('[aria-label="Resume from 7:36"]')).not.toBeNull()
+    expect(host.textContent).toContain("Episode Two")
+    expect(host.querySelector('[aria-label="Play Source ADDON-A episode-2"]')).not.toBeNull()
+    expect(host.querySelector('[aria-label="Play Source ADDON-B episode-2"]')).not.toBeNull()
+
+    await click('[aria-label="Play Source ADDON-B episode-2"]')
+    expect(
+      host
+        .querySelector("[data-player-selected-source]")
+        ?.getAttribute("data-player-selected-source"),
+    ).toBe("https://media.fixture.invalid/addon-b/episode-2.mp4")
   })
 })
