@@ -372,6 +372,20 @@ jobs:
             echo '::error::A newer release commit exists; refusing to publish this older build.'
             exit 1
           }
+          # Reserve the immutable version ref after all build and emulator gates pass.
+          refs=$(gh api "repos/${GITHUB_REPOSITORY}/git/matching-refs/tags/android/")
+          tag_ref="refs/tags/${RELEASE_TAG}"
+          existing_ref=$(jq -c --arg ref "$tag_ref" '[.[] | select(.ref == $ref)] | first // empty' <<<"$refs")
+          if [[ -n "$existing_ref" ]]; then
+            jq -e --arg sha "$SOURCE_SHA" '.object.type == "commit" and .object.sha == $sha' \
+              <<<"$existing_ref" >/dev/null || {
+              echo '::error::The Android version tag already points to a different or annotated object.'
+              exit 1
+            }
+          else
+            gh api --method POST "repos/${GITHUB_REPOSITORY}/git/refs" \
+              -f ref="$tag_ref" -f sha="$SOURCE_SHA" >/dev/null
+          fi
           output="$RUNNER_TEMP/streamspace-fire-tv"
           notes="$RUNNER_TEMP/release-notes.txt"
           {
