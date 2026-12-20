@@ -17,6 +17,7 @@ import type { InstalledAddon, PlaybackSource, PlayerArtwork, ProgressMetadata } 
 import { addonsForResource } from "../lib/addons"
 import { loadSubtitles, type Subtitle, type Video } from "../lib/core"
 import { isDesktop } from "../lib/desktop"
+import { supportsNativeHls } from "../lib/native-hls"
 import { readPreferences, writePreferences } from "../lib/preferences"
 import { playbackBufferState } from "../lib/playback-buffer"
 import { browserPlaybackError } from "../lib/playback-compatibility"
@@ -794,7 +795,7 @@ function WebPlayer({
     const playNative = () => {
       setRoute("native")
       attach(video)
-      if (!isHls(url)) {
+      if (!isHls(url) || supportsNativeHls(video)) {
         video.src = url
         return
       }

@@ -69,11 +69,15 @@ async function waitForDevTools(port, child) {
 class DevToolsPage {
   nextId = 0
   pending = new Map()
+  requestUrls = []
 
   constructor(socket) {
     this.socket = socket
     socket.addEventListener("message", (event) => {
       const message = JSON.parse(event.data)
+      if (message.method === "Network.requestWillBeSent") {
+        this.requestUrls.push(message.params.request.url)
+      }
       if (message.id === undefined) return
       const pending = this.pending.get(message.id)
       if (!pending) return
@@ -132,6 +136,7 @@ async function openPage(devToolsPort) {
   })
   const page = new DevToolsPage(socket)
   await page.send("Page.enable")
+  await page.send("Network.enable")
   await page.send("Runtime.enable")
   await page.waitFor("document.readyState === 'complete'", "the Streamspace smoke page")
   await page.waitFor("Boolean(document.querySelector('input[aria-label=\"Search or paste a link\"]'))", "the Streamspace search field")
@@ -199,6 +204,50 @@ async function testPlayableSource(port) {
   }
 }
 
+async function testPlayableHlsSource(port) {
+  const page = await openPage(port)
+  try {
+    await searchForFixture(page)
+    const requestStart = page.requestUrls.length
+    await selectSource(page, "Generated H.264/AAC HLS HTTPS fixture")
+    await page.waitFor(
+      `(() => { const video = document.querySelector('video'); return video && video.readyState >= 2 && !video.paused && video.videoWidth > 0 && video.currentTime > 0.4 })()`,
+      "HLS H.264/AAC decode and playback in the Streamspace player",
+      30_000,
+    )
+    const beforeSeek = await page.evaluate("document.querySelector('video').currentTime")
+    await page.evaluate(`(() => {
+      const seek = document.querySelector('input[aria-label="Seek"]')
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+      setter.call(seek, '10')
+      seek.dispatchEvent(new Event('input', { bubbles: true }))
+      seek.dispatchEvent(new Event('change', { bubbles: true }))
+    })()`)
+    await page.waitFor("document.querySelector('video').currentTime >= 9.5", "HLS player seek", 10_000)
+    const afterSeek = await page.evaluate("document.querySelector('video').currentTime")
+    const mediaRequests = page.requestUrls.slice(requestStart).map((url) => new URL(url))
+    const playlistRequested = mediaRequests.some(
+      (url) => url.origin === "https://media.streamspace.test:3001" && url.pathname === "/fixture.m3u8",
+    )
+    const segmentRequested = mediaRequests.some(
+      (url) => url.origin === "https://media.streamspace.test:3001" && url.pathname.endsWith(".ts"),
+    )
+    if (!playlistRequested || !segmentRequested) {
+      throw new Error(
+        "The browser did not request the HLS playlist and media segments directly from the fixture host.",
+      )
+    }
+    if (afterSeek < 9.5 || afterSeek <= beforeSeek + 2) {
+      throw new Error("The HLS player seek did not move the media to the requested position.")
+    }
+    console.log(
+      `PASS Chromium Streamspace player: HLS decode and seek (${beforeSeek.toFixed(1)}s → ${afterSeek.toFixed(1)}s); playlist and segments fetched directly from the media fixture origin.`,
+    )
+  } finally {
+    await page.close()
+  }
+}
+
 async function testMixedContentGuidance(port) {
   const page = await openPage(port)
   try {
@@ -261,6 +310,7 @@ try {
   children.push(chrome)
   await waitForDevTools(9222, chrome)
   await testPlayableSource(9222)
+  await testPlayableHlsSource(9222)
   await testMixedContentGuidance(9222)
   console.log("The unsupported-format message remains covered by playback-compatibility and player component tests; this smoke does not infer codec support from a URL.")
 } catch (error) {
