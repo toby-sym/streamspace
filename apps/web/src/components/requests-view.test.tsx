@@ -115,7 +115,7 @@ describe("RequestsView", () => {
     await vi.waitFor(() => expect(host.textContent).toContain("Fixture Movie"))
     expect(host.querySelector("h1")?.textContent).toBe("Add to Library")
     expect(mocks.api).toHaveBeenCalledTimes(1)
-    expect(host.textContent).toContain("No external service is contacted")
+    expect(host.textContent).toContain("This local mock does not contact Seerr")
     expect([...host.querySelectorAll("button")].some((button) => button.textContent?.includes("Simulate request"))).toBe(true)
 
     await act(async () => {
