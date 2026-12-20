@@ -14,6 +14,59 @@ header. No production Jellyfin service, database token storage, web catalog
 surface, media URL, H.264 decode, or direct playback was exercised by these
 tests.
 
+## Disposable real-Jellyfin API smoke
+
+The adapter's request shapes match Jellyfin's maintained API surface: it reads
+`/Users/{userId}/Items` with the configured `ParentId`, `IncludeItemTypes`,
+pagination and fields; for playback capability it checks item membership under
+that user and library, then posts to `/Items/{itemId}/PlaybackInfo` with the
+user ID and playback capability flags. Jellyfin's official SDK documents the
+user item and playback-info operations. These source-level and mock tests do
+not prove a live server accepts the request, advertises the generated MP4 as
+direct-play, or serves media bytes.
+
+I attempted one disposable run using the official `jellyfin/jellyfin:10.11.11`
+image and the available Docker 29.9.2 engine. The image pull stopped while
+registering a layer with `no space left on device` in the Docker VFS. No
+Jellyfin server or container was started; no generated media, test user,
+library, token, playback-info request, or byte-range request reached Jellyfin.
+I did not retry or remove unrelated Docker data. The Docker daemon reported no
+Jellyfin image or container after the failed pull.
+
+When a disposable Docker runner has enough space to pull and unpack the
+official image, use this one-run checklist:
+
+1. Start the pinned official image with fresh temporary `/config` and `/cache`
+   mounts, a read-only generated MP4 mount, and only a loopback host binding.
+   Complete first-owner setup locally; do not reuse an account or password.
+2. Generate one short H.264/AAC MP4. Put copies in two separate temporary
+   movie-library folders. Create two non-administrator Jellyfin users and
+   restrict each user to only one of those libraries using Jellyfin's
+   per-library user access controls.
+3. Resolve each disposable user's token server-side for the corresponding
+   Streamspace fixture profile. In a test harness, create an adapter instance
+   for each configured library (the current adapter has one server-level
+   library ID), then verify that its mapped user gets only that library's
+   title while a user without access gets an empty or denied result. Keep
+   tokens out of URLs, command output, screenshots, logs and artifacts.
+4. For an allowed title, call the adapter's capability route from a dev server
+   explicitly configured with that adapter and inspect only its reduced
+   result. Separately, using the same disposable user's Authorization header,
+   make a bounded `Range: bytes=0-1023` request to Jellyfin's video-stream
+   endpoint for that item and verify status and `Content-Range` without saving
+   or printing the body. Never put the token in the query string.
+5. Tear down the container and temporary configuration/media. Record these as
+   Jellyfin server/API and authenticated byte-range results only. They do not
+   prove Streamspace browser playback, Safari behavior, client media delivery,
+   or profile progress persistence.
+
+The actual endpoints are documented by Jellyfin's [user API](https://typescript-sdk.jellyfin.org/classes/generated-client.UserApi.html),
+[media-info API](https://typescript-sdk.jellyfin.org/classes/generated-client.MediaInfoApi.html),
+and [video API](https://typescript-sdk.jellyfin.org/classes/generated-client.VideoApi.html).
+The official [user-management guide](https://jellyfin.org/docs/general/server/users/adding-managing-users/)
+describes per-library access. The [official container guide](https://jellyfin.org/docs/general/installation/container/)
+lists `jellyfin/jellyfin` as the supported image.
+
 The gated adapter also has a capability-only endpoint at
 `POST /v1/profiles/:profileId/jellyfin/library/:itemId/playback-capability`.
 It first queries the configured library for the selected Jellyfin item under
