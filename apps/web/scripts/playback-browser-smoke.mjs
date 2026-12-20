@@ -346,9 +346,9 @@ async function testProgressContinuity(port) {
     await page.waitFor("document.readyState === 'complete'", "the reloaded signed-in fixture")
     await page.waitFor("Boolean(document.querySelector('input[aria-label=\"Search or paste a link\"]'))", "the search field after reload")
     const progressAfterReload = await page.evaluate(
-      `fetch(${JSON.stringify(`${apiOrigin}/v1/profiles/${firstProfile}/progress?view=continue&limit=50&offset=0`)}, { credentials: 'include' }).then((response) => response.json()).then(({ items }) => items.map(({ videoId, positionMs, watched, playbackSource }) => ({ videoId, positionMs, watched, hasSavedSource: Boolean(playbackSource) })))`,
+      `fetch(${JSON.stringify(`${apiOrigin}/v1/profiles/${firstProfile}/progress?view=continue&limit=50&offset=0`)}, { credentials: 'include' }).then((response) => response.json()).then(({ items }) => items.map(({ videoId, positionMs, watched, playbackSource }) => ({ videoId, positionMs, watched, hasSavedSource: Boolean(playbackSource), expectedProvider: playbackSource?.addonId === 'streamspace.local.playback-smoke', expectedSource: playbackSource?.sourceKey === 'url:https://media.streamspace.test:3001/fixture.mp4' })))`,
     )
-    if (!progressAfterReload.some((item) => item.videoId === videoId && !item.watched && item.hasSavedSource)) {
+    if (!progressAfterReload.some((item) => item.videoId === videoId && !item.watched && item.hasSavedSource && item.expectedProvider && item.expectedSource)) {
       throw new Error(`The progress fixture did not retain an unfinished sourced episode after reload (${JSON.stringify(progressAfterReload)}).`)
     }
     await page.waitFor(
@@ -357,11 +357,23 @@ async function testProgressContinuity(port) {
       15_000,
     )
     await page.evaluate(`document.querySelector('button[aria-label="Resume Local Playback Smoke Series"]')?.click()`)
-    await page.waitFor(
-      `(() => { const video = document.querySelector('video'); return video && video.readyState >= 2 && !video.paused && video.currentTime >= ${(savedPosition / 1000) - 1} && video.videoWidth > 0 })()`,
+    const resumeOutcome = await page.waitFor(
+      `(() => {
+        const video = document.querySelector('video')
+        if (video && video.readyState >= 2 && !video.paused && video.currentTime >= ${(savedPosition / 1000) - 1} && video.videoWidth > 0) {
+          return { kind: 'playing', position: video.currentTime, sourceOrigin: new URL(video.currentSrc).origin }
+        }
+        if (document.querySelector('[data-source-provider]')) {
+          return { kind: 'picker', error: document.querySelector('[role="alert"]')?.textContent?.trim() ?? '' }
+        }
+        return false
+      })()`,
       "same-profile Continue Watching resume from the persisted position",
       30_000,
     )
+    if (resumeOutcome.kind !== "playing") {
+      throw new Error(`Continue Watching did not start the saved source (${JSON.stringify(resumeOutcome)}).`)
+    }
     const resumed = await page.evaluate(`(() => ({
       profile: document.querySelector('button[aria-label^="Switch profile, current profile"]')?.getAttribute('aria-label'),
       sourceOrigin: new URL(document.querySelector('video').currentSrc).origin,
