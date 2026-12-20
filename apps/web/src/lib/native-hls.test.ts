@@ -25,7 +25,7 @@ describe("native HLS capability", () => {
   })
 
   it("leaves HLS.js available when neither HLS MIME type is supported", () => {
-    const canPlayType = vi.fn(() => "")
+    const canPlayType = vi.fn((_mimeType: string): CanPlayTypeResult => "")
 
     expect(supportsNativeHls({ canPlayType })).toBe(false)
     expect(canPlayType).toHaveBeenCalledWith("application/vnd.apple.mpegurl")
