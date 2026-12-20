@@ -14,7 +14,6 @@ import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isToggleable
 import androidx.test.platform.app.InstrumentationRegistry
 import android.content.res.Configuration
-import org.junit.Assume.assumeTrue
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -83,7 +82,6 @@ class PlaybackPreferencesUiTest {
 
     @Test
     fun tvChoicesSupportRemoteSelectionAndPersist() {
-        assumeTrue(isTv)
         compose.setContent {
             StreamspaceTheme(amoledBlack = true) {
                 LazyColumn { playbackSettings(preferences) { preferences = repository.save(it) } }
