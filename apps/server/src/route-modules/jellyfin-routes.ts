@@ -27,4 +27,32 @@ export function registerJellyfinRoutes(app: FastifyInstance, context: RouteConte
       }
     },
   )
+
+  app.post(
+    "/v1/profiles/:profileId/jellyfin/library/:itemId/playback-capability",
+    {
+      schema: {
+        params: Type.Object({
+          profileId: Type.String({ format: "uuid" }),
+          itemId: Type.String({ minLength: 1, maxLength: 256 }),
+        }),
+        body: Type.Object({}, { additionalProperties: false }),
+      },
+    },
+    async (request, reply) => {
+      const user = await requireUser(request, reply, context.auth)
+      if (!user) return
+      const { profileId, itemId } = request.params as { profileId: string; itemId: string }
+      if (!(await canAccessProfile(context.db, user.id, profileId))) return reply.forbidden()
+      try {
+        const capability = await adapter.playbackCapability(profileId, itemId)
+        if (capability === null) return { state: "profile-unlinked" as const }
+        if (capability.state === "not-found") return reply.notFound("Jellyfin item not found")
+        return capability
+      } catch {
+        // Keep upstream paths, media URLs, and authorization out of responses.
+        return reply.badGateway("Jellyfin playback capability is unavailable")
+      }
+    },
+  )
 }

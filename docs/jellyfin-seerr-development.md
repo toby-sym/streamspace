@@ -14,6 +14,18 @@ header. No production Jellyfin service, database token storage, web catalog
 surface, media URL, H.264 decode, or direct playback was exercised by these
 tests.
 
+The gated adapter also has a capability-only endpoint at
+`POST /v1/profiles/:profileId/jellyfin/library/:itemId/playback-capability`.
+It first queries the configured library for the selected Jellyfin item under
+the profile's Jellyfin user, then posts playback negotiation with direct play,
+direct stream, and transcoding capability enabled and live-stream auto-open
+disabled. It returns only `direct-play`, `direct-stream`, `transcode-needed`,
+or `unsupported` (or `profile-unlinked`); an item outside the configured
+library is reported as not found. Media source IDs, file paths, direct URLs,
+transcoding URLs, and required HTTP headers are intentionally discarded. This
+contract tests what Jellyfin advertises, not whether media bytes were fetched,
+a transcode was started, or a browser decoded the item.
+
 The adapter deliberately stops before playback. Jellyfin media endpoints can
 require user authentication, while a browser media element cannot attach the
 server's private Authorization header. Do not put an API key or profile token
@@ -61,6 +73,16 @@ separately instead of silently proxying or transcoding. [Jellyfin API
 authentication](https://kotlin-sdk.jellyfin.org/guide/authentication.html),
 [playback-info methods](https://typescript-sdk.jellyfin.org/classes/generated-client.MediaInfoApi.html),
 [playback negotiation options](https://typescript-sdk.jellyfin.org/interfaces/generated-client.MediaInfoApiGetPostedPlaybackInfoRequest.html).
+
+The two remaining delivery choices are materially different. Direct browser
+delivery best matches the direct-play goal but needs a supported way for the
+browser to authenticate each selected media request; server-side playback
+negotiation alone does not provide that. A short-lived browser grant could
+avoid a relay, but still exposes a bearer credential to browser URL/header
+surfaces and has not been validated for native Safari HLS playlist and segment
+requests. A same-origin relay keeps the Jellyfin grant server-side, but makes
+Streamspace carry media and range traffic and needs explicit operational and
+privacy approval. No delivery topology is selected or implemented here.
 
 ## Safe next phases
 
