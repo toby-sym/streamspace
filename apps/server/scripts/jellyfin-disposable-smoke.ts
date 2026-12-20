@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto"
-import { mkdtemp, mkdir, rm, writeFile, copyFile } from "node:fs/promises"
+import { mkdtemp, mkdir, rm, copyFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { spawn } from "node:child_process"
