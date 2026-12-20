@@ -93,10 +93,9 @@ class PlaybackPreferencesUiTest {
         compose.onNodeWithText("Resume behavior").performScrollTo().performClick()
         compose.onNode(hasText("Ask every time") and hasAnyAncestor(isDialog())).performKeyInput {
             keyDown(Key.DirectionDown); keyUp(Key.DirectionDown)
-            keyDown(Key.DirectionCenter); keyUp(Key.DirectionCenter)
         }
-        compose.runOnIdle { assertEquals(ResumeBehavior.Always, repository.load().resumeBehavior) }
-        compose.onNodeWithText("Resume behavior").assertIsFocused()
+        val focusedChoice = compose.onNode(hasText("Always resume") and hasAnyAncestor(isDialog()))
+        focusedChoice.assertIsFocused()
         val screenshot = compose.onRoot().captureToImage().asAndroidBitmap()
         try {
             val output = File(
@@ -109,6 +108,10 @@ class PlaybackPreferencesUiTest {
         } finally {
             screenshot.recycle()
         }
+        focusedChoice.performKeyInput {
+            keyDown(Key.DirectionCenter); keyUp(Key.DirectionCenter)
+        }
+        compose.runOnIdle { assertEquals(ResumeBehavior.Always, repository.load().resumeBehavior) }
         compose.onNodeWithText("Network read-ahead").performScrollTo().performClick()
         compose.onNodeWithText("30 seconds").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(30, repository.load().readAheadSeconds) }
