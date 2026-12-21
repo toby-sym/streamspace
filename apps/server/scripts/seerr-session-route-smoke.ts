@@ -219,6 +219,7 @@ try {
   }
   stage = "non-owned profile"
   const outside = await browserRequest(profileIds.outside)
+  stage = `non-owned profile HTTP ${outside.statusCode}`
   if (outside.statusCode !== 403) throw new Error("Existing Streamspace profile ownership guard was not enforced")
 
   if (inboundRequests.some((request) => request.hasCookie || request.url.includes("userId="))) {
