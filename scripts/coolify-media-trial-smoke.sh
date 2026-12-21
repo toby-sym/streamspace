@@ -86,10 +86,10 @@ for service in jellyfin seerr sonarr radarr; do
   wait_running "$service"
 done
 authenticated_profile_smoke() {
-  compose exec -T web node --input-type=module - <<'NODE'
+  compose exec -T server node --input-type=module - <<'NODE'
 import { randomBytes } from "node:crypto"
 
-const base = "http://127.0.0.1:8080"
+const base = "http://web:8080"
 const origin = "https://streamspace.invalid"
 const nonce = randomBytes(8).toString("hex")
 const email = `smoke-${nonce}@example.test`
