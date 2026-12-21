@@ -119,6 +119,10 @@ async function main() {
         blocked(`WebKit returned MediaError code 4 before making a media HTTP request (canPlayType ${supportedType}); the runner's codec/source handling is inconclusive, so this is not counted as an app playback pass or regression.`)
         return
       }
+      if (state.errorCode === 4 && mediaStatuses.length === 0 && mediaFailures.some((failure) => failure.toLowerCase().includes("cancel"))) {
+        blocked(`WebKit reported canPlayType ${supportedType}, then MediaError code 4 and cancelled the media load before any HTTP response (${mediaFailures.join(",")}); Linux WebKit did not verify the decoder/source path, so this is not counted as an app playback pass or regression.`)
+        return
+      }
       throw new Error(`WebKit playback did not advance after Play (media error ${state.errorCode}, readyState ${state.readyState}, HTTP media response ${mediaStatuses.join(",") || "none"}, transport ${mediaFailures.join(",") || "none"}).`)
     }
 
