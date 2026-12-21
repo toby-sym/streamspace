@@ -122,7 +122,7 @@ try {
   if (!Number.isInteger(devToolsPort)) throw new Error("Chromium debugging port was not set.")
   await waitForDevTools(devToolsPort, chrome)
   const tabResponse = await fetch(
-    `http://127.0.0.1:${devToolsPort}/json/new?${encodeURIComponent(`${origin}/test-only/browser-session`)}`,
+    `http://127.0.0.1:${devToolsPort}/json/new?${encodeURIComponent(`${origin}${startPath}`)}`,
     { method: "PUT" },
   )
   if (!tabResponse.ok) throw new Error("Chromium could not open the private HTTPS fixture page.")
