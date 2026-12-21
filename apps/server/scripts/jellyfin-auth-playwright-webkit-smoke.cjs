@@ -9,7 +9,7 @@ const pagePath = `/dev/private-jellyfin-library-smoke.html?profileId=${encodeURI
 const mediaPath = `/private/jellyfin/${encodeURIComponent(profileId ?? "")}/${encodeURIComponent(itemId ?? "")}`
 
 function blocked(reason) {
-  console.log(`WEBKIT_RUNNER_LIMITATION: ${reason}`)
+  console.log(`::warning::WEBKIT_RUNNER_LIMITATION: ${reason}`)
   process.exitCode = 2
 }
 
