@@ -6,13 +6,18 @@ import { fileURLToPath } from "node:url"
 import { spawn } from "node:child_process"
 import { setTimeout as delay } from "node:timers/promises"
 import { request as httpsRequest } from "node:https"
+import { createServer as createNetServer } from "node:net"
 import Fastify, { type FastifyInstance } from "fastify"
 import sensible from "@fastify/sensible"
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql"
 import { migrate } from "drizzle-orm/node-postgres/migrator"
-import type { Auth } from "../src/auth.js"
+import { createAuth, type Auth } from "../src/auth.js"
+import { DEFAULT_AUTH_SETTINGS } from "../src/instance-auth.js"
 import { createDatabase } from "../src/db/index.js"
-import { householdMembers, households, profiles, users, watchProgress } from "../src/db/schema.js"
+import { accounts, householdMembers, households, profiles, users, watchProgress } from "../src/db/schema.js"
+import { hashPassword } from "better-auth/crypto"
+import { fromNodeHeaders } from "better-auth/node"
+import type { Config } from "../src/config.js"
 import type { RouteContext } from "../src/route-modules/context.js"
 import { registerProgressRoutes } from "../src/route-modules/progress-routes.js"
 import { registerProgressSyncRoutes } from "../src/route-modules/progress-sync-routes.js"
@@ -32,6 +37,7 @@ let progressDatabase: ReturnType<typeof createDatabase> | undefined
 let progressServer: FastifyInstance | undefined
 let publicIngressServer: FastifyInstance | undefined
 let privateIngressServer: FastifyInstance | undefined
+let actualAuthEntry: FastifyInstance | undefined
 
 const profileOneId = randomUUID()
 const profileTwoId = randomUUID()
@@ -109,6 +115,7 @@ async function cleanup(): Promise<void> {
   await progressServer?.close().catch(() => undefined)
   await publicIngressServer?.close().catch(() => undefined)
   await privateIngressServer?.close().catch(() => undefined)
+  await actualAuthEntry?.close().catch(() => undefined)
   await progressDatabase?.pool.end().catch(() => undefined)
   await postgresContainer?.stop().catch(() => undefined)
   if (containerCreated) await run("docker", ["rm", "--force", container], { quiet: true }).catch(() => undefined)
@@ -703,7 +710,214 @@ try {
       if (afterRevocation.status !== 401 || forwardedRanges !== publicBaseline + 4) {
         throw new Error("A later Range request was forwarded after profile-grant revocation")
       }
+
       console.log("PASS: logout and profile-grant revocation denied subsequent Range requests without another Jellyfin call.")
+
+      // Exercise Better Auth's actual handler and signed session cookie over
+      // disposable HTTPS, then use that cookie with the production auth and
+      // profile-ownership guards on a test-only fixed-item Range route.
+      const authPortServer = createNetServer()
+      const authPort = await new Promise<number>((resolve, reject) => {
+        authPortServer.once("error", reject)
+        authPortServer.listen(0, "127.0.0.1", () => {
+          const address = authPortServer.address()
+          if (!address || typeof address === "string") return reject(new Error("Could not reserve a disposable auth port"))
+          authPortServer.close((error) => error ? reject(error) : resolve(address.port))
+        })
+      })
+      const authOrigin = `https://127.0.0.1:${authPort}`
+      const actualAuthConfig: Config = {
+        databaseUrl: postgresContainer!.getConnectionUri(),
+        authSecret: randomBytes(32).toString("base64url"),
+        authUrl: authOrigin,
+        addonEncryptionKey: randomBytes(32),
+        webOrigin: authOrigin,
+        port: authPort,
+        bootstrapMode: "manual",
+        trustProxy: false,
+      }
+      const actualAuth = createAuth(
+        progressDatabase.db,
+        actualAuthConfig,
+        DEFAULT_AUTH_SETTINGS,
+        { hasExistingUsers: true },
+      )
+      const loginPassword = randomBytes(24).toString("base64url")
+      const loginPasswordHash = await hashPassword(loginPassword)
+      await progressDatabase.db.insert(accounts).values({
+        id: randomUUID(),
+        accountId: ownerId,
+        providerId: "credential",
+        userId: ownerId,
+        password: loginPasswordHash,
+      })
+
+      actualAuthEntry = Fastify({ https: { key: privateKey, cert: privateCert } })
+      await actualAuthEntry.register(sensible)
+      actualAuthEntry.all("/api/auth/*", async (request, reply) => {
+        const headers = fromNodeHeaders(request.headers)
+        const hasBody = !["GET", "HEAD"].includes(request.method)
+        const body = hasBody
+          ? Buffer.isBuffer(request.body)
+            ? request.body.toString("utf8")
+            : typeof request.body === "string"
+              ? request.body
+              : JSON.stringify(request.body)
+          : undefined
+        const response = await actualAuth.handler(
+          new Request(new URL(request.url, authOrigin), {
+            method: request.method,
+            headers,
+            body,
+          }),
+        )
+        reply.code(response.status)
+        response.headers.forEach((value, name) => {
+          if (name !== "set-cookie") reply.header(name, value)
+        })
+        const cookies = response.headers.getSetCookie()
+        if (cookies.length > 0) reply.header("set-cookie", cookies)
+        return reply.send(Buffer.from(await response.arrayBuffer()))
+      })
+
+      let actualAuthForwarded = 0
+      actualAuthEntry.get("/test-only/auth-media/:profileId/:itemId", async (request, reply) => {
+        const user = await requireUser(request, reply, actualAuth)
+        if (!user) return
+        const { profileId, itemId } = request.params as { profileId: string; itemId: string }
+        if (!(await canAccessProfile(progressDatabase!.db, user.id, profileId))) return reply.forbidden()
+        if (!user.sessionId || activeProfileBySession.get(user.sessionId) !== profileId) return reply.forbidden()
+        const grant = profileGrants.get(profileId)
+        if (!grant) return reply.unauthorized()
+        const capability = await profileAdapter.playbackCapability(profileId, itemId)
+        if (capability?.state !== "direct-play") return reply.code(415).send({ state: "unsupported" })
+        if (!itemId.startsWith("jellyfin:")) return reply.notFound()
+        const upstreamItemId = itemId.slice("jellyfin:".length)
+        if (!upstreamItemId || upstreamItemId.includes("/")) return reply.notFound()
+        const mediaSource = sourceIds.get(profileId)
+        if (!mediaSource) return reply.notFound()
+        const upstreamUrl = new URL(`Videos/${encodeURIComponent(upstreamItemId)}/stream`, baseUrl)
+        upstreamUrl.searchParams.set("static", "true")
+        upstreamUrl.searchParams.set("MediaSourceId", mediaSource)
+        const incomingRange = request.headers.range
+        const upstream = await fetch(upstreamUrl, {
+          headers: new Headers({
+            authorization: `MediaBrowser Token="${grant.accessToken}"`,
+            ...(typeof incomingRange === "string" ? { range: incomingRange } : {}),
+          }),
+          signal: AbortSignal.timeout(10_000),
+        })
+        actualAuthForwarded += 1
+        const body = Buffer.from(await upstream.arrayBuffer())
+        for (const name of ["content-type", "content-range", "accept-ranges"]) {
+          const value = upstream.headers.get(name)
+          if (value) reply.header(name, value)
+        }
+        return reply.code(upstream.status).header("cache-control", "no-store").send(body)
+      })
+      const actualAuthOrigin = await actualAuthEntry.listen({ port: authPort, host: "127.0.0.1" })
+
+      function actualAuthRequest(
+        path: string,
+        method: string,
+        payload?: Record<string, unknown>,
+        cookie?: string,
+        range?: string,
+      ): Promise<LocalResponse> {
+        return new Promise((resolve, reject) => {
+          const body = payload ? Buffer.from(JSON.stringify(payload)) : undefined
+          const request = httpsRequest(new URL(path, actualAuthOrigin), {
+            method,
+            ca: privateCert,
+            headers: {
+              ...(body ? { "content-type": "application/json", "content-length": String(body.length) } : {}),
+              ...(cookie ? { cookie } : {}),
+              ...(range ? { range } : {}),
+            },
+          }, (response) => {
+            const chunks: Buffer[] = []
+            response.on("data", (chunk: Buffer | string) => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)))
+            response.on("end", () => resolve({
+              status: response.statusCode ?? 0,
+              headers: response.headers as LocalResponse["headers"],
+              body: Buffer.concat(chunks),
+            }))
+          })
+          request.on("error", reject)
+          if (body) request.write(body)
+          request.end()
+        })
+      }
+
+      const signIn = await actualAuthRequest("/api/auth/sign-in/email", "POST", {
+        email: "private-ingress-owner@example.test",
+        password: loginPassword,
+      })
+      const cookieHeaders = signIn.headers["set-cookie"]
+      const setCookies = Array.isArray(cookieHeaders) ? cookieHeaders : cookieHeaders ? [cookieHeaders] : []
+      const sessionCookie = setCookies.find((value) => value.includes("session_token="))
+      const cookiePair = sessionCookie?.split(";", 1)[0]
+      if (
+        signIn.status !== 200 ||
+        !cookiePair ||
+        !/;\\s*HttpOnly/i.test(sessionCookie ?? "") ||
+        !/;\\s*Secure/i.test(sessionCookie ?? "") ||
+        !/;\\s*SameSite=Lax/i.test(sessionCookie ?? "")
+      ) {
+        throw new Error("Real Better Auth HTTPS sign-in did not issue the expected secure session cookie")
+      }
+      const sessionResponse = await actualAuthRequest("/api/auth/get-session", "GET", undefined, cookiePair)
+      if (sessionResponse.status !== 200 || !sessionResponse.body.toString().includes(ownerId)) {
+        throw new Error("Real Better Auth session cookie did not resolve to its disposable user")
+      }
+      const resolvedSession = await actualAuth.api.getSession({ headers: new Headers({ cookie: cookiePair }) })
+      if (!resolvedSession?.session?.id || resolvedSession.user.id !== ownerId) {
+        throw new Error("Better Auth did not resolve the actual HTTPS cookie to the seeded user")
+      }
+      activeProfileBySession.set(resolvedSession.session.id, profileOneId)
+
+      const actualRange = await actualAuthRequest(
+        `/test-only/auth-media/${profileOneId}/${encodeURIComponent(movieA.id)}`,
+        "GET",
+        undefined,
+        cookiePair,
+        "bytes=0-1023",
+      )
+      if (
+        actualRange.status !== 206 ||
+        !actualRange.body.equals(directRangeBytes) ||
+        actualRange.body.toString("latin1").includes(profileA.token)
+      ) {
+        throw new Error("Real Better Auth cookie was not accepted by the test-only private Range guard")
+      }
+      const publicActualRange = await localRequest(
+        `https://127.0.0.1:${new URL(publicOrigin).port}/test-only/auth-media/${profileOneId}/${encodeURIComponent(movieA.id)}`,
+        cookiePair,
+      )
+      if (publicActualRange.status !== 404 || actualAuthForwarded !== 1) {
+        throw new Error("The public test entry exposed or forwarded a real-session Range request")
+      }
+
+      const signOut = await actualAuthRequest("/api/auth/sign-out", "POST", {}, cookiePair)
+      const clearedCookies = signOut.headers["set-cookie"]
+      const signOutSetCookies = Array.isArray(clearedCookies) ? clearedCookies : clearedCookies ? [clearedCookies] : []
+      if (
+        signOut.status !== 200 ||
+        !signOutSetCookies.some((value) => value.includes("session_token=") && /max-age=0|expires=/i.test(value))
+      ) {
+        throw new Error("Better Auth HTTPS sign-out did not expire its session cookie")
+      }
+      const rangeAfterSignOut = await actualAuthRequest(
+        `/test-only/auth-media/${profileOneId}/${encodeURIComponent(movieA.id)}`,
+        "GET",
+        undefined,
+        cookiePair,
+        "bytes=0-1023",
+      )
+      if (rangeAfterSignOut.status !== 401 || actualAuthForwarded !== 1) {
+        throw new Error("A real Better Auth session cookie remained usable for Range after sign-out")
+      }
+      console.log("PASS: real Better Auth HTTPS sign-in issued a Secure/HttpOnly/SameSite cookie; the real cookie authorized a fixed synthetic Jellyfin Range, and sign-out expired it and denied a later request.")
     } finally {
       await privateEntry.close().catch(() => undefined)
       await publicEntry.close().catch(() => undefined)
