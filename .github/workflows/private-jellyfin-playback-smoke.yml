@@ -45,7 +45,6 @@ jobs:
           required_kib=$((8 * 1024 * 1024))
           printf 'Docker storage available: %s GiB; required: 8 GiB\n' "$(awk -v k="$available_kib" 'BEGIN { printf "%.1f", k / 1024 / 1024 }')"
           test "$available_kib" -ge "$required_kib" || { echo 'Insufficient headroom; no Jellyfin image pull attempted.'; exit 1; }
-          printf 'JELLYFIN_SMOKE_AVAILABLE_KIB=%s\n' "$available_kib" >> "$GITHUB_ENV"
       - name: Install locked dependencies
         run: pnpm install --frozen-lockfile
       - name: Install fixture generator
