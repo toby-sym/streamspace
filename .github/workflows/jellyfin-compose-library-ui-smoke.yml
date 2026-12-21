@@ -1,0 +1,42 @@
+name: Jellyfin full Compose Library browser smoke
+
+on:
+  push:
+    branches:
+      - feature/jellyfin-compose-library-ui-smoke
+
+permissions:
+  contents: read
+
+jobs:
+  full-compose-library:
+    if: github.repository == 'toby-sym/streamspace' && github.ref == 'refs/heads/feature/jellyfin-compose-library-ui-smoke'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - name: Check out the exact topic revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - name: Check Docker storage headroom
+        run: |
+          set -euo pipefail
+          root="$(docker info --format '{{.DockerRootDir}}')"
+          available_kib="$(df -Pk "$root" | awk 'END { print $4 }')"
+          required_kib=$((12 * 1024 * 1024))
+          printf 'Docker storage available: %s GiB; required: 12 GiB\n' "$(awk -v k="$available_kib" 'BEGIN { printf "%.1f", k / 1024 / 1024 }')"
+          test "$available_kib" -ge "$required_kib" || { echo 'Insufficient headroom; no image pull or build attempted.'; exit 1; }
+
+      - name: Install local synthetic media generator
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ffmpeg
+
+      - name: Validate isolated Compose overlay and run real browser journey
+        env:
+          GITHUB_RUN_ID: ${{ github.run_id }}
+        run: node scripts/coolify-media-library-ui-smoke.mjs
