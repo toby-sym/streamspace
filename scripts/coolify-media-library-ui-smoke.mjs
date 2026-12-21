@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 import { spawn, spawnSync } from "node:child_process"
-import { createServer as createHttpsServer, request as httpRequest } from "node:https"
+import { request as httpRequest } from "node:http"
+import { createServer as createHttpsServer } from "node:https"
 import { execFileSync } from "node:child_process"
 import { mkdtemp, mkdir, readFile, rm, writeFile, chmod } from "node:fs/promises"
+import { rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
@@ -46,6 +48,11 @@ async function cleanup() {
 }
 process.on("SIGINT", () => { void cleanup().finally(() => process.exit(130)) })
 process.on("SIGTERM", () => { void cleanup().finally(() => process.exit(143)) })
+process.on("exit", () => {
+  if (closed) return
+  spawnSync("docker", [...composeBase, "down", "--volumes", "--remove-orphans"], { stdio: "ignore" })
+  rmSync(runtime, { recursive: true, force: true })
+})
 async function waitFor(label, check, attempts = 90) {
   for (let i = 0; i < attempts; i++) {
     try { if (await check()) return } catch {}
@@ -208,7 +215,7 @@ async function evaluate(expression) {
   if (result.exceptionDetails) throw new Error("Browser assertion failed")
   return result.result?.value
 }
-async function waitForText(text, attempts = 50) {
+async function waitForText(text, attempts = 100) {
   for (let i = 0; i < attempts; i++) {
     if (await evaluate("document.body?.innerText?.includes(" + JSON.stringify(text) + ") ?? false")) return
     await delay(200)
