@@ -1,6 +1,9 @@
 import { spawn, spawnSync } from "node:child_process"
 import net from "node:net"
 import { once } from "node:events"
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 
 const origin = process.env.STREAMSPACE_AUTH_BROWSER_ORIGIN
 const email = process.env.STREAMSPACE_AUTH_BROWSER_EMAIL
@@ -11,6 +14,7 @@ if (![origin, email, password, profileId, itemId].every(Boolean)) {
   throw new Error("Authenticated browser smoke inputs are incomplete.")
 }
 const mediaPath = `/test-only/auth-media/${encodeURIComponent(profileId)}/${encodeURIComponent(itemId)}`
+const browserProfile = mkdtempSync(join(tmpdir(), "streamspace-auth-browser-"))
 
 function findBrowser() {
   if (process.env.CHROME_BIN) return process.env.CHROME_BIN
@@ -101,7 +105,7 @@ const chrome = spawn(findBrowser(), [
   "--no-proxy-server",
   "--remote-allow-origins=*",
   `--remote-debugging-port=${await reservePort()}`,
-  `--user-data-dir=/tmp/streamspace-auth-browser-${process.pid}`,
+  `--user-data-dir=${browserProfile}`,
   "about:blank",
 ], { detached: process.platform !== "win32", stdio: "ignore" })
 let page
@@ -200,4 +204,5 @@ try {
     } catch {}
   }
   await Promise.race([once(chrome, "exit").catch(() => undefined), new Promise((resolve) => setTimeout(resolve, 5_000))])
+  rmSync(browserProfile, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
 }
