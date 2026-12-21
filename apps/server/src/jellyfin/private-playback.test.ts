@@ -1,5 +1,7 @@
+import Fastify from "fastify"
+import sensible from "@fastify/sensible"
 import { describe, expect, it } from "vitest"
-import { PrivateJellyfinPlaybackAdapter } from "./private-playback.js"
+import { PrivateJellyfinPlaybackAdapter, registerPrivateJellyfinPlaybackRoutes } from "./private-playback.js"
 
 const profileA = "00000000-0000-4000-8000-000000000001"
 const profileB = "00000000-0000-4000-8000-000000000002"
@@ -134,6 +136,55 @@ describe("private Jellyfin playback adapter", () => {
     await expect(playback.range(profileA, itemId, "bytes=-5")).resolves.toBe("unsupported")
     await expect(playback.range(profileA, itemId, "bytes=0-1")).resolves.toBe("unavailable")
     expect(mediaCalls).toBe(1)
+  })
+
+
+  it("denies an inactive or unowned profile before any media request", async () => {
+    const app = Fastify()
+    await app.register(sensible)
+    const databaseFor = (owned: boolean) => {
+      const query = {
+        from() { return this },
+        innerJoin() { return this },
+        where() { return this },
+        limit: async () => owned ? [{ id: profileA }] : [],
+      }
+      return { select: () => query }
+    }
+    const auth = {
+      api: {
+        getSession: async () => ({
+          user: { id: "streamspace-user-a", email: "a@example.test" },
+          session: { id: "streamspace-session-a", createdAt: new Date() },
+        }),
+      },
+    }
+    let upstreamCalls = 0
+    const fetchImpl: typeof fetch = async () => {
+      upstreamCalls += 1
+      return new Response(null, { status: 500 })
+    }
+    const playback = adapter(fetchImpl, undefined, (_sessionId, activeId) => activeId === profileB)
+    registerPrivateJellyfinPlaybackRoutes(app, {
+      auth: auth as never,
+      db: databaseFor(true) as never,
+      playback,
+    })
+    await app.ready()
+    const inactive = await app.inject({
+      method: "GET",
+      url: `/private/jellyfin/${profileA}/${itemId}`,
+      headers: { range: "bytes=0-1", cookie: "streamspace-session=synthetic" },
+    })
+    expect(inactive.statusCode).toBe(403)
+    const foreign = await app.inject({
+      method: "GET",
+      url: `/private/jellyfin/${profileB}/${itemId}`,
+      headers: { range: "bytes=0-1", cookie: "streamspace-session=synthetic" },
+    })
+    expect(foreign.statusCode).toBe(403)
+    expect(upstreamCalls).toBe(0)
+    await app.close()
   })
 
   it("keeps profile grants isolated and requires the selected session profile", async () => {
