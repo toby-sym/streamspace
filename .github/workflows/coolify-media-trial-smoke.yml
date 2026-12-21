@@ -19,6 +19,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Fetch the release Compose reference for comparison
+        run: git fetch --no-tags --depth=1 origin refs/heads/release:refs/remotes/origin/release
+
       - name: Verify Compose and topology without pulling images
         run: |
           set -euo pipefail
