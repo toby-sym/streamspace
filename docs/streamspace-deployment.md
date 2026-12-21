@@ -664,7 +664,7 @@ Before any future owner-authorized test on the existing Coolify resource:
    Postgres containers and their mounts, not container environment values:
    ```sh
    docker ps --filter label=com.docker.compose.service=postgres --format '{{.ID}} {{.Names}}'
-   docker inspect --format '{{range .Mounts}}{{printf "%s %s %s %s\\n" .Type .Name .Source .Destination}}{{end}}' "$POSTGRES_CONTAINER_ID"
+   docker inspect --format '{{range .Mounts}}{{printf "%s %s %s %s\n" .Type .Name .Source .Destination}}{{end}}' "$POSTGRES_CONTAINER_ID"
    ```
    Compare the `/var/lib/postgresql/data` mount name/source for release and
    staging. Stop if the expected mount is absent or shared unexpectedly.
