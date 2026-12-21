@@ -830,6 +830,7 @@ try {
             method,
             ca: privateCert,
             headers: {
+              origin: authOrigin,
               ...(body ? { "content-type": "application/json", "content-length": String(body.length) } : {}),
               ...(cookie ? { cookie } : {}),
               ...(range ? { range } : {}),
