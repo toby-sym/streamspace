@@ -39,11 +39,24 @@ let progressServer: FastifyInstance | undefined
 let publicIngressServer: FastifyInstance | undefined
 let privateIngressServer: FastifyInstance | undefined
 let actualAuthEntry: FastifyInstance | undefined
+let privateUiServer: ReturnType<typeof spawn> | undefined
 
 const profileOneId = randomUUID()
 const profileTwoId = randomUUID()
 const profileThreeId = randomUUID()
 const progressApiToken = randomBytes(32).toString("base64url")
+
+async function reserveLoopbackPort(): Promise<number> {
+  const server = createNetServer()
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject)
+    server.listen(0, "127.0.0.1", () => resolve())
+  })
+  const address = server.address()
+  if (!address || typeof address === "string") throw new Error("Could not reserve a disposable loopback port")
+  await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()))
+  return address.port
+}
 
 function run(command: string, args: string[], options: { quiet?: boolean } = {}): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -113,6 +126,12 @@ if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error("Inv
 const baseUrl = `http://127.0.0.1:${port}`
 
 async function cleanup(): Promise<void> {
+  if (privateUiServer?.pid) {
+    try {
+      if (process.platform !== "win32") process.kill(-privateUiServer.pid, "SIGTERM")
+      else privateUiServer.kill("SIGTERM")
+    } catch {}
+  }
   await progressServer?.close().catch(() => undefined)
   await publicIngressServer?.close().catch(() => undefined)
   await privateIngressServer?.close().catch(() => undefined)
@@ -717,22 +736,18 @@ try {
       // Exercise Better Auth's actual handler and signed session cookie over
       // disposable HTTPS, then use that cookie with the production auth and
       // profile-ownership guards on a test-only fixed-item Range route.
-      const authPortServer = createNetServer()
-      const authPort = await new Promise<number>((resolve, reject) => {
-        authPortServer.once("error", reject)
-        authPortServer.listen(0, "127.0.0.1", () => {
-          const address = authPortServer.address()
-          if (!address || typeof address === "string") return reject(new Error("Could not reserve a disposable auth port"))
-          authPortServer.close((error) => error ? reject(error) : resolve(address.port))
-        })
-      })
+      const authPort = await reserveLoopbackPort()
       const authOrigin = `https://127.0.0.1:${authPort}`
+      const privateUiPort = process.env.STREAMSPACE_PRIVATE_JELLYFIN_UI_SMOKE === "1"
+        ? await reserveLoopbackPort()
+        : undefined
+      const privateUiOrigin = privateUiPort ? `https://127.0.0.1:${privateUiPort}` : authOrigin
       const actualAuthConfig: Config = {
         databaseUrl: postgresContainer!.getConnectionUri(),
         authSecret: randomBytes(32).toString("base64url"),
         authUrl: authOrigin,
         addonEncryptionKey: randomBytes(32),
-        webOrigin: authOrigin,
+        webOrigin: privateUiOrigin,
         port: authPort,
         bootstrapMode: "manual",
         trustProxy: false,
@@ -769,6 +784,16 @@ try {
         activeProfileBySession.set(user.sessionId, profileId)
         return reply.code(204).send()
       })
+      const browserLibrary = new JellyfinLibraryAdapter(
+        baseUrl,
+        folderA,
+        async (profileId) => profileGrants.get(profileId) ?? null,
+      )
+      registerJellyfinRoutes(actualAuthEntry, {
+        auth: actualAuth,
+        db: progressDatabase.db,
+        jellyfin: browserLibrary,
+      } as RouteContext)
       actualAuthEntry.all("/api/auth/*", async (request, reply) => {
         const headers = fromNodeHeaders(request.headers)
         const hasBody = !["GET", "HEAD"].includes(request.method)
@@ -835,6 +860,38 @@ try {
         playback: privatePlayback,
       })
       const actualAuthOrigin = await actualAuthEntry.listen({ port: authPort, host: "127.0.0.1" })
+      if (privateUiPort) {
+        privateUiServer = spawn(
+          "pnpm",
+          ["--filter", "@conduit/web", "exec", "vite", "--host", "127.0.0.1", "--port", String(privateUiPort), "--strictPort"],
+          {
+            detached: process.platform !== "win32",
+            stdio: "inherit",
+            env: {
+              ...process.env,
+              STREAMSPACE_PRIVATE_JELLYFIN_UI_SMOKE: "1",
+              STREAMSPACE_PRIVATE_JELLYFIN_API_TARGET: actualAuthOrigin,
+              STREAMSPACE_PLAYBACK_SMOKE_TLS_KEY: privateKeyPath,
+              STREAMSPACE_PLAYBACK_SMOKE_TLS_CERT: privateCertPath,
+            },
+          },
+        )
+        let ready = false
+        for (let attempt = 0; attempt < 60; attempt += 1) {
+          if (privateUiServer.exitCode !== null) throw new Error("The test-only Library UI server exited before ready.")
+          const status = await run("curl", [
+            "--silent", "--show-error", "--max-time", "2", "--cacert", privateCertPath,
+            "--output", "/dev/null", "--write-out", "%{http_code}",
+            `${privateUiOrigin}/dev/private-jellyfin-library-smoke.html?profileId=${profileOneId}`,
+          ], { quiet: true }).catch(() => "")
+          if (status === "200") {
+            ready = true
+            break
+          }
+          await delay(500)
+        }
+        if (!ready) throw new Error("The isolated Library UI did not become available on its loopback HTTPS entry.")
+      }
 
       function actualAuthRequest(
         path: string,
@@ -981,7 +1038,8 @@ try {
         [fileURLToPath(new URL("./jellyfin-auth-browser-smoke.mjs", import.meta.url))],
         {
           ...process.env,
-          STREAMSPACE_AUTH_BROWSER_ORIGIN: actualAuthOrigin,
+          STREAMSPACE_AUTH_BROWSER_ORIGIN: privateUiOrigin,
+          STREAMSPACE_AUTH_BROWSER_USE_LIBRARY_UI: privateUiPort ? "1" : "0",
           STREAMSPACE_AUTH_BROWSER_EMAIL: "private-ingress-owner@example.test",
           STREAMSPACE_AUTH_BROWSER_PASSWORD: loginPassword,
           STREAMSPACE_AUTH_BROWSER_PROFILE_ID: profileOneId,
