@@ -1,10 +1,20 @@
-import { randomBytes } from "node:crypto"
+import { randomBytes, randomUUID } from "node:crypto"
 import { mkdtemp, mkdir, rm, copyFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { spawn } from "node:child_process"
 import { setTimeout as delay } from "node:timers/promises"
+import Fastify, { type FastifyInstance } from "fastify"
+import sensible from "@fastify/sensible"
+import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql"
+import { migrate } from "drizzle-orm/node-postgres/migrator"
+import type { Auth } from "../src/auth.js"
+import { createDatabase } from "../src/db/index.js"
+import { householdMembers, households, profiles, users, watchProgress } from "../src/db/schema.js"
+import type { RouteContext } from "../src/route-modules/context.js"
+import { registerProgressRoutes } from "../src/route-modules/progress-routes.js"
+import { registerProgressSyncRoutes } from "../src/route-modules/progress-sync-routes.js"
 import { JellyfinLibraryAdapter } from "../src/jellyfin/library.js"
 
 const image = "jellyfin/jellyfin:10.11.11"
@@ -14,6 +24,13 @@ const network = `streamspace-jf-${randomBytes(5).toString("hex")}`
 const container = `streamspace-jf-${randomBytes(5).toString("hex")}`
 let networkCreated = false
 let containerCreated = false
+let postgresContainer: StartedPostgreSqlContainer | undefined
+let progressDatabase: ReturnType<typeof createDatabase> | undefined
+let progressServer: FastifyInstance | undefined
+
+const profileOneId = randomUUID()
+const profileTwoId = randomUUID()
+const progressApiToken = randomBytes(32).toString("base64url")
 
 function run(command: string, args: string[], options: { quiet?: boolean } = {}): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -83,6 +100,9 @@ if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error("Inv
 const baseUrl = `http://127.0.0.1:${port}`
 
 async function cleanup(): Promise<void> {
+  await progressServer?.close().catch(() => undefined)
+  await progressDatabase?.pool.end().catch(() => undefined)
+  await postgresContainer?.stop().catch(() => undefined)
   if (containerCreated) await run("docker", ["rm", "--force", container], { quiet: true }).catch(() => undefined)
   if (networkCreated) await run("docker", ["network", "rm", network], { quiet: true }).catch(() => undefined)
   try {
@@ -117,8 +137,8 @@ try {
   const runnerGid = await run("id", ["-g"])
   await Promise.all([mkdir(mediaA), mkdir(mediaB), mkdir(join(directory, "config")), mkdir(join(directory, "cache"))])
   await run("ffmpeg", [
-    "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=black:s=320x240:r=24:d=6",
-    "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=6", "-c:v", "libx264",
+    "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=black:s=320x240:r=24:d=30",
+    "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=30", "-c:v", "libx264",
     "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart", "-shortest", join(mediaA, "Profile A Fixture.mp4"),
   ], { quiet: true })
   await copyFile(join(mediaA, "Profile A Fixture.mp4"), join(mediaB, "Profile B Fixture.mp4"))
@@ -243,6 +263,43 @@ try {
 
   if (process.env.STREAMSPACE_JELLYFIN_BROWSER_SMOKE === "1") {
     console.log("Starting the actual Streamspace web player against the same generated Jellyfin fixture.")
+    postgresContainer = await new PostgreSqlContainer("postgres:16-alpine").start()
+    progressDatabase = createDatabase(postgresContainer.getConnectionUri())
+    await migrate(progressDatabase.db, { migrationsFolder: new URL("../drizzle", import.meta.url).pathname })
+
+    const householdId = randomUUID()
+    const ownerId = "streamspace-jellyfin-browser-smoke-owner"
+    await progressDatabase.db.insert(users).values({
+      id: ownerId,
+      name: "Jellyfin Browser Smoke Owner",
+      email: "jellyfin-browser-smoke@example.test",
+      role: "owner",
+    })
+    await progressDatabase.db.insert(households).values({ id: householdId, name: "Disposable Browser Smoke" })
+    await progressDatabase.db.insert(householdMembers).values({ householdId, userId: ownerId, role: "owner" })
+    await progressDatabase.db.insert(profiles).values([
+      { id: profileOneId, householdId, name: "Fixture Profile" },
+      { id: profileTwoId, householdId, name: "Fixture Profile Two" },
+    ])
+
+    const auth = {
+      api: {
+        getSession: async ({ headers }: { headers: Headers }) => {
+          if (headers.get("authorization") !== `Bearer ${progressApiToken}`) return null
+          return {
+            user: { id: ownerId, email: "jellyfin-browser-smoke@example.test" },
+            session: { id: "jellyfin-browser-smoke-session", createdAt: new Date() },
+          }
+        },
+      },
+    } as unknown as Auth
+    progressServer = Fastify()
+    await progressServer.register(sensible)
+    const routeContext = { auth, db: progressDatabase.db } as RouteContext
+    registerProgressSyncRoutes(progressServer, routeContext)
+    registerProgressRoutes(progressServer, routeContext)
+    const progressApiUrl = await progressServer.listen({ port: 0, host: "127.0.0.1" })
+
     await runWithInheritedOutput(
       process.execPath,
       [fileURLToPath(new URL("../../web/scripts/playback-browser-smoke.mjs", import.meta.url))],
@@ -253,8 +310,24 @@ try {
         STREAMSPACE_PLAYBACK_SMOKE_JELLYFIN_ITEM_ID: movieA.id.slice("jellyfin:".length),
         STREAMSPACE_PLAYBACK_SMOKE_JELLYFIN_MEDIA_SOURCE_ID: mediaSourceId,
         STREAMSPACE_PLAYBACK_SMOKE_JELLYFIN_ACCESS_TOKEN: profileA.token,
+        STREAMSPACE_PLAYBACK_SMOKE_PROGRESS_API_URL: progressApiUrl,
+        STREAMSPACE_PLAYBACK_SMOKE_PROGRESS_API_TOKEN: progressApiToken,
+        STREAMSPACE_PLAYBACK_SMOKE_PROFILE_ONE_ID: profileOneId,
+        STREAMSPACE_PLAYBACK_SMOKE_PROFILE_TWO_ID: profileTwoId,
       },
     )
+
+    const savedProgress = await progressDatabase.db.select().from(watchProgress)
+    const firstProfilePosition = savedProgress.find((row) => row.profileId === profileOneId && row.videoId === "local-playback-smoke-episode")?.positionMs
+    const secondProfilePosition = savedProgress.find((row) => row.profileId === profileTwoId && row.videoId === "local-playback-smoke-episode")?.positionMs
+    if (
+      firstProfilePosition === undefined || firstProfilePosition < 7_000 || firstProfilePosition > 10_000 ||
+      secondProfilePosition === undefined || secondProfilePosition < 16_000 || secondProfilePosition > 20_000 ||
+      secondProfilePosition - firstProfilePosition < 5_000
+    ) {
+      throw new Error("PostgreSQL did not retain distinct browser playback positions for both disposable profiles")
+    }
+    console.log(`PASS PostgreSQL resume: two authorized fixture profiles retained separate checkpoints (${Math.round(firstProfilePosition / 1000)}s and ${Math.round(secondProfilePosition / 1000)}s) after browser reload.`)
   }
 } finally {
   await cleanup()

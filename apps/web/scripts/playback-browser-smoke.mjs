@@ -217,14 +217,8 @@ async function testPlayableSource(port) {
 async function testJellyfinBackedSource(port) {
   const page = await openPage(port)
   try {
-    await searchForFixture(page)
     const eventStart = page.requestEvents.length
-    await selectSource(page, "Synthetic Jellyfin H.264/AAC via local test bridge")
-    await page.waitFor(
-      `(() => { const video = document.querySelector('video'); return video && video.readyState >= 2 && !video.paused && video.videoWidth > 0 && video.currentTime > 0.4 })()`,
-      "generated Jellyfin H.264/AAC media to decode in Streamspace's web player",
-      30_000,
-    )
+    await openJellyfinFixturePlayer(page)
     const sourceUrl = await page.evaluate("document.querySelector('video').currentSrc")
     const parsedSource = new URL(sourceUrl)
     if (parsedSource.origin !== origin || parsedSource.pathname !== "/__fixture/jellyfin/fixture.mp4" || parsedSource.search) {
@@ -267,12 +261,53 @@ async function testJellyfinBackedSource(port) {
     if (!bridgeRequested || !rangeReceived) {
       throw new Error("The browser did not receive a ranged HTTP 206 from the fixed Jellyfin test bridge.")
     }
+
+    const profileOne = "local-playback-smoke-profile"
+    const profileTwo = "local-playback-smoke-profile-two"
+    await saveFixturePosition(page, profileOne, 8)
+    await page.evaluate("location.reload()")
+    await page.waitFor("Boolean(document.querySelector('input[aria-label=\"Search or paste a link\"]'))", "Streamspace to reload after saving profile one")
+    await openJellyfinFixturePlayer(page)
+    await assertFixtureResume(page, profileOne, 8)
+
+    await selectProfile(page, "Fixture Profile", "Fixture Profile Two")
+    await openJellyfinFixturePlayer(page)
+    const profileTwoStart = await page.evaluate("document.querySelector('video').currentTime")
+    if (profileTwoStart > 2.5) {
+      throw new Error(`Profile Two inherited Profile One's PostgreSQL checkpoint (${profileTwoStart.toFixed(1)}s).`)
+    }
+    await saveFixturePosition(page, profileTwo, 17)
+    await page.evaluate("location.reload()")
+    await page.waitFor("Boolean(document.querySelector('input[aria-label=\"Search or paste a link\"]'))", "Streamspace to reload after saving profile two")
+    await openJellyfinFixturePlayer(page)
+    await assertFixtureResume(page, profileTwo, 17)
+
+    await selectProfile(page, "Fixture Profile Two", "Fixture Profile")
+    await openJellyfinFixturePlayer(page)
+    await assertFixtureResume(page, profileOne, 8)
+    const positions = await page.evaluate(`Promise.all([
+      fetch('https://api.streamspace.test:3003/v1/profiles/${profileOne}/progress/local-playback-smoke-episode').then((response) => response.json()).then((payload) => payload.item.positionMs),
+      fetch('https://api.streamspace.test:3003/v1/profiles/${profileTwo}/progress/local-playback-smoke-episode').then((response) => response.json()).then((payload) => payload.item.positionMs),
+    ])`)
+    if (positions[0] < 7_000 || positions[0] > 10_000 || positions[1] < 16_000 || positions[1] > 20_000 || positions[1] - positions[0] < 5_000) {
+      throw new Error("The PostgreSQL-backed fixture did not retain distinct resume positions for both profiles.")
+    }
     console.log(
-      `PASS Chromium Streamspace player: decoded and sought generated Jellyfin H.264/AAC media (${beforeSeek.toFixed(1)}s → ${afterSeek.toFixed(1)}s); browser received HTTP 206 with Content-Range from the fixed test bridge. This is not direct browser-to-Jellyfin delivery.`,
+      `PASS Chromium Streamspace player: decoded and sought Jellyfin H.264/AAC media (${beforeSeek.toFixed(1)}s → ${afterSeek.toFixed(1)}s), then reloaded with separate PostgreSQL-backed profile resumes (${Math.round(positions[0] / 1000)}s and ${Math.round(positions[1] / 1000)}s). Media used the test-only bridge, not direct browser-to-Jellyfin delivery.`,
     )
   } finally {
     await page.close()
   }
+}
+
+async function openJellyfinFixturePlayer(page) {
+  await searchForFixture(page)
+  await selectSource(page, "Synthetic Jellyfin H.264/AAC via local test bridge")
+  await page.waitFor(
+    `(() => { const video = document.querySelector('video'); return video && video.readyState >= 2 && !video.paused && video.videoWidth > 0 && video.currentTime > 0.4 })()`,
+    "generated Jellyfin H.264/AAC media to decode in Streamspace's web player",
+    30_000,
+  )
 }
 
 async function selectProfile(page, currentProfileName, nextProfileName) {
@@ -659,6 +694,10 @@ try {
     "STREAMSPACE_PLAYBACK_SMOKE_JELLYFIN_ITEM_ID",
     "STREAMSPACE_PLAYBACK_SMOKE_JELLYFIN_MEDIA_SOURCE_ID",
     "STREAMSPACE_PLAYBACK_SMOKE_JELLYFIN_ACCESS_TOKEN",
+    "STREAMSPACE_PLAYBACK_SMOKE_PROGRESS_API_URL",
+    "STREAMSPACE_PLAYBACK_SMOKE_PROGRESS_API_TOKEN",
+    "STREAMSPACE_PLAYBACK_SMOKE_PROFILE_ONE_ID",
+    "STREAMSPACE_PLAYBACK_SMOKE_PROFILE_TWO_ID",
   ]) {
     delete browserSafeEnv[key]
   }

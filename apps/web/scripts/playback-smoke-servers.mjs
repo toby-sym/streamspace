@@ -15,6 +15,42 @@ const addonOrigin = `${protocol}://${namedHosts ? "addon.streamspace.test" : "12
 const apiOrigin = `${protocol}://${namedHosts ? "api.streamspace.test" : "127.0.0.1"}:3003`
 const httpMediaOrigin = `http://${namedHosts ? "insecure-media.streamspace.test" : "127.0.0.1"}:3004`
 const jellyfinBridgeEnabled = process.env.STREAMSPACE_PLAYBACK_SMOKE_JELLYFIN_BRIDGE === "1"
+const progressBackend = (() => {
+  const baseValue = process.env.STREAMSPACE_PLAYBACK_SMOKE_PROGRESS_API_URL ?? ""
+  const accessToken = process.env.STREAMSPACE_PLAYBACK_SMOKE_PROGRESS_API_TOKEN ?? ""
+  const profileOneId = process.env.STREAMSPACE_PLAYBACK_SMOKE_PROFILE_ONE_ID ?? ""
+  const profileTwoId = process.env.STREAMSPACE_PLAYBACK_SMOKE_PROFILE_TWO_ID ?? ""
+  if (!baseValue && !accessToken && !profileOneId && !profileTwoId) return null
+  let baseUrl
+  try {
+    baseUrl = new URL(baseValue)
+  } catch {
+    throw new Error("The disposable PostgreSQL progress bridge requires a valid loopback API URL.")
+  }
+  if (
+    baseUrl.protocol !== "http:" ||
+    baseUrl.hostname !== "127.0.0.1" ||
+    !baseUrl.port ||
+    baseUrl.pathname !== "/" ||
+    baseUrl.username ||
+    baseUrl.password ||
+    baseUrl.search ||
+    baseUrl.hash ||
+    accessToken.length < 32 ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(profileOneId) ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(profileTwoId)
+  ) {
+    throw new Error("The disposable PostgreSQL progress bridge configuration is invalid.")
+  }
+  return {
+    baseUrl: baseUrl.origin,
+    accessToken,
+    profileIds: new Map([
+      ["local-playback-smoke-profile", profileOneId],
+      ["local-playback-smoke-profile-two", profileTwoId],
+    ]),
+  }
+})()
 const jellyfinBridge = (() => {
   if (!jellyfinBridgeEnabled) return null
   const baseValue = process.env.STREAMSPACE_PLAYBACK_SMOKE_JELLYFIN_BASE_URL ?? ""
@@ -265,6 +301,45 @@ const apiServer = makeServer(async (request, response) => {
   if (url.pathname === "/__fixture/reset-progress" && request.method === "POST") {
     playbackProgress.clear()
     json(response, { reset: true })
+    return
+  }
+
+  const progressBackendRoute = url.pathname.match(
+    /^\/v1\/profiles\/(local-playback-smoke-profile(?:-two)?)\/progress(?:\/([A-Za-z0-9:_-]+))?$/,
+  )
+  const mappedProfileId = progressBackendRoute && progressBackend?.profileIds.get(progressBackendRoute[1])
+  if (progressBackend && progressBackendRoute && mappedProfileId) {
+    const method = request.method
+    if (method !== "GET" && method !== "POST") {
+      json(response, { message: "Unsupported disposable progress method." }, 405)
+      return
+    }
+    const suffix = progressBackendRoute[2] ? `/${progressBackendRoute[2]}` : ""
+    if (suffix && suffix !== "/operations" && suffix !== "/local-playback-smoke-episode") {
+      json(response, { message: "Unsupported disposable progress path." }, 404)
+      return
+    }
+    const upstreamUrl = new URL(`/v1/profiles/${mappedProfileId}/progress${suffix}${url.search}`, progressBackend.baseUrl)
+    const chunks = []
+    for await (const chunk of method === "POST" ? request : []) chunks.push(chunk)
+    const body = chunks.length ? Buffer.concat(chunks) : undefined
+    const upstream = await fetch(upstreamUrl, {
+      method,
+      headers: {
+        authorization: `Bearer ${progressBackend.accessToken}`,
+        ...(body ? { "content-type": "application/json" } : {}),
+      },
+      ...(body ? { body } : {}),
+      signal: AbortSignal.timeout(10_000),
+    }).catch(() => undefined)
+    if (!upstream) {
+      json(response, { message: "Disposable progress service unavailable." }, 502)
+      return
+    }
+    response.statusCode = upstream.status
+    response.setHeader("Content-Type", upstream.headers.get("content-type") ?? "application/json; charset=utf-8")
+    response.setHeader("Cache-Control", "no-store")
+    response.end(Buffer.from(await upstream.arrayBuffer()))
     return
   }
 
