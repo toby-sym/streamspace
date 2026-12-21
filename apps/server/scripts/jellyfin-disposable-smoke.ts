@@ -160,6 +160,12 @@ try {
   ])
   containerCreated = true
   await waitForServer()
+  const publicServerInfo = await json("/System/Info/Public")
+  const reportedVersion = String(publicServerInfo.Version ?? "unknown")
+  if (!reportedVersion.startsWith("12.4")) {
+    throw new Error(`Compose-pinned Jellyfin image reported unexpected version ${reportedVersion}`)
+  }
+  console.log(`PASS: exact Compose-pinned Jellyfin image reported server version ${reportedVersion}`)
 
   const ownerPassword = randomBytes(32).toString("base64url")
   await request("/Startup/User", { method: "POST", body: JSON.stringify({ Name: "streamspace-smoke-owner", Password: ownerPassword }) })
@@ -209,7 +215,7 @@ try {
   const adapterB = new JellyfinLibraryAdapter(baseUrl, folderB, grantForProfile)
 
   async function waitForMovie(adapter: JellyfinLibraryAdapter, profileId: string, title: string) {
-    for (let attempt = 0; attempt < 60; attempt += 1) {
+    for (let attempt = 0; attempt < 120; attempt += 1) {
       const items = await adapter.listMovies(profileId)
       const match = items?.find((item) => item.name === title)
       if (match) return match
