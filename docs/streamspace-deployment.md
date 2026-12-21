@@ -327,7 +327,7 @@ First identify the PostgreSQL containers, then inspect only mount metadata:
 
 ```sh
 docker ps --filter label=com.docker.compose.service=postgres --format '{{.ID}} {{.Names}}'
-docker inspect --format '{{range .Mounts}}{{printf "%s %s %s %s\\n" .Type .Name .Source .Destination}}{{end}}' "$POSTGRES_CONTAINER_ID"
+docker inspect --format '{{range .Mounts}}{{printf "%s %s %s %s\n" .Type .Name .Source .Destination}}{{end}}' "$POSTGRES_CONTAINER_ID"
 ```
 
 Compare the trial container’s volume name and destination
