@@ -106,11 +106,6 @@ describe("private Jellyfin playback adapter", () => {
       mediaCalls += 1
       return new Response(new Uint8Array([1]), { status: 206, headers: { "content-range": "bytes 0-0/10" } })
     }
-    const playback = adapter(fetchImpl, {
-      [profileA]: { userId: "jellyfin-user-a", accessToken: tokenA },
-    })
-    const original = playback["options"]
-    void original
     // Revoke the grant at the next profile lookup after listing and negotiation.
     const revocable = new PrivateJellyfinPlaybackAdapter({
       jellyfinOrigin: "https://jellyfin.example.test",
