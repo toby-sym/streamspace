@@ -213,11 +213,11 @@ async function selectProfile(page, currentProfileName, nextProfileName) {
     button.click()
   })()`)
   await page.waitFor(
-    `Boolean([...document.querySelectorAll('[role="option"]')].find((candidate) => candidate.textContent.includes(${JSON.stringify(nextProfileName)})))`,
+    `Boolean([...document.querySelectorAll('[role="option"]')].find((candidate) => candidate.querySelector('span > span')?.textContent?.trim() === ${JSON.stringify(nextProfileName)}))`,
     `${nextProfileName} in the profile switcher`,
   )
   await page.evaluate(`(() => {
-    const option = [...document.querySelectorAll('[role="option"]')].find((candidate) => candidate.textContent.includes(${JSON.stringify(nextProfileName)}))
+    const option = [...document.querySelectorAll('[role="option"]')].find((candidate) => candidate.querySelector('span > span')?.textContent?.trim() === ${JSON.stringify(nextProfileName)})
     if (!option) throw new Error('The requested fixture profile was unavailable.')
     option.click()
   })()`)
