@@ -573,12 +573,95 @@ import coverage; it is not an end-to-end UI export/import test.
   and integrate into `main` after review. Never merge upstream automation or
   publish to upstream-owned targets.
 
+## Optional private media-stack trial
+
+`compose.coolify.media-trial.yaml` is a separate, opt-in Compose definition.
+The release `compose.yaml`, main `compose.coolify.yaml`, public route, and
+normal database startup are unchanged. It has no Compose profiles or includes,
+so Coolify only sees these services if an operator deliberately chooses this
+file as the Docker Compose Location. Coolify documents Git-based Compose
+locations and service/volume normalization; profile-selection behavior is not
+assumed. The current live resource is release-backed, and this file is on
+`main` only. No Coolify resource was changed.
+
+The trial definition copies the deployed `postgres`, `server`, and `web`
+service configuration. A topology test compares their resolved Compose
+configuration with `origin/release:compose.yaml` and checks that the named
+database volume key remains `streamspace-postgres`. This is a source-level
+comparison, not confirmation of Coolify's effective project-prefixed Docker
+volume name. Before selecting the alternate file on an actual resource, inspect
+Coolify's resolved/persistent-storage view and confirm it points at the
+existing database volume. Back up PostgreSQL first; do not deploy the alternate
+file until that identity is known.
+
+Jellyfin, Seerr, Sonarr, and Radarr use explicit image tags and manifest-list
+digests. The pinned images were checked for Linux amd64 and arm64 manifests.
+Radarr uses the available stable LinuxServer tag `7.0.3.10918`; the newer
+upstream release number did not have a matching stable LinuxServer image tag at
+the time the pins were checked. Image pins can become stale; refresh them only
+after reviewing upstream release notes and verifying the new image digests.
+
+All four admin services have only Compose `expose` ports (8096, 5055, 8989,
+7878) and no host `ports` or Coolify domains. They share the private Compose
+network, but the Streamspace server/web services do not depend on them. Their
+configuration volumes are separate. Jellyfin, Sonarr, and Radarr receive the
+required `STREAMSPACE_MEDIA_ROOT` host path mounted read-only at `/media`; the
+Compose bind uses `create_host_path: false`. Verify the spare-drive mount and
+its ownership on the host before any trial, then set `STREAMSPACE_MEDIA_UID`
+and `STREAMSPACE_MEDIA_GID` to the actual values. No spare-drive path is
+assumed or recorded here. The config volumes are separate from the media
+mount. The trial has no indexers or download clients configured and no
+Streamspace integrations enabled. Read-only media access is intentional: this
+stack can test private service startup, not media acquisition or organization.
+
+Before any future owner-authorized test on the existing Coolify resource:
+
+1. Take and verify a fresh PostgreSQL backup, record the current release SHA,
+   Compose path, domains, environment names, and configured storage. Never
+   copy secret values into notes or shell output.
+2. Verify the actual Coolify Compose project/service volume mapping for
+   `streamspace-postgres`. Coolify may normalize or prefix volume names; keep
+   the currently attached database volume and all existing app settings.
+3. Verify the spare drive is mounted at the intended host path and is readable
+   by the pinned media containers. Set `STREAMSPACE_MEDIA_ROOT`, UID, and GID
+   only in the resource's private environment. If the path is absent, do not
+   start the trial; Compose may otherwise create a directory rather than mount
+   the expected disk.
+4. Only after separate approval, choose the approved branch and set the
+   Compose Location to `compose.coolify.media-trial.yaml`. Keep the existing
+   public hostname on `web:8080` only. Do not add domains or host port mappings
+   for Jellyfin, Seerr, Sonarr, or Radarr. A private operator access method for
+   their setup pages has not been designed or tested; do not make them public
+   as a workaround.
+5. Confirm `postgres`, `server`, and `web` are healthy and app traffic works
+   before testing optional services. Do not enter media credentials, configure
+   indexers/download clients, submit requests, or attach Streamspace to the
+   services in this trial. No Jellyfin browser playback route exists yet.
+
+Rollback is to restore the prior Compose Location and exact known-good release
+definition, then verify that it reattaches to the same PostgreSQL volume and
+that the original web route is healthy. Preserve the new service config
+volumes during rollback for diagnosis or later reuse; do not remove all
+volumes. If schema changes are ever made in a later trial, restore the matching
+database backup before reopening the app. No live Coolify action, release push,
+or deployment is authorized by this trial preparation.
+
+Run the no-pull topology check with
+`python3 scripts/test_coolify_media_trial.py`. The branch-only GitHub workflow also
+checks Docker storage headroom, builds the app images, starts the pinned
+services in a disposable project, then stops the four optional services and
+checks the API and web entry point again. That smoke verifies service startup
+and failure isolation only; it does not configure Jellyfin/Seerr, send a media
+request, validate the spare drive, prove media playback, or test Coolify.
+
 ## References
 
 - [Coolify Compose applications](https://coolify.io/docs/applications/builds/docker-compose)
 - [Coolify automatic deployments](https://coolify.io/docs/applications/deployments/automatic-deployments)
 - [Coolify manual Git webhooks](https://coolify.io/docs/applications/deployments/manual-webhooks)
 - [Coolify networking](https://coolify.io/docs/core/networking-in-coolify)
+- [Coolify Docker Compose service configuration](https://coolify.io/docs/services/configuration/docker-compose)
+- [Coolify bind mounts](https://coolify.io/docs/core/persistent-storage/storage-mounts/bind-mounts)
 - [Cloudflare Tunnel routing](https://developers.cloudflare.com/tunnel/concepts/routing/)
 - [Cloudflare guidance for delivering videos](https://developers.cloudflare.com/fundamentals/reference/policies-compliances/delivering-videos-with-cloudflare/)
 - [Cloudflare Service-Specific Terms](https://www.cloudflare.com/service-specific-terms-application-services/)
