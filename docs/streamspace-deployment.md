@@ -575,6 +575,35 @@ import coverage; it is not an end-to-end UI export/import test.
 
 ## Optional private media-stack trial
 
+### Optional Jellyfin Library configuration
+
+The Jellyfin Library preview is disabled by default. To opt in, the server
+requires all three settings below; keep the grants JSON only in the server's
+private environment or secret store:
+
+```dotenv
+STREAMSPACE_JELLYFIN_URL=https://jellyfin.example.invalid
+STREAMSPACE_JELLYFIN_LIBRARY_ID=<authorized-library-id>
+STREAMSPACE_JELLYFIN_PROFILE_GRANTS_JSON={"<streamspace-profile-uuid>":{"userId":"<jellyfin-user-id>","accessToken":"<server-side-user-token>"}}
+STREAMSPACE_JELLYFIN_ALLOW_PRIVATE_COMPOSE_HTTP=false
+```
+
+The grants value is a JSON object keyed by Streamspace profile UUID. Map each
+profile to a distinct, least-privilege Jellyfin user and that user's token.
+Never put this value in a browser setting, URL, screenshot, issue, or CI
+variable. Private Compose HTTP is accepted only when explicitly set to
+`true` with the exact service URL `http://jellyfin:8096` on a private
+Compose network; keep it `false` for other URLs.
+
+Partial, malformed, or unsafe optional Jellyfin settings disable only this
+integration. The server logs a fixed setup category without logging raw
+settings, account credentials, or tokens; ordinary sign-in and Streaming remain
+available, and the Library preview reports Jellyfin as not configured. If a
+configured profile grant is later rejected or expires, the preview shows a
+generic unavailable state with Retry; replace the server-side grant after
+checking that profile mapping. The current integration is browse-only:
+Jellyfin playback is not connected.
+
 `compose.coolify.media-trial.yaml` is a separate, opt-in Compose definition.
 The release `compose.yaml`, main `compose.coolify.yaml`, public route, and
 normal database startup are unchanged. It has no Compose profiles or includes,
