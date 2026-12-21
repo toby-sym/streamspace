@@ -1,5 +1,25 @@
 # Jellyfin and Seerr integration notes
 
+## Private Coolify trial definition
+
+The opt-in stack candidate is described in
+[`streamspace-deployment.md`](streamspace-deployment.md#optional-private-media-stack-trial)
+and defined by `compose.coolify.media-trial.yaml`. Its pinned Jellyfin, Seerr,
+Sonarr, and Radarr services start on the private Compose network only when that
+separate file is intentionally selected. They have no public port mappings,
+no indexers or download clients, and no Streamspace integration is enabled.
+Jellyfin/Sonarr/Radarr see only the owner-provided spare-drive mount, read-only;
+this is a startup/wiring trial, not a working acquisition stack. Do not infer
+that the configured media path is the right physical disk until verified on
+the host. No config was applied to Toby's Coolify resource.
+
+The Streamspace API currently exposes a gated Jellyfin catalog/negotiation
+adapter, but does not wire it into production construction or browser playback.
+Private service networking does not solve the browser authentication and media
+delivery questions: one-login Jellyfin playback, direct browser access,
+Safari HLS, and progress handoff remain unproven. The Compose smoke intentionally
+tests service availability/failure isolation only.
+
 This is an experimental, disabled-by-default development slice. The server has
 a profile-scoped Jellyfin library adapter, bound server-side to one configured
 library ID, and an authenticated read-only route
