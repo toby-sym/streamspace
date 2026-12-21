@@ -135,7 +135,9 @@ try {
   await page.send("Page.enable")
   await page.send("Network.enable")
   await page.send("Runtime.enable")
-  await page.waitFor("document.readyState === 'complete'", "the private HTTPS fixture page")
+  const navigation = await page.send("Page.navigate", { url: `${origin}${startPath}` })
+  if (navigation.errorText) throw new Error(`Chromium could not navigate to the private HTTPS fixture page (${navigation.errorText}).`)
+  await page.waitFor(`location.origin === ${JSON.stringify(new URL(origin).origin)} && document.readyState === 'complete'`, "the private HTTPS fixture page")
   const pageIdentity = await page.evaluate("({ origin: location.origin, path: location.pathname, title: document.title, body: document.body.innerText.slice(0, 100) })")
   if (pageIdentity.origin !== origin) {
     throw new Error(`Chromium did not load the expected private HTTPS origin (origin ${pageIdentity.origin}; path ${pageIdentity.path}; title ${pageIdentity.title}; page ${pageIdentity.body.replace(/\\s+/g, " ").slice(0, 80)}).`)
