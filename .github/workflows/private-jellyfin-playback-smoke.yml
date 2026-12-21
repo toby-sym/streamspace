@@ -2,7 +2,7 @@ name: Private Jellyfin playback smoke
 
 on:
   push:
-    branches: [feature/private-jellyfin-playback]
+    branches: [feature/private-jellyfin-playback, feature/private-jellyfin-library-ui]
 
 permissions:
   contents: read
@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   chromium-cookie-jar:
-    if: github.repository == 'toby-sym/streamspace' && github.ref == 'refs/heads/feature/private-jellyfin-playback'
+    if: github.repository == 'toby-sym/streamspace' && (github.ref == 'refs/heads/feature/private-jellyfin-playback' || github.ref == 'refs/heads/feature/private-jellyfin-library-ui')
     runs-on: ubuntu-22.04
     timeout-minutes: 35
     steps:
@@ -47,4 +47,5 @@ jobs:
           STREAMSPACE_JELLYFIN_BROWSER_SMOKE: "0"
           STREAMSPACE_PRIVATE_INGRESS_SMOKE: "1"
           STREAMSPACE_AUTH_INGRESS_SMOKE: "1"
+          STREAMSPACE_PRIVATE_JELLYFIN_UI_SMOKE: "1"
         run: pnpm --filter @conduit/server exec tsx scripts/jellyfin-disposable-smoke.ts
