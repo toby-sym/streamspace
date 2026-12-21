@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto"
 import { parseTrustedHttpUrl } from "./url-security.js"
+import type { JellyfinProfileGrant } from "./jellyfin/library.js"
 
 export type BootstrapMode = "setup-token" | "first-user" | "manual"
 
@@ -19,6 +20,15 @@ export interface Config {
   traktClientSecret?: string
   /** Simkl AUTH V2 client id. Needed before profiles can connect Simkl. */
   simklClientId?: string
+  /** Disabled unless URL, library, and per-profile server-side grants are all configured. */
+  jellyfin?: {
+    url: string
+    libraryId: string
+    profileGrants: Record<string, JellyfinProfileGrant>
+    allowPrivateComposeHttp: boolean
+  }
+  /** Safe category only; raw optional integration settings are never retained for logs. */
+  jellyfinSetupIssue?: "incomplete" | "invalid"
 }
 
 export const DESKTOP_ORIGINS = [
@@ -40,6 +50,42 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const traktClientId = env.TRAKT_CLIENT_ID?.trim() || undefined
   const traktClientSecret = env.TRAKT_CLIENT_SECRET?.trim() || undefined
   const simklClientId = env.SIMKL_CLIENT_ID?.trim() || undefined
+  const jellyfinUrl = env.STREAMSPACE_JELLYFIN_URL?.trim() || undefined
+  const jellyfinLibraryId = env.STREAMSPACE_JELLYFIN_LIBRARY_ID?.trim() || undefined
+  const jellyfinGrantsJson = env.STREAMSPACE_JELLYFIN_PROFILE_GRANTS_JSON?.trim() || undefined
+  const jellyfinPrivateHttpValue = env.STREAMSPACE_JELLYFIN_ALLOW_PRIVATE_COMPOSE_HTTP?.trim() ?? "false"
+  const jellyfinPrivateHttpValid = jellyfinPrivateHttpValue === "true" || jellyfinPrivateHttpValue === "false"
+  const jellyfinPrivateHttp = jellyfinPrivateHttpValue === "true"
+  const jellyfinRequested = Boolean(jellyfinUrl || jellyfinLibraryId || jellyfinGrantsJson)
+  let jellyfin: Config["jellyfin"]
+  let jellyfinSetupIssue: Config["jellyfinSetupIssue"]
+  if (!jellyfinPrivateHttpValid) {
+    jellyfinSetupIssue = "invalid"
+  } else if (jellyfinRequested) {
+    if (!jellyfinUrl || !jellyfinLibraryId || !jellyfinGrantsJson) {
+      jellyfinSetupIssue = "incomplete"
+    } else {
+      try {
+        // Validate as a trusted HTTPS/loopback target here. The adapter separately
+        // permits only the exact private Compose service URL when explicitly opted in.
+        if (!(jellyfinPrivateHttp && jellyfinUrl === "http://jellyfin:8096")) {
+          parseTrustedHttpUrl(jellyfinUrl, "Jellyfin URL")
+        }
+        jellyfin = {
+          url: jellyfinUrl,
+          libraryId: jellyfinLibraryId,
+          profileGrants: parseJellyfinProfileGrants(jellyfinGrantsJson),
+          allowPrivateComposeHttp: jellyfinPrivateHttp,
+        }
+      } catch {
+        // Optional integration errors must not take down ordinary Streamspace.
+        // Keep only a fixed category and disable the adapter.
+        jellyfinSetupIssue = "invalid"
+      }
+    }
+  } else if (jellyfinPrivateHttp) {
+    jellyfinSetupIssue = "incomplete"
+  }
 
   if (bootstrapMode === "setup-token" && !bootstrapToken) {
     throw new Error("CONDUIT_BOOTSTRAP_TOKEN is required when CONDUIT_BOOTSTRAP_MODE is setup-token")
@@ -62,7 +108,51 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     traktClientId,
     traktClientSecret,
     simklClientId,
+    jellyfin,
+    jellyfinSetupIssue,
   }
+}
+
+function parseJellyfinProfileGrants(value: string): Record<string, JellyfinProfileGrant> {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(value)
+  } catch {
+    throw new Error("STREAMSPACE_JELLYFIN_PROFILE_GRANTS_JSON must be valid JSON")
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("Jellyfin profile grants must be a JSON object")
+  }
+  const grants: Record<string, JellyfinProfileGrant> = {}
+  const usedUserIds = new Set<string>()
+  for (const [profileId, grant] of Object.entries(parsed)) {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(profileId)) {
+      throw new Error("Jellyfin grant keys must be Streamspace profile UUIDs")
+    }
+    if (!grant || typeof grant !== "object" || Array.isArray(grant)) {
+      throw new Error("Each Jellyfin profile grant must contain a user ID and token")
+    }
+    const candidate = grant as Record<string, unknown>
+    const userId = candidate.userId
+    const accessToken = candidate.accessToken
+    if (
+      typeof userId !== "string" ||
+      !/^[A-Za-z0-9-]{1,128}$/.test(userId) ||
+      typeof accessToken !== "string" ||
+      !/^[A-Za-z0-9._~-]{16,512}$/.test(accessToken)
+    ) {
+      throw new Error("Each Jellyfin profile grant must contain a valid user ID and token")
+    }
+    if (usedUserIds.has(userId)) {
+      throw new Error("Each Streamspace profile must map to a distinct Jellyfin user")
+    }
+    usedUserIds.add(userId)
+    grants[profileId] = { userId, accessToken }
+  }
+  if (Object.keys(grants).length === 0) {
+    throw new Error("At least one Jellyfin profile grant is required")
+  }
+  return grants
 }
 
 function required(env: NodeJS.ProcessEnv, key: string): string {

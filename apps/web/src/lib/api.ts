@@ -82,6 +82,16 @@ export interface LibraryItem {
 }
 
 /** One entry of a profile's playback queue. Movies use their media id as the video id. */
+/** Metadata returned by the optional server-side Jellyfin browse adapter. */
+export interface JellyfinLibraryItem {
+  id: string
+  type: "movie" | "series"
+  name: string
+  description?: string
+  releaseInfo?: string
+  runtime?: string
+}
+
 export interface QueueItem {
   mediaType: "movie" | "series"
   mediaId: string

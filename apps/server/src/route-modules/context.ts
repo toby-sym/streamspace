@@ -3,6 +3,7 @@ import type { Config } from "../config.js"
 import type { Database } from "../db/index.js"
 import type { IntegrationSync } from "../integrations/service.js"
 import type { RuntimeAuthSettings } from "../instance-auth.js"
+import type { JellyfinLibraryAdapter } from "../jellyfin/library.js"
 
 export interface RouteContext {
   auth: Auth
@@ -11,6 +12,8 @@ export interface RouteContext {
   db: Database
   /** Absent in route tests that build a partial context. */
   integrations?: IntegrationSync
+  /** Opt-in only; absence leaves the Jellyfin route unregistered. */
+  jellyfin?: JellyfinLibraryAdapter
 }
 
 export interface SessionUser {
