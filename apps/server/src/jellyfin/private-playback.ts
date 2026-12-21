@@ -64,17 +64,16 @@ export class PrivateJellyfinPlaybackAdapter {
     this.fetchImpl = options.fetchImpl ?? fetch
   }
 
-  /**
-   * Resolves one profile-owned, library-listed H.264/AAC MP4 source on demand,
-   * then fetches a single bounded byte range. Credentials stay in server-side
-   * Authorization headers. This adapter is inert until an operator explicitly
-   * registers its routes on a private Fastify entrypoint.
-   */
   /** Check the authoritative selected-profile binding for a signed-in session. */
   async isActiveProfile(sessionId: string, profileId: string): Promise<boolean> {
     return Boolean(sessionId && await this.options.isActiveProfile(sessionId, profileId))
   }
 
+  /**
+   * Resolves one profile-owned, library-listed H.264/AAC MP4 source on demand,
+   * then fetches a single bounded byte range. Credentials stay in server-side
+   * Authorization headers.
+   */
   async range(
     profileId: string,
     itemId: string,
@@ -241,8 +240,9 @@ export class PrivateJellyfinPlaybackAdapter {
 }
 
 /**
- * Explicitly attach to a separately constructed private HTTPS entrypoint.
- * This function is never called from buildApp/registerRoutes.
+ * Explicit registration for a separately constructed private HTTPS entrypoint.
+ * This function does not make a listener private: its caller must establish and
+ * verify that ingress boundary. It is not called from buildApp/registerRoutes.
  */
 export function registerPrivateJellyfinPlaybackRoutes(
   privateEntry: FastifyInstance,
