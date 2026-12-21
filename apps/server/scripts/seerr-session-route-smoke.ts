@@ -202,18 +202,22 @@ try {
   }
 
   stage = "profile mismatch, expiry, unlink, and ownership denial"
+  stage = "mismatched Seerr identity"
   const mismatch = await browserRequest(profileIds.mismatch)
   if (mismatch.statusCode !== 200 || mismatch.json().state !== "session-unavailable") {
     throw new Error("Mismatched Seerr identity was not safely denied by the profile route")
   }
+  stage = "expired Seerr session"
   const expired = await browserRequest(profileIds.expired)
   if (expired.statusCode !== 200 || expired.json().state !== "session-unavailable") {
     throw new Error("Expired Seerr session was not safely denied by the profile route")
   }
+  stage = "unlinked profile"
   const unlinked = await browserRequest(profileIds.unlinked)
   if (unlinked.statusCode !== 200 || unlinked.json().state !== "profile-unlinked") {
     throw new Error("Unmapped profile did not receive the profile-unlinked state")
   }
+  stage = "non-owned profile"
   const outside = await browserRequest(profileIds.outside)
   if (outside.statusCode !== 403) throw new Error("Existing Streamspace profile ownership guard was not enforced")
 
