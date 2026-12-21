@@ -586,9 +586,11 @@ different database volume before startup.
 
 ### Optional Jellyfin Library configuration
 
-The Jellyfin Library preview is disabled by default. To opt in, the server
-requires all three settings below; keep the grants JSON only in the server's
-private environment or secret store:
+The server contains a gated Jellyfin browse adapter, but it is not wired into
+runtime app construction yet. The settings below are private server inputs for
+that future wiring; adding them to this Compose trial does not enable the
+Streamspace Library UI. Keep the grants JSON only in the server's private
+environment or secret store:
 
 ```dotenv
 STREAMSPACE_JELLYFIN_URL=https://jellyfin.example.invalid
@@ -610,8 +612,10 @@ settings, account credentials, or tokens; ordinary sign-in and Streaming remain
 available, and the Library preview reports Jellyfin as not configured. If a
 configured profile grant is later rejected or expires, the preview shows a
 generic unavailable state with Retry; replace the server-side grant after
-checking that profile mapping. The current integration is browse-only:
-Jellyfin playback is not connected.
+checking that profile mapping. The private Compose services can be staged for startup and failure-isolation
+checks after preflight. They do not prove Streamspace title browsing works. If
+the adapter is wired later, that slice remains browse-only; Jellyfin playback
+is not connected.
 
 `compose.coolify.media-trial.yaml` is a separate, opt-in Compose definition.
 The release `compose.yaml`, main `compose.coolify.yaml`, public route, and
@@ -652,7 +656,7 @@ mount. The trial has no indexers or download clients configured and no
 Streamspace integrations enabled. Read-only media access is intentional: this
 stack can test private service startup, not media acquisition or organization.
 
-Before any future owner-authorized test on the existing Coolify resource:
+Before any future owner-authorized staging-resource trial:
 
 1. Take and verify a fresh PostgreSQL backup, record the current release SHA,
    Compose path, domains, environment names, and configured storage. Never
