@@ -526,7 +526,7 @@ const jellyfinBridgeServer = jellyfinBridge
           const upstream = await fetch(upstreamUrl, {
             method: request.method,
             headers: {
-              authorization: `MediaBrowser Token=\"${jellyfinBridge.accessToken}\"`,
+              authorization: `MediaBrowser Token="${jellyfinBridge.accessToken}"`,
               ...(range ? { range } : {}),
             },
             signal: AbortSignal.timeout(30_000),
