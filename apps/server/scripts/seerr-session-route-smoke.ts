@@ -88,7 +88,7 @@ try {
   }
   await database.db.insert(users).values([
     { id: ownerId, name: "Disposable Route Owner", email: "seerr-route-owner@example.test", role: "owner" },
-    { id: otherOwnerId, name: "Other Route Owner", email: "seerr-route-other@example.test", role: "owner" },
+    { id: otherOwnerId, name: "Other Route Owner", email: "seerr-route-other@example.test", role: "member" },
   ])
   await database.db.insert(households).values([
     { id: householdId, name: "Seerr Route Smoke Household" },
