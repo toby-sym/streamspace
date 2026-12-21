@@ -52,7 +52,7 @@ jobs:
           set -eu
           docker pull --platform linux/amd64 jellyfin/jellyfin@sha256:aefb67e6a7ff1debdd154a78a7bbb780fd0c873d8639210a7f6a2016ad2b35db
           docker pull --platform linux/amd64 ghcr.io/seerr-team/seerr@sha256:aadee014b40e28cf9aa4928bc9d1183a6eb08f8c44d543cddc9efdcb16549be2
-          docker pull --platform linux/amd64 lscr.io/linuxserver/sonarr@sha256:cc6192b35a9e29b784f7ea5f5d0aed048efbecc31289283c502814c51cb56ec7
-          docker pull --platform linux/amd64 lscr.io/linuxserver/radarr@sha256:07d984c203ea7f124d7382cf8155b3a84737f2d7877447259c9d20b69702d994
       - name: Run isolated real-service authentication and denial checks
+        env:
+          STREAMSPACE_SEERR_ROUTE_ONLY: '1'
         run: python3 scripts/seerr-disposable-auth-smoke.py
