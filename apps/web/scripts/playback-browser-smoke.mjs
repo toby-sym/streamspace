@@ -483,45 +483,58 @@ async function testMixedContentGuidance(port) {
 async function testJellyfinProfileLibrary(port) {
   const page = await openPage(port)
   try {
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 320, height: 800, deviceScaleFactor: 1, mobile: true })
     await page.evaluate(`document.querySelector('button[data-section="library"]').click()`)
-    await page.waitFor(
-      `document.body.innerText.includes('Profile One Jellyfin Fixture')`,
-      "the first profile's Jellyfin library fixture",
-    )
-    if (await page.evaluate("document.body.innerText.includes('Profile Two Jellyfin Fixture')")) {
-      throw new Error("The first profile could see the other profile's Jellyfin title.")
+    const profileOneRoute = "/v1/profiles/local-playback-smoke-profile/jellyfin/library"
+    const requestDeadline = Date.now() + 5_000
+    while (!page.requestUrls.some((value) => new URL(value).pathname === profileOneRoute)) {
+      if (Date.now() > requestDeadline) throw new Error("The delayed Profile One library request did not start.")
+      await new Promise((resolve) => setTimeout(resolve, 25))
     }
-    await page.evaluate(`(() => {
-      const button = [...document.querySelectorAll('button')].find((candidate) => candidate.getAttribute('aria-label') === 'Switch profile, current profile Fixture Profile')
-      if (!button) throw new Error('The fixture profile switcher was unavailable.')
-      button.click()
-    })()`)
-    await page.evaluate(`(() => {
-      const option = [...document.querySelectorAll('[role="option"]')].find((candidate) => candidate.textContent.includes('Fixture Profile Two'))
-      if (!option) throw new Error('The second fixture profile was unavailable.')
-      option.click()
-    })()`)
+
+    // Switch before Profile One's deliberately delayed fixture response arrives.
+    await selectProfile(page, "Fixture Profile", "Fixture Profile Two")
     await page.waitFor(
       `document.body.innerText.includes('Profile Two Jellyfin Fixture') && !document.body.innerText.includes('Profile One Jellyfin Fixture')`,
-      "the second profile's isolated Jellyfin fixture",
+      "Profile Two's library while Profile One's response is still pending",
     )
+    await new Promise((resolve) => setTimeout(resolve, 1_000))
+    if (await page.evaluate("document.body.innerText.includes('Profile One Jellyfin Fixture')")) {
+      throw new Error("The late Profile One response reappeared after switching profiles.")
+    }
+
+    await selectProfile(page, "Fixture Profile Two", "Fixture Profile Three")
+    await page.waitFor(
+      "document.body.innerText.includes('The configured Jellyfin library is unavailable.')",
+      "the unlinked profile's safe unavailable state",
+    )
+    if (await page.evaluate("document.body.innerText.includes('Profile One Jellyfin Fixture') || document.body.innerText.includes('Profile Two Jellyfin Fixture')")) {
+      throw new Error("A mapped profile's title remained visible after switching to an unmapped profile.")
+    }
+
+    await selectProfile(page, "Fixture Profile Three", "Fixture Profile Two")
+    await page.waitFor(
+      `document.body.innerText.includes('Profile Two Jellyfin Fixture') && !document.body.innerText.includes('Profile One Jellyfin Fixture') && !document.body.innerText.includes('The configured Jellyfin library is unavailable.')`,
+      "Profile Two's library to recover without another profile's title",
+    )
+
     const routes = page.requestUrls
       .map((value) => new URL(value).pathname)
       .filter((path) => path.includes("/jellyfin/library"))
     if (
-      !routes.includes("/v1/profiles/local-playback-smoke-profile/jellyfin/library") ||
-      !routes.includes("/v1/profiles/local-playback-smoke-profile-two/jellyfin/library")
+      !routes.includes(profileOneRoute) ||
+      !routes.includes("/v1/profiles/local-playback-smoke-profile-two/jellyfin/library") ||
+      !routes.includes("/v1/profiles/local-playback-smoke-profile-three/jellyfin/library")
     ) {
-      throw new Error("The browser did not request the Jellyfin library through each active profile route.")
+      throw new Error("The browser did not request the library route for each active fixture profile.")
     }
     console.log(
-      "PASS Chromium Streamspace library: profile-scoped Jellyfin fixture routing and title isolation; browse only, no Jellyfin playback.",
+      "PASS Chromium Streamspace Library at 320px: late Profile One response stays hidden after switching to Profile Two; unmapped Profile Three clears mapped titles; recovery returns only Profile Two's fixture. Synthetic fixture only; Jellyfin playback not connected.",
     )
   } finally {
     await page.close()
   }
 }
-
 async function testSeerrProfileRequests(port) {
   const page = await openPage(port)
   try {
