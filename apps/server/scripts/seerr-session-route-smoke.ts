@@ -47,6 +47,7 @@ let postgres: StartedPostgreSqlContainer | undefined
 let database: ReturnType<typeof createDatabase> | undefined
 const apps: Array<Awaited<ReturnType<typeof Fastify>>> = []
 const routeFetches: Array<{ path: string; cookie: string | null }> = []
+let stage = "PostgreSQL startup"
 
 function docker(action: "stop" | "start"): void {
   execFileSync("docker", [action, input.container], { stdio: "ignore", timeout: 30_000 })
@@ -69,6 +70,7 @@ async function waitForSeerr(): Promise<void> {
 
 try {
   postgres = await new PostgreSqlContainer("postgres:16-alpine").start()
+  stage = "Streamspace database migration and fixture setup"
   database = createDatabase(postgres.getConnectionUri())
   await migrate(database.db, { migrationsFolder: new URL("../drizzle", import.meta.url).pathname })
 
@@ -105,6 +107,7 @@ try {
     { id: profileIds.outside, householdId: otherHouseholdId, name: "Outside household profile" },
   ])
 
+  stage = "real Seerr session route setup"
   const auth = {
     api: {
       getSession: async ({ headers }: { headers: Headers }) => {
@@ -145,6 +148,7 @@ try {
     url: `/v1/profiles/${profileId}/seerr/requests`,
     headers: { authorization: "Bearer disposable-streamspace-login" },
   })
+  stage = "profile A and B route requests"
   const first = await browserRequest(profileIds.first)
   const second = await browserRequest(profileIds.second)
   for (const [label, response] of [["first", first], ["second", second]] as const) {
@@ -164,6 +168,7 @@ try {
     }
   }
 
+  stage = "profile mismatch, expiry, unlink, and ownership denial"
   const mismatch = await browserRequest(profileIds.mismatch)
   if (mismatch.statusCode !== 200 || mismatch.json().state !== "session-unavailable") {
     throw new Error("Mismatched Seerr identity was not safely denied by the profile route")
@@ -196,6 +201,7 @@ try {
     throw new Error("Each mapped profile did not use its own Seerr session for the verified user and list endpoints")
   }
 
+  stage = "safe simulated outage response"
   const outageClient = new SeerrSessionReadClient(
     "http://127.0.0.1:1",
     async () => ({ userId: input.grants[0]!.userId, sessionCookie: input.grants[0]!.sessionCookie }),
@@ -217,6 +223,7 @@ try {
     throw new Error("Upstream Seerr outage was not reduced to the safe generic Streamspace response")
   }
 
+  stage = "safe actual Seerr outage response and restart"
   docker("stop")
   try {
     const actualOutage = await browserRequest(profileIds.first)
@@ -231,8 +238,12 @@ try {
     docker("start")
   }
   await waitForSeerr()
+  stage = "completed"
 
   console.log("PASS actual Streamspace HTTP route: two synthetic profiles used distinct real disposable non-admin Seerr sessions and only their own request-list endpoint; local route requests/responses contained no Seerr cookie or upstream identity; unmapped, mismatched, expired, and non-owned profiles were denied; simulated and actual Seerr outages returned generic safe errors.")
+} catch {
+  console.error(`Disposable Seerr session-route smoke failed at stage: ${stage}`)
+  throw new Error(`Disposable Seerr session-route smoke failed at stage: ${stage}`)
 } finally {
   await Promise.all(apps.map((app) => app.close().catch(() => undefined)))
   await database?.pool.end().catch(() => undefined)
