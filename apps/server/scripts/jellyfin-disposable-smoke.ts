@@ -891,7 +891,15 @@ try {
         !actualRange.body.equals(directRangeBytes) ||
         actualRange.body.toString("latin1").includes(profileA.token)
       ) {
-        throw new Error("Real Better Auth cookie was not accepted by the test-only private Range guard")
+        let responseState = "none"
+        try {
+          const parsed = JSON.parse(actualRange.body.toString("utf8")) as { state?: unknown; message?: unknown }
+          if (typeof parsed.state === "string") responseState = parsed.state
+          else if (typeof parsed.message === "string") responseState = parsed.message.slice(0, 100)
+        } catch {}
+        throw new Error(
+          `Private playback Range check failed (HTTP ${actualRange.status}; bytes ${actualRange.body.length}; content-range ${actualRange.headers["content-range"] ? "present" : "missing"}; response state ${responseState}; matched fixture ${actualRange.body.equals(directRangeBytes)}).`,
+        )
       }
       const wrongActiveProfile = await actualAuthRequest(
         `/private/jellyfin/${profileTwoId}/${encodeURIComponent(movieA.id)}`,
