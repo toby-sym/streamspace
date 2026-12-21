@@ -754,6 +754,20 @@ try {
 
       actualAuthEntry = Fastify({ https: { key: privateKey, cert: privateCert } })
       await actualAuthEntry.register(sensible)
+      actualAuthEntry.get("/test-only/browser-session", async (_request, reply) =>
+        reply.header("cache-control", "no-store").type("text/html").send(
+          '<!doctype html><meta charset="utf-8"><title>Disposable auth media test</title><video playsinline controls></video>',
+        ),
+      )
+      actualAuthEntry.post("/test-only/active-profile/:profileId", async (request, reply) => {
+        const user = await requireUser(request, reply, actualAuth)
+        if (!user) return
+        const { profileId } = request.params as { profileId: string }
+        if (!(await canAccessProfile(progressDatabase!.db, user.id, profileId))) return reply.forbidden()
+        if (!user.sessionId) return reply.unauthorized()
+        activeProfileBySession.set(user.sessionId, profileId)
+        return reply.code(204).send()
+      })
       actualAuthEntry.all("/api/auth/*", async (request, reply) => {
         const headers = fromNodeHeaders(request.headers)
         const hasBody = !["GET", "HEAD"].includes(request.method)
@@ -921,6 +935,23 @@ try {
         throw new Error("A real Better Auth session cookie remained usable for Range after sign-out")
       }
       console.log("PASS: real Better Auth HTTPS sign-in issued a Secure/HttpOnly/SameSite cookie; the real cookie authorized a fixed synthetic Jellyfin Range, and sign-out expired it and denied a later request.")
+
+      const browserForwardedBaseline = actualAuthForwarded
+      await runWithInheritedOutput(
+        process.execPath,
+        [fileURLToPath(new URL("./jellyfin-auth-browser-smoke.mjs", import.meta.url))],
+        {
+          ...process.env,
+          STREAMSPACE_AUTH_BROWSER_ORIGIN: actualAuthOrigin,
+          STREAMSPACE_AUTH_BROWSER_EMAIL: "private-ingress-owner@example.test",
+          STREAMSPACE_AUTH_BROWSER_PASSWORD: loginPassword,
+          STREAMSPACE_AUTH_BROWSER_PROFILE_ID: profileOneId,
+          STREAMSPACE_AUTH_BROWSER_ITEM_ID: movieA.id,
+        },
+      )
+      if (actualAuthForwarded <= browserForwardedBaseline) {
+        throw new Error("Chromium did not load Jellyfin fixture bytes through the authenticated test route")
+      }
     } finally {
       await privateEntry.close().catch(() => undefined)
       await publicEntry.close().catch(() => undefined)
