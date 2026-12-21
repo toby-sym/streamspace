@@ -45,6 +45,11 @@ type JellyfinMediaStream = {
   Codec?: unknown
 }
 
+type JellyfinListedItem = {
+  Container?: unknown
+  MediaStreams?: unknown
+}
+
 type ParsedRange = { start: number; end: number }
 
 type PlaybackFailure = "not-found" | "unavailable" | "unsupported" | "revoked"
@@ -87,7 +92,7 @@ export class PrivateJellyfinPlaybackAdapter {
     let grant = await this.options.grantForProfile(profileId).catch(() => null)
     if (!validGrant(grant)) return "revoked"
 
-    const listed = await this.itemIsInConfiguredLibrary(grant, itemUuid)
+    const listed = await this.itemInConfiguredLibrary(grant, itemUuid)
     if (listed === "unavailable") return "unavailable"
     if (!listed) return "not-found"
 
@@ -116,7 +121,7 @@ export class PrivateJellyfinPlaybackAdapter {
     } catch {
       return "unavailable"
     }
-    const source = findSupportedSource(playback.MediaSources)
+    const source = findSupportedSource(playback.MediaSources, listed)
     if (!source) return "unsupported"
     if (typeof source.Id !== "string" || !/^[A-Za-z0-9-]{1,128}$/.test(source.Id)) return "unsupported"
 
@@ -171,10 +176,10 @@ export class PrivateJellyfinPlaybackAdapter {
     return { status: 206, body, contentRange }
   }
 
-  private async itemIsInConfiguredLibrary(
+  private async itemInConfiguredLibrary(
     grant: JellyfinProfileGrant,
     itemUuid: string,
-  ): Promise<boolean | "unavailable"> {
+  ): Promise<JellyfinListedItem | false | "unavailable"> {
     for (let startIndex = 0; startIndex < 10_000; startIndex += PAGE_SIZE) {
       const url = new URL(`Users/${encodeURIComponent(grant.userId)}/Items`, this.origin)
       url.searchParams.set("ParentId", this.options.libraryId)
@@ -193,11 +198,15 @@ export class PrivateJellyfinPlaybackAdapter {
       }
       if (!body || typeof body !== "object" || !Array.isArray((body as { Items?: unknown }).Items)) return "unavailable"
       const result = body as { Items: unknown[]; TotalRecordCount?: unknown }
-      if (result.Items.some((entry) => (
+      const listedItem = result.Items.find((entry) => (
         entry && typeof entry === "object" &&
         (entry as { Id?: unknown }).Id === itemUuid &&
         (entry as { Type?: unknown }).Type === "Movie"
-      ))) return true
+      ))
+      if (listedItem && typeof listedItem === "object") {
+        const item = listedItem as JellyfinListedItem
+        return { Container: item.Container, MediaStreams: item.MediaStreams }
+      }
       const next = startIndex + result.Items.length
       const total = typeof result.TotalRecordCount === "number" ? result.TotalRecordCount : next
       if (result.Items.length === 0 || next >= total || result.Items.length < PAGE_SIZE) return false
@@ -366,15 +375,18 @@ function validGrant(value: JellyfinProfileGrant | null): value is JellyfinProfil
   )
 }
 
-function findSupportedSource(value: unknown): JellyfinMediaSource | undefined {
+function findSupportedSource(value: unknown, listedItem: JellyfinListedItem): JellyfinMediaSource | undefined {
   if (!Array.isArray(value)) return undefined
   return value.find((entry): entry is JellyfinMediaSource => {
     if (!entry || typeof entry !== "object") return false
     const source = entry as JellyfinMediaSource
     if (source.SupportsDirectPlay !== true) return false
-    if (typeof source.Container !== "string" || !["mp4", "m4v"].includes(source.Container.toLowerCase())) return false
-    if (!Array.isArray(source.MediaStreams)) return false
-    const streams = source.MediaStreams.filter((stream): stream is JellyfinMediaStream => (
+    const container = typeof source.Container === "string" ? source.Container : listedItem.Container
+    if (typeof container !== "string" || !["mp4", "m4v"].includes(container.toLowerCase())) return false
+    const sourceStreams = Array.isArray(source.MediaStreams) ? source.MediaStreams : []
+    const listedStreams = Array.isArray(listedItem.MediaStreams) ? listedItem.MediaStreams : []
+    const candidates = sourceStreams.length > 0 ? sourceStreams : listedStreams
+    const streams = candidates.filter((stream): stream is JellyfinMediaStream => (
       Boolean(stream && typeof stream === "object")
     ))
     return streams.some((stream) => stream.Type === "Video" && typeof stream.Codec === "string" && stream.Codec.toLowerCase() === "h264") &&
