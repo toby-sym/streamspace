@@ -1072,7 +1072,7 @@ try {
           )
         } catch (error) {
           if (!(error instanceof Error) || !error.message.endsWith("code 2")) throw error
-          console.log("WebKit playback was not verified because the runner reported a WebKit runtime or H.264/AAC decoder limitation.")
+          console.log("::warning::WebKit playback was not verified because the runner reported a WebKit runtime or H.264/AAC decoder limitation; see the preceding exact runner limitation.")
         }
       }
     } finally {
