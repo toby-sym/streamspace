@@ -850,7 +850,7 @@ try {
         playback: privatePlayback,
       })
       if (process.env.STREAMSPACE_PRIVATE_JELLYFIN_UI_SMOKE === "1") {
-        const distDirectory = join(process.cwd(), "apps/web/dist")
+        const distDirectory = join(fileURLToPath(new URL("../../..", import.meta.url)), "apps/web/dist")
         const pagePath = join(distDirectory, "dev/private-jellyfin-library-smoke.html")
         let pageHtml: Buffer
         try {
