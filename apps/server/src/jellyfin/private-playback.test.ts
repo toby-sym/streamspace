@@ -70,6 +70,37 @@ describe("private Jellyfin playback adapter", () => {
     expect(JSON.stringify(result)).not.toContain(tokenA)
   })
 
+  it("uses authorized listed codec metadata when PlaybackInfo omits its media streams", async () => {
+    const fetchImpl: typeof fetch = async (input) => {
+      const url = new URL(input instanceof Request ? input.url : String(input))
+      if (url.pathname.endsWith("/Items")) {
+        return Response.json({
+          Items: [{
+            Id: upstreamId,
+            Type: "Movie",
+            Container: "mp4",
+            MediaStreams: [
+              { Type: "Video", Codec: "h264" },
+              { Type: "Audio", Codec: "aac" },
+            ],
+          }],
+          TotalRecordCount: 1,
+        })
+      }
+      if (url.pathname.endsWith("/PlaybackInfo")) {
+        return Response.json({
+          MediaSources: [{ Id: "source-a", Container: "mp4", SupportsDirectPlay: true }],
+        })
+      }
+      return new Response(new Uint8Array([1]), {
+        status: 206,
+        headers: { "content-range": "bytes 0-0/10" },
+      })
+    }
+    const result = await adapter(fetchImpl).range(profileA, itemId, "bytes=0-0")
+    expect(result).toMatchObject({ status: 206, contentRange: "bytes 0-0/10" })
+  })
+
   it("rejects items outside the configured library before playback negotiation", async () => {
     let playbackInfoCalls = 0
     const fetchImpl: typeof fetch = async (input) => {
