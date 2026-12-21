@@ -158,10 +158,23 @@ try {
   if (profileStatus !== 204) throw new Error(`Browser session could not select its synthetic profile (HTTP ${profileStatus}).`)
 
   if (useLibraryUi) {
-    await page.waitFor(
-      `[...document.querySelectorAll('button')].some((button) => button.textContent.includes('Play'))`,
-      "the real React Library Play control",
-    )
+    const libraryProbe = await page.evaluate(`(async () => {
+      const response = await fetch('/v1/profiles/${profileId}/jellyfin/library', { credentials: 'include' })
+      const data = await response.json().catch(() => ({}))
+      return { status: response.status, state: data.state ?? 'unknown', items: Array.isArray(data.items) ? data.items.length : 0 }
+    })()`)
+    if (libraryProbe.status !== 200 || libraryProbe.state !== "ready" || libraryProbe.items < 1) {
+      throw new Error(`The private Library API fixture was not ready (HTTP ${libraryProbe.status}, state ${libraryProbe.state}, items ${libraryProbe.items}).`)
+    }
+    try {
+      await page.waitFor(
+        `[...document.querySelectorAll('button')].some((button) => button.textContent.includes('Play'))`,
+        "the real React Library Play control",
+      )
+    } catch {
+      const visibleText = await page.evaluate("document.body.innerText.slice(0, 300)").catch(() => "page unavailable")
+      throw new Error(`The real React Library Play control did not render; visible state: ${visibleText}`)
+    }
     const clicked = await page.evaluate(`(() => {
       const button = [...document.querySelectorAll('button')].find((candidate) => candidate.textContent.includes('Play'))
       if (!button) return false
