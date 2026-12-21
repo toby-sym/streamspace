@@ -795,6 +795,7 @@ try {
       })
 
       let actualAuthForwarded = 0
+      let actualAuthRangeRequests = 0
       actualAuthEntry.get("/test-only/auth-media/:profileId/:itemId", async (request, reply) => {
         const user = await requireUser(request, reply, actualAuth)
         if (!user) return
@@ -814,6 +815,7 @@ try {
         upstreamUrl.searchParams.set("static", "true")
         upstreamUrl.searchParams.set("MediaSourceId", mediaSource)
         const incomingRange = request.headers.range
+        if (typeof incomingRange === "string") actualAuthRangeRequests += 1
         const upstream = await fetch(upstreamUrl, {
           headers: new Headers({
             authorization: `MediaBrowser Token="${grant.accessToken}"`,
@@ -937,6 +939,7 @@ try {
       console.log("PASS: real Better Auth HTTPS sign-in issued a Secure/HttpOnly/SameSite cookie; the real cookie authorized a fixed synthetic Jellyfin Range, and sign-out expired it and denied a later request.")
 
       const browserForwardedBaseline = actualAuthForwarded
+      const browserRangeBaseline = actualAuthRangeRequests
       await runWithInheritedOutput(
         process.execPath,
         [fileURLToPath(new URL("./jellyfin-auth-browser-smoke.mjs", import.meta.url))],
@@ -949,8 +952,8 @@ try {
           STREAMSPACE_AUTH_BROWSER_ITEM_ID: movieA.id,
         },
       )
-      if (actualAuthForwarded <= browserForwardedBaseline) {
-        throw new Error("Chromium did not load Jellyfin fixture bytes through the authenticated test route")
+      if (actualAuthForwarded <= browserForwardedBaseline || actualAuthRangeRequests <= browserRangeBaseline) {
+        throw new Error("Chromium did not load Jellyfin fixture bytes with a Range request through the authenticated test route")
       }
     } finally {
       await privateEntry.close().catch(() => undefined)
