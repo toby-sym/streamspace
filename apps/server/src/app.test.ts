@@ -97,6 +97,7 @@ describe("optional Jellyfin route startup", () => {
     const app = await buildApp(config, {} as Database)
     apps.push(app)
     expect(app.hasRoute({ method: "GET", url: "/v1/profiles/:profileId/jellyfin/library" })).toBe(false)
+    expect(app.hasRoute({ method: "GET", url: "/v1/profiles/:profileId/seerr/requests" })).toBe(false)
   })
 
   it("registers profile-gated metadata routes only with complete explicit grants", async () => {
