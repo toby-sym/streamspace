@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto"
-import { mkdtemp, mkdir, rm, copyFile } from "node:fs/promises"
+import { mkdtemp, mkdir, rm, copyFile, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -135,15 +135,28 @@ try {
 
   const mediaA = join(directory, "profile-a")
   const mediaB = join(directory, "profile-b")
+  const titleA = "Profile A Fixture"
+  const titleB = "Profile B Fixture"
+  const movieDirectoryA = join(mediaA, `${titleA} (2024)`)
+  const movieDirectoryB = join(mediaB, `${titleB} (2024)`)
+  const movieFileA = join(movieDirectoryA, `${titleA} (2024).mp4`)
+  const movieFileB = join(movieDirectoryB, `${titleB} (2024).mp4`)
   const runnerUid = await run("id", ["-u"])
   const runnerGid = await run("id", ["-g"])
-  await Promise.all([mkdir(mediaA), mkdir(mediaB), mkdir(join(directory, "config")), mkdir(join(directory, "cache"))])
+  await Promise.all([
+    mkdir(movieDirectoryA, { recursive: true }),
+    mkdir(movieDirectoryB, { recursive: true }),
+    mkdir(join(directory, "config")),
+    mkdir(join(directory, "cache")),
+  ])
   await run("ffmpeg", [
     "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=black:s=320x240:r=24:d=30",
     "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=30", "-c:v", "libx264",
-    "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart", "-shortest", join(mediaA, "Profile A Fixture.mp4"),
+    "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart", "-shortest", movieFileA,
   ], { quiet: true })
-  await copyFile(join(mediaA, "Profile A Fixture.mp4"), join(mediaB, "Profile B Fixture.mp4"))
+  await copyFile(movieFileA, movieFileB)
+  await writeFile(join(movieDirectoryA, "movie.nfo"), `<movie><title>${titleA}</title><year>2024</year><lockdata>true</lockdata></movie>`)
+  await writeFile(join(movieDirectoryB, "movie.nfo"), `<movie><title>${titleB}</title><year>2024</year><lockdata>true</lockdata></movie>`)
 
   // Jellyfin checks its public plugin manifest during startup. Keep the
   // service unpublished except on runner loopback, but allow the container's
@@ -183,12 +196,16 @@ try {
 
   for (const [name, path] of [["Profile A", "/media/profile-a"], ["Profile B", "/media/profile-b"]]) {
     const query = new URLSearchParams({ name, collectionType: "movies", paths: path, refreshLibrary: "true" })
-    await request(`/Library/VirtualFolders?${query}`, { method: "POST", body: "{}" }, ownerToken)
+    await request(`/Library/VirtualFolders?${query}`, { method: "POST", body: JSON.stringify({ LibraryOptions: { EnableInternetProviders: false, SaveLocalMetadata: true } }) }, ownerToken)
   }
   const folders = await json("/Library/VirtualFolders", {}, ownerToken)
   const folderA = folders.find((folder: any) => folder.Name === "Profile A")?.ItemId as string | undefined
   const folderB = folders.find((folder: any) => folder.Name === "Profile B")?.ItemId as string | undefined
   if (!folderA || !folderB) throw new Error("Jellyfin did not return both disposable library IDs")
+  if (folders.find((folder: any) => folder.ItemId === folderA)?.LibraryOptions?.EnableInternetProviders !== false || folders.find((folder: any) => folder.ItemId === folderB)?.LibraryOptions?.EnableInternetProviders !== false) {
+    throw new Error("Jellyfin did not keep Internet metadata providers disabled for the disposable fixture libraries")
+  }
+  console.log("PASS: generated fixture libraries have Jellyfin Internet metadata providers disabled.")
 
   async function createRestrictedUser(name: string, libraryId: string): Promise<{ id: string; token: string }> {
     const password = randomBytes(32).toString("base64url")
@@ -238,8 +255,8 @@ try {
       const profileFolderAllowed = Array.isArray(profileRecord?.Policy?.EnabledFolders) && profileRecord.Policy.EnabledFolders.includes(folderId)
       const ownerNames = Array.isArray(ownerItems?.Items) ? ownerItems.Items.slice(0, 8).map((item: any) => item?.Name).filter((name: unknown) => typeof name === "string") : []
       const names = Array.isArray(direct?.Items) ? direct.Items.slice(0, 8).map((item: any) => item?.Name).filter((name: unknown) => typeof name === "string") : []
-      const mountedFiles = await run("docker", ["exec", container, "find", mediaPath, "-maxdepth", "1", "-type", "f", "-printf", "%f\\n"], { quiet: true }).catch(() => "unavailable")
-      const mountedFileStat = await run("docker", ["exec", container, "stat", "-c", "%a:%s:%u:%g", join(mediaPath, `${title}.mp4`)], { quiet: true }).catch(() => "unavailable")
+      const mountedFiles = await run("docker", ["exec", container, "find", mediaPath, "-maxdepth", "3", "-type", "f", "-printf", "%P\\n"], { quiet: true }).catch(() => "unavailable")
+      const mountedFileStat = await run("docker", ["exec", container, "stat", "-c", "%a:%s:%u:%g", join(mediaPath, `${title} (2024)`, `${title} (2024).mp4`)], { quiet: true }).catch(() => "unavailable")
       console.log(`Jellyfin fixture diagnostic: version=${String(info.Version ?? "unknown")}; folder exists=${folderExists}; profile folder allowed=${profileFolderAllowed}; profile item count=${String(direct?.TotalRecordCount ?? names.length)}; owner item count=${String(ownerItems?.TotalRecordCount ?? ownerNames.length)}; owner has expected title=${ownerNames.includes(title)}; profile names=${names.join("|") || "none"}; mounted files=${mountedFiles.replace(/\n/g, "|") || "none"}; mounted file stat=${mountedFileStat}`)
       throw error
     }
