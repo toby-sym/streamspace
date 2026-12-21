@@ -1,0 +1,89 @@
+name: Jellyfin browse candidate runtime smoke
+
+on:
+  push:
+    branches:
+      - feature/jellyfin-browse-release-candidate
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jellyfin-browse-runtime-smoke
+  cancel-in-progress: true
+
+jobs:
+  runtime:
+    name: Start private disposable candidate stack
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      COMPOSE_PROJECT_NAME: streamspace-browse-smoke-${{ github.run_id }}
+      POSTGRES_PASSWORD: disposable-postgres-password
+      BETTER_AUTH_SECRET: disposable-auth-secret-for-this-ci-run-only
+      ADDON_ENCRYPTION_KEY: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      CONDUIT_URL: https://streamspace.example.test
+      CONDUIT_BOOTSTRAP_MODE: setup-token
+      CONDUIT_BOOTSTRAP_TOKEN: disposable-bootstrap-token
+      STREAMSPACE_MEDIA_ROOT: ${{ runner.temp }}/streamspace-media-fixture
+      STREAMSPACE_JELLYFIN_URL: ""
+      STREAMSPACE_JELLYFIN_LIBRARY_ID: ""
+      STREAMSPACE_JELLYFIN_PROFILE_GRANTS_JSON: ""
+      STREAMSPACE_JELLYFIN_ALLOW_PRIVATE_COMPOSE_HTTP: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Validate private Compose topology and disabled defaults
+        run: |
+          set -euo pipefail
+          mkdir -p "$STREAMSPACE_MEDIA_ROOT"
+          docker compose -p "$COMPOSE_PROJECT_NAME" -f compose.coolify.jellyfin-trial.yaml config --format json > "$RUNNER_TEMP/compose.json"
+          python3 - "$RUNNER_TEMP/compose.json" <<'PY'
+          import json
+          import sys
+
+          with open(sys.argv[1], encoding="utf-8") as handle:
+              data = json.load(handle)
+          expected = {"postgres", "server", "web", "jellyfin"}
+          assert set(data["services"]) == expected, "unexpected service topology"
+          assert all("ports" not in service for service in data["services"].values()), "service has a published host port"
+          server = data["services"]["server"]["environment"]
+          assert server["STREAMSPACE_JELLYFIN_URL"] == ""
+          assert server["STREAMSPACE_JELLYFIN_LIBRARY_ID"] == ""
+          assert server["STREAMSPACE_JELLYFIN_PROFILE_GRANTS_JSON"] == ""
+          assert server["STREAMSPACE_JELLYFIN_ALLOW_PRIVATE_COMPOSE_HTTP"] == "false"
+          assert data["services"]["postgres"]["volumes"][0]["source"] == "streamspace-postgres"
+          assert data["services"]["web"]["expose"] == ["8080"]
+          print("Private topology and Jellyfin-off defaults verified.")
+          PY
+      - name: Build and start disposable Compose stack
+        run: |
+          set -euo pipefail
+          docker compose -p "$COMPOSE_PROJECT_NAME" --parallel 1 -f compose.coolify.jellyfin-trial.yaml up -d --build
+      - name: Check database, app, web, Jellyfin and default-off route
+        run: |
+          set -euo pipefail
+          dc() { docker compose -p "$COMPOSE_PROJECT_NAME" -f compose.coolify.jellyfin-trial.yaml "$@"; }
+          wait_for() {
+            local label="$1"
+            shift
+            for _ in $(seq 1 60); do
+              if "$@" >/dev/null 2>&1; then
+                echo "$label ready"
+                return 0
+              fi
+              sleep 2
+            done
+            echo "::error::$label did not become ready"
+            return 1
+          }
+          wait_for postgres dc exec -T postgres pg_isready -U conduit -d conduit
+          wait_for api dc exec -T server node -e 'fetch("http://127.0.0.1:3000/health").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))'
+          wait_for jellyfin dc exec -T server node -e 'fetch("http://jellyfin:8096/health").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))'
+          wait_for web dc exec -T server node -e 'fetch("http://web:8080/").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))'
+          dc exec -T server node -e 'if(process.env.STREAMSPACE_JELLYFIN_URL!==""||process.env.STREAMSPACE_JELLYFIN_LIBRARY_ID!==""||process.env.STREAMSPACE_JELLYFIN_PROFILE_GRANTS_JSON!==""||process.env.STREAMSPACE_JELLYFIN_ALLOW_PRIVATE_COMPOSE_HTTP!=="false")process.exit(2);fetch("http://127.0.0.1:3000/v1/profiles/00000000-0000-4000-8000-000000000001/jellyfin/library").then(r=>process.exit(r.status===404?0:1)).catch(()=>process.exit(1))'
+          echo "The authenticated Jellyfin browse route remains absent with default-off settings."
+      - name: Tear down disposable stack and database volume
+        if: always()
+        run: docker compose -p "$COMPOSE_PROJECT_NAME" -f compose.coolify.jellyfin-trial.yaml down --volumes --remove-orphans
