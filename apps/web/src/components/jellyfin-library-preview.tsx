@@ -1,10 +1,46 @@
+import { useEffect, useRef, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { AlertCircle, Film, LoaderCircle } from "lucide-react"
+import { AlertCircle, Film, LoaderCircle, Play } from "lucide-react"
 import { api, type JellyfinLibraryItem } from "../lib/api"
 import { Button } from "./ui/button"
 import { Card } from "./ui/card"
 
-export function JellyfinLibraryPreview({ profileId }: { profileId: string }) {
+export function JellyfinLibraryPreview({
+  profileId,
+  privatePlaybackEnabled = false,
+}: {
+  profileId: string
+  /** Only a physically separate private test app composition may opt in. */
+  privatePlaybackEnabled?: boolean
+}) {
+  const videoRef = useRef<HTMLVideoElement>(null)
+  const previousProfileId = useRef(profileId)
+  const [playingItem, setPlayingItem] = useState<JellyfinLibraryItem | null>(null)
+  const [playbackError, setPlaybackError] = useState<string | null>(null)
+  useEffect(() => {
+    if (previousProfileId.current === profileId) return
+    previousProfileId.current = profileId
+    setPlayingItem(null)
+    setPlaybackError(null)
+    if (videoRef.current) {
+      videoRef.current.pause()
+      videoRef.current.removeAttribute("src")
+      videoRef.current.load()
+    }
+  }, [profileId])
+
+  function playItem(item: JellyfinLibraryItem) {
+    const video = videoRef.current
+    if (!privatePlaybackEnabled || !video) return
+    setPlayingItem(item)
+    setPlaybackError(null)
+    video.src = `/private/jellyfin/${encodeURIComponent(profileId)}/${encodeURIComponent(item.id)}`
+    video.load()
+    void video.play().catch(() => {
+      setPlaybackError("Playback did not start. Use the video controls to try again.")
+    })
+  }
+
   const library = useQuery({
     queryKey: ["jellyfin-library", profileId],
     queryFn: () =>
@@ -22,7 +58,9 @@ export function JellyfinLibraryPreview({ profileId }: { profileId: string }) {
             Jellyfin library <span className="ml-1 text-xs font-normal text-zinc-500">preview</span>
           </h2>
           <p className="mt-0.5 text-xs leading-5 text-zinc-400">
-            Read-only title browse for this Streamspace profile. Playback is not connected yet.
+            {privatePlaybackEnabled
+              ? "Private direct MP4 playback trial for this Streamspace profile."
+              : "Read-only title browse for this Streamspace profile. Playback is not connected yet."}
           </p>
         </div>
       </div>
@@ -81,7 +119,20 @@ export function JellyfinLibraryPreview({ profileId }: { profileId: string }) {
                         {[item.releaseInfo, item.runtime].filter(Boolean).join(" · ")}
                       </p>
                     )}
-                    <p className="mt-1 text-xs text-zinc-500">Browse only · playback not connected</p>
+                    <p className="mt-1 text-xs text-zinc-500">
+                      {privatePlaybackEnabled ? "Private direct MP4 trial" : "Browse only · playback not connected"}
+                    </p>
+                    {privatePlaybackEnabled && (
+                      <Button
+                        className="mt-2"
+                        size="sm"
+                        onClick={() => playItem(item)}
+                      >
+                        <Play size={15} aria-hidden="true" />
+                        <span className="ml-1">Play</span>
+                        <span className="sr-only"> {item.name}</span>
+                      </Button>
+                    )}
                   </div>
                 </li>
               ))}
@@ -90,6 +141,25 @@ export function JellyfinLibraryPreview({ profileId }: { profileId: string }) {
               <p className="mt-3 text-xs text-zinc-500">
                 Showing 12 of {library.data.items.length} titles in this preview.
               </p>
+            )}
+            {privatePlaybackEnabled && (
+              <div className="mt-4">
+                {playingItem && (
+                  <p className="mb-2 text-sm text-zinc-300" role="status">
+                    Playing {playingItem.name} from this private Jellyfin trial.
+                  </p>
+                )}
+                {playbackError && <p className="mb-2 text-sm text-amber-200" role="alert">{playbackError}</p>}
+                <video
+                  ref={videoRef}
+                  className={playingItem ? "w-full rounded-lg bg-black" : "hidden"}
+                  controls
+                  playsInline
+                  preload="none"
+                  aria-label={playingItem ? `Jellyfin playback: ${playingItem.name}` : "Jellyfin playback"}
+                  onError={() => setPlaybackError("This direct MP4 could not be played by the browser.")}
+                />
+              </div>
             )}
           </>
         )}
