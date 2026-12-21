@@ -113,23 +113,33 @@ function parseCookie(response) {
   return cookies.join("; ")
 }
 
-const signup = await request("/api/auth/sign-up/email", {
+const authPath = authMode === "signup" ? "/api/auth/sign-up/email" : "/api/auth/sign-in/email"
+const authBody = authMode === "signup" ? { name: "Disposable Smoke Owner", email, password } : { email, password }
+const authResponse = await request(authPath, {
   method: "POST",
   headers: { "content-type": "application/json" },
-  body: JSON.stringify({ name: "Disposable Smoke Owner", email, password }),
+  body: JSON.stringify(authBody),
 })
-expectStatus(signup, 200, "Synthetic first-owner signup")
-const cookie = parseCookie(signup)
+if (authResponse.status !== 200) throw new Error("Synthetic owner auth failed with status " + authResponse.status)
+const cookie = parseCookie(authResponse)
 
-const householdResponse = await request("/v1/households", {
-  method: "POST",
-  headers: { cookie, "content-type": "application/json" },
-  body: JSON.stringify({ name: "Disposable Smoke Home", profileName: "Synthetic Profile" }),
-})
-expectStatus(householdResponse, 201, "Authenticated household/profile creation")
-const created = await householdResponse.json()
-const profileId = created.profile?.id
-if (typeof profileId !== "string") throw new Error("Profile creation returned no profile id")
+let profileId
+if (authMode === "signup") {
+  const householdResponse = await request("/v1/households", {
+    method: "POST",
+    headers: { cookie, "content-type": "application/json" },
+    body: JSON.stringify({ name: "Disposable Smoke Home", profileName: "Synthetic Profile" }),
+  })
+  expectStatus(householdResponse, 201, "Authenticated household/profile creation")
+  const created = await householdResponse.json()
+  profileId = created.profile?.id
+} else {
+  const bootstrapResponse = await request("/v1/bootstrap", { headers: { cookie } })
+  expectStatus(bootstrapResponse, 200, "Authenticated bootstrap after owner login")
+  const bootstrap = await bootstrapResponse.json()
+  profileId = bootstrap.households?.[0]?.profiles?.[0]?.id
+}
+if (typeof profileId !== "string") throw new Error("Synthetic profile could not be resolved")
 
 for (const [path, label] of [
   ["/v1/bootstrap", "authenticated bootstrap"],
@@ -157,12 +167,12 @@ NODE
 }
 
 compose exec -T server wget --quiet --tries=1 --spider http://127.0.0.1:3000/health
-authenticated_profile_smoke
+authenticated_profile_smoke signup
 echo "Authenticated synthetic profile and ordinary Library/Streaming paths passed with optional services present."
 
 compose stop jellyfin seerr sonarr radarr
 compose exec -T server wget --quiet --tries=1 --spider http://127.0.0.1:3000/health
-authenticated_profile_smoke
+authenticated_profile_smoke signin
 echo "Authenticated core profile, saved Library and Streaming APIs remained usable while optional services were stopped."
 
 compose up --detach jellyfin seerr sonarr radarr
@@ -170,5 +180,5 @@ for service in jellyfin seerr sonarr radarr; do
   wait_running "$service"
 done
 compose exec -T server wget --quiet --tries=1 --spider http://127.0.0.1:3000/health
-authenticated_profile_smoke
+authenticated_profile_smoke signin
 echo "Optional containers restarted and the authenticated core paths remained usable."
