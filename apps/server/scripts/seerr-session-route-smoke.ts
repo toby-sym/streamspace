@@ -46,7 +46,7 @@ const input = await readInput()
 let postgres: StartedPostgreSqlContainer | undefined
 let database: ReturnType<typeof createDatabase> | undefined
 const apps: Array<Awaited<ReturnType<typeof Fastify>>> = []
-const routeFetches: Array<{ path: string; cookie: string | null }> = []
+const routeFetches: Array<{ path: string; cookie: string | null; status: number | null }> = []
 let stage = "PostgreSQL startup"
 
 function docker(action: "stop" | "start"): void {
@@ -126,8 +126,15 @@ try {
   }]))
   const upstreamFetch: typeof fetch = async (request, init) => {
     const url = new URL(String(request))
-    routeFetches.push({ path: url.pathname, cookie: new Headers(init?.headers).get("cookie") })
-    return fetch(request, init)
+    const cookie = new Headers(init?.headers).get("cookie")
+    try {
+      const response = await fetch(request, init)
+      routeFetches.push({ path: url.pathname, cookie, status: response.status })
+      return response
+    } catch {
+      routeFetches.push({ path: url.pathname, cookie, status: null })
+      throw new Error("Disposable Seerr upstream request failed")
+    }
   }
   const client = new SeerrSessionReadClient(input.baseUrl, async (profileId) => grantByProfile.get(profileId) ?? null, upstreamFetch)
   const app = Fastify()
@@ -152,7 +159,7 @@ try {
   const first = await browserRequest(profileIds.first)
   const second = await browserRequest(profileIds.second)
   for (const [label, response] of [["first", first], ["second", second]] as const) {
-    stage = `${label} mapped profile HTTP ${response.statusCode}`
+    stage = `${label} mapped profile HTTP ${response.statusCode}; upstream ${routeFetches.map(({ path, status }) => `${path.endsWith("/auth/me") ? "identity" : "requests"}=${status ?? "unreachable"}`).join(",")}`
     if (response.statusCode !== 200) throw new Error(`Mapped ${label} profile route returned ${response.statusCode}`)
     const body = response.json() as { state?: string; requests?: unknown[] }
     stage = `${label} mapped profile state ${typeof body.state === "string" ? body.state : "missing"}`
