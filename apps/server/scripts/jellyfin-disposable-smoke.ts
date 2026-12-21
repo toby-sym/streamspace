@@ -880,7 +880,7 @@ try {
       activeProfileBySession.set(resolvedSession.session.id, profileOneId)
 
       const actualRange = await actualAuthRequest(
-        `/test-only/auth-media/${profileOneId}/${encodeURIComponent(movieA.id)}`,
+        `/private/jellyfin/${profileOneId}/${encodeURIComponent(movieA.id)}`,
         "GET",
         undefined,
         cookiePair,
@@ -894,7 +894,7 @@ try {
         throw new Error("Real Better Auth cookie was not accepted by the test-only private Range guard")
       }
       const publicActualRange = await localRequest(
-        `https://127.0.0.1:${new URL(publicOrigin).port}/test-only/auth-media/${profileOneId}/${encodeURIComponent(movieA.id)}`,
+        `https://127.0.0.1:${new URL(publicOrigin).port}/private/jellyfin/${profileOneId}/${encodeURIComponent(movieA.id)}`,
         cookiePair,
       )
       if (publicActualRange.status !== 404 || actualAuthForwarded !== 1) {
@@ -912,7 +912,7 @@ try {
         throw new Error(`Better Auth sign-out cookie check failed (HTTP ${signOut.status}, cookies ${signOutSetCookies.length}, metadata ${cookieMeta || "none"})`)
       }
       const rangeAfterSignOut = await actualAuthRequest(
-        `/test-only/auth-media/${profileOneId}/${encodeURIComponent(movieA.id)}`,
+        `/private/jellyfin/${profileOneId}/${encodeURIComponent(movieA.id)}`,
         "GET",
         undefined,
         cookiePair,
