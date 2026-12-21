@@ -152,8 +152,10 @@ try {
   const first = await browserRequest(profileIds.first)
   const second = await browserRequest(profileIds.second)
   for (const [label, response] of [["first", first], ["second", second]] as const) {
+    stage = `${label} mapped profile HTTP ${response.statusCode}`
     if (response.statusCode !== 200) throw new Error(`Mapped ${label} profile route returned ${response.statusCode}`)
     const body = response.json() as { state?: string; requests?: unknown[] }
+    stage = `${label} mapped profile state ${typeof body.state === "string" ? body.state : "missing"}`
     if (body.state !== "ready" || !Array.isArray(body.requests)) {
       throw new Error(`Mapped ${label} profile did not receive its own request-list state`)
     }
