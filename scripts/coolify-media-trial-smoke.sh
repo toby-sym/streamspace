@@ -29,6 +29,8 @@ values = {
     "CONDUIT_URL": "https://streamspace.invalid",
     "CONDUIT_BOOTSTRAP_MODE": "first-user",
     "STREAMSPACE_SMOKE_ID": __import__("os").environ.get("STREAMSPACE_SMOKE_ID", "local"),
+    "STREAMSPACE_SMOKE_EMAIL": "smoke-" + secrets.token_hex(8) + "@example.test",
+    "STREAMSPACE_SMOKE_PASSWORD": secrets.token_urlsafe(24),
     "CONDUIT_UPDATE_TRACK": "stable",
     "STREAMSPACE_MEDIA_ROOT": media_dir,
     "STREAMSPACE_MEDIA_UID": "1000",
@@ -39,6 +41,10 @@ with open(env_file, "w", encoding="utf-8") as handle:
     for key, value in values.items():
         handle.write(f"{key}={value}\n")
 PY
+
+set -a
+source "$env_file"
+set +a
 
 compose() {
   docker compose --project-name "$project" --env-file "$env_file" -f "$compose_file" "$@"
@@ -86,14 +92,15 @@ for service in jellyfin seerr sonarr radarr; do
   wait_running "$service"
 done
 authenticated_profile_smoke() {
-  compose exec -T server node --input-type=module - <<'NODE'
+  local auth_mode="$1"
+  compose exec -T -e "STREAMSPACE_SMOKE_AUTH=$auth_mode" -e "STREAMSPACE_SMOKE_EMAIL=$STREAMSPACE_SMOKE_EMAIL" -e "STREAMSPACE_SMOKE_PASSWORD=$STREAMSPACE_SMOKE_PASSWORD" server node --input-type=module - <<'NODE'
 import { randomBytes } from "node:crypto"
 
 const base = "http://web:8080"
 const origin = "https://streamspace.invalid"
-const nonce = randomBytes(8).toString("hex")
-const email = `smoke-${nonce}@example.test`
-const password = randomBytes(24).toString("base64url")
+const email = process.env.STREAMSPACE_SMOKE_EMAIL
+const password = process.env.STREAMSPACE_SMOKE_PASSWORD
+const authMode = process.env.STREAMSPACE_SMOKE_AUTH
 
 async function request(path, options = {}) {
   return fetch(new URL(path, base), {
