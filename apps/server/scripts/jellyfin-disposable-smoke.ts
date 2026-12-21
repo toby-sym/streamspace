@@ -231,9 +231,16 @@ try {
     } catch (error) {
       const info = await json("/System/Info/Public").catch(() => ({}))
       const direct = await json(`/Users/${encodeURIComponent(userId)}/Items?ParentId=${encodeURIComponent(folderId)}&IncludeItemTypes=Movie&Recursive=true`, {}, userToken).catch(() => null)
+      const ownerItems = await json(`/Users/${encodeURIComponent(ownerId)}/Items?ParentId=${encodeURIComponent(folderId)}&IncludeItemTypes=Movie&Recursive=true`, {}, ownerToken).catch(() => null)
+      const profileRecord = await json(`/Users/${encodeURIComponent(userId)}`, {}, ownerToken).catch(() => null)
+      const folders = await json("/Library/VirtualFolders", {}, ownerToken).catch(() => [])
+      const folderExists = Array.isArray(folders) && folders.some((folder: any) => folder?.ItemId === folderId)
+      const profileFolderAllowed = Array.isArray(profileRecord?.Policy?.EnabledFolders) && profileRecord.Policy.EnabledFolders.includes(folderId)
+      const ownerNames = Array.isArray(ownerItems?.Items) ? ownerItems.Items.slice(0, 8).map((item: any) => item?.Name).filter((name: unknown) => typeof name === "string") : []
       const names = Array.isArray(direct?.Items) ? direct.Items.slice(0, 8).map((item: any) => item?.Name).filter((name: unknown) => typeof name === "string") : []
-      const mountedFiles = await run("docker", ["exec", container, "find", mediaPath, "-maxdepth", "1", "-type", "f", "-printf", "%f\n"], { quiet: true }).catch(() => "unavailable")
-      console.log(`Jellyfin fixture diagnostic: version=${String(info.Version ?? "unknown")}; profile item count=${String(direct?.TotalRecordCount ?? names.length)}; profile names=${names.join("|") || "none"}; mounted files=${mountedFiles.replace(/\n/g, "|") || "none"}`)
+      const mountedFiles = await run("docker", ["exec", container, "find", mediaPath, "-maxdepth", "1", "-type", "f", "-printf", "%f\\n"], { quiet: true }).catch(() => "unavailable")
+      const mountedFileStat = await run("docker", ["exec", container, "stat", "-c", "%a:%s:%u:%g", join(mediaPath, `${title}.mp4`)], { quiet: true }).catch(() => "unavailable")
+      console.log(`Jellyfin fixture diagnostic: version=${String(info.Version ?? "unknown")}; folder exists=${folderExists}; profile folder allowed=${profileFolderAllowed}; profile item count=${String(direct?.TotalRecordCount ?? names.length)}; owner item count=${String(ownerItems?.TotalRecordCount ?? ownerNames.length)}; owner has expected title=${ownerNames.includes(title)}; profile names=${names.join("|") || "none"}; mounted files=${mountedFiles.replace(/\n/g, "|") || "none"}; mounted file stat=${mountedFileStat}`)
       throw error
     }
   }
