@@ -60,6 +60,26 @@ describe("Seerr per-profile session read client", () => {
     expect(JSON.stringify(result)).not.toMatch(/connect\.sid|fixture-private-session-cookie|seerr-user-private-a|private@example|tmdbId|private\.example/i)
   })
 
+  it("matches Seerr's numeric upstream user IDs to the server-side string mapping", async () => {
+    const client = new SeerrSessionReadClient(
+      "https://seerr.example.test",
+      async () => ({ userId: "42", sessionCookie: cookie }),
+      async (input) => {
+        const url = new URL(String(input))
+        if (url.pathname.endsWith("/auth/me")) {
+          return new Response(JSON.stringify({ id: 42 }))
+        }
+        return new Response(JSON.stringify({ pageInfo: { pages: 1 }, results: [] }))
+      },
+    )
+
+    await expect(client.listOwnRequests("profile-a")).resolves.toEqual({
+      state: "ready",
+      hasMore: false,
+      requests: [],
+    })
+  })
+
   it("returns safe unlinked, expired, and mismatched states without listing another user's requests", async () => {
     const fetchImpl = vi.fn(async (input: URL | RequestInfo) => {
       const url = new URL(String(input))
