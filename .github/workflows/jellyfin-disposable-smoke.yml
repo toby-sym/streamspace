@@ -51,6 +51,9 @@ jobs:
       - name: Build the Streamspace web core for the browser smoke
         if: github.ref == 'refs/heads/feature/jellyfin-browser-playback-smoke'
         run: pnpm core:build
+      - name: Build the Streamspace updates package for the browser smoke
+        if: github.ref == 'refs/heads/feature/jellyfin-browser-playback-smoke'
+        run: pnpm --filter @conduit/updates build
       - name: Generate an authorized local H.264/AAC fixture
         run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ffmpeg
       - name: Run disposable Jellyfin API smoke
