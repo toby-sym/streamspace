@@ -27,7 +27,8 @@ values = {
     "BETTER_AUTH_SECRET": secrets.token_hex(32),
     "ADDON_ENCRYPTION_KEY": secrets.token_hex(32),
     "CONDUIT_URL": "https://streamspace.invalid",
-    "CONDUIT_BOOTSTRAP_MODE": "manual",
+    "CONDUIT_BOOTSTRAP_MODE": "first-user",
+    "STREAMSPACE_SMOKE_ID": __import__("os").environ.get("STREAMSPACE_SMOKE_ID", "local"),
     "CONDUIT_UPDATE_TRACK": "stable",
     "STREAMSPACE_MEDIA_ROOT": media_dir,
     "STREAMSPACE_MEDIA_UID": "1000",
@@ -84,11 +85,90 @@ wait_healthy server
 for service in jellyfin seerr sonarr radarr; do
   wait_running "$service"
 done
+authenticated_profile_smoke() {
+  compose exec -T web node --input-type=module - <<'NODE'
+import { randomBytes } from "node:crypto"
+
+const base = "http://127.0.0.1:8080"
+const origin = "https://streamspace.invalid"
+const nonce = randomBytes(8).toString("hex")
+const email = `smoke-${nonce}@example.test`
+const password = randomBytes(24).toString("base64url")
+
+async function request(path, options = {}) {
+  return fetch(new URL(path, base), {
+    ...options,
+    headers: {
+      Origin: origin,
+      ...(options.headers ?? {}),
+    },
+  })
+}
+function expectStatus(response, status, label) {
+  if (response.status !== status) throw new Error(`${label}: expected ${status}, got ${response.status}`)
+}
+function parseCookie(response) {
+  const cookies = response.headers.getSetCookie().map((value) => value.split(";", 1)[0])
+  if (!cookies.length) throw new Error("Owner signup did not return a session cookie")
+  return cookies.join("; ")
+}
+
+const signup = await request("/api/auth/sign-up/email", {
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify({ name: "Disposable Smoke Owner", email, password }),
+})
+expectStatus(signup, 200, "Synthetic first-owner signup")
+const cookie = parseCookie(signup)
+
+const householdResponse = await request("/v1/households", {
+  method: "POST",
+  headers: { cookie, "content-type": "application/json" },
+  body: JSON.stringify({ name: "Disposable Smoke Home", profileName: "Synthetic Profile" }),
+})
+expectStatus(householdResponse, 201, "Authenticated household/profile creation")
+const created = await householdResponse.json()
+const profileId = created.profile?.id
+if (typeof profileId !== "string") throw new Error("Profile creation returned no profile id")
+
+for (const [path, label] of [
+  ["/v1/bootstrap", "authenticated bootstrap"],
+  [`/v1/profiles/${profileId}/library`, "authenticated saved Library"],
+  [`/v1/profiles/${profileId}/addons`, "authenticated Streaming add-on list"],
+]) {
+  const response = await request(path, { headers: { cookie } })
+  expectStatus(response, 200, label)
+}
+
+for (const [path, options, label] of [
+  [`/v1/profiles/${profileId}/jellyfin/library`, { headers: { cookie } }, "Jellyfin Library route"],
+  [`/v1/profiles/${profileId}/seerr/search?q=synthetic`, { headers: { cookie } }, "Seerr search route"],
+  [`/v1/profiles/${profileId}/seerr/requests`, {
+    method: "POST",
+    headers: { cookie, "content-type": "application/json" },
+    body: JSON.stringify({ mediaId: 1, mediaType: "movie" }),
+  }, "Seerr request write route"],
+]) {
+  const response = await request(path, options)
+  expectStatus(response, 404, label + " is intentionally not wired")
+}
+console.log("Synthetic authenticated owner/profile, saved Library and Streaming APIs passed; optional Jellyfin/Seerr APIs and Seerr writes are not registered.")
+NODE
+}
+
 compose exec -T server wget --quiet --tries=1 --spider http://127.0.0.1:3000/health
-compose exec -T web wget --quiet --tries=1 --spider http://127.0.0.1:8080/
-echo "Postgres, API health, and web entry point passed with optional services present."
+authenticated_profile_smoke
+echo "Authenticated synthetic profile and ordinary Library/Streaming paths passed with optional services present."
 
 compose stop jellyfin seerr sonarr radarr
 compose exec -T server wget --quiet --tries=1 --spider http://127.0.0.1:3000/health
-compose exec -T web wget --quiet --tries=1 --spider http://127.0.0.1:8080/
-echo "API and web entry point remained available after all optional media services stopped."
+authenticated_profile_smoke
+echo "Authenticated core profile, saved Library and Streaming APIs remained usable while optional services were stopped."
+
+compose up --detach jellyfin seerr sonarr radarr
+for service in jellyfin seerr sonarr radarr; do
+  wait_running "$service"
+done
+compose exec -T server wget --quiet --tries=1 --spider http://127.0.0.1:3000/health
+authenticated_profile_smoke
+echo "Optional containers restarted and the authenticated core paths remained usable."
