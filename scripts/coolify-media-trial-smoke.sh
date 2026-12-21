@@ -94,8 +94,6 @@ done
 authenticated_profile_smoke() {
   local auth_mode="$1"
   compose exec -T -e "STREAMSPACE_SMOKE_AUTH=$auth_mode" -e "STREAMSPACE_SMOKE_EMAIL=$STREAMSPACE_SMOKE_EMAIL" -e "STREAMSPACE_SMOKE_PASSWORD=$STREAMSPACE_SMOKE_PASSWORD" server node --input-type=module - <<'NODE'
-import { randomBytes } from "node:crypto"
-
 const base = "http://web:8080"
 const origin = "https://streamspace.invalid"
 const email = process.env.STREAMSPACE_SMOKE_EMAIL
