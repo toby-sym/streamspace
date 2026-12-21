@@ -289,6 +289,84 @@ See [Coolify Docker registry credentials](https://coolify.io/docs/applications/b
 [Docker image digests](https://docs.docker.com/dhi/explore/security-concepts/digests/),
 and [Docker multi-platform builds](https://docs.docker.com/build/building/multi-platform/).
 
+## First browse-only media-stack trial
+
+This is an opt-in staging recipe, not a production change. Keep the existing
+release resource unchanged. The current release uses source branch `release`,
+base directory `/`, and root `compose.yaml`. The root file on `main` is an
+upstream-image baseline. For a separate staging resource, use repository
+`toby-sym/streamspace`, branch `main`, base directory `/`, and Compose
+location `/compose.coolify.media-trial.yaml`. Do not switch the release
+resource to this file.
+
+The trial file preserves the `streamspace-postgres` Compose volume key and
+adds pinned Jellyfin, Seerr, Sonarr, and Radarr services. It has no host
+`ports:`; the app path is still Coolify proxy → `web:8080`, while
+`server:3000`, PostgreSQL `:5432`, and the media services’ exposed ports stay
+inside the Compose network. Its `/media` bind mounts are read-only and set
+`create_host_path: false`. Jellyfin stays disabled in Streamspace unless its
+URL, library ID, and profile-grant settings are supplied. This file has no
+download client or configured content request. A staging resource must use a
+separate Compose project and database volume from the release resource.
+
+Before creating the staging resource, run a quiet Compose parse with disposable
+values (the media path must be an already existing intended mount point):
+
+```sh
+env POSTGRES_PASSWORD=compose-preflight-only \
+    BETTER_AUTH_SECRET=compose-preflight-only \
+    ADDON_ENCRYPTION_KEY=0000000000000000000000000000000000000000000000000000000000000000 \
+    CONDUIT_URL=https://streamspace.example.invalid \
+    CONDUIT_BOOTSTRAP_MODE=manual \
+    STREAMSPACE_MEDIA_ROOT=/mnt/replace-with-the-verified-media-mount \
+    docker compose --env-file /dev/null -f compose.coolify.media-trial.yaml config --quiet
+```
+
+On the Coolify host, verify mounts without printing container environment.
+First identify the PostgreSQL containers, then inspect only mount metadata:
+
+```sh
+docker ps --filter label=com.docker.compose.service=postgres --format '{{.ID}} {{.Names}}'
+docker inspect --format '{{range .Mounts}}{{printf "%s %s %s %s\\n" .Type .Name .Source .Destination}}{{end}}' "$POSTGRES_CONTAINER_ID"
+```
+
+Compare the trial container’s volume name and destination
+`/var/lib/postgresql/data` with the release container. Stop before starting
+the trial if they refer to the same database volume or if the expected
+`streamspace-postgres` mount is absent. Use the exact media path entered in
+Coolify for the read-only host checks below; do not print or dump Docker
+environment:
+
+```sh
+findmnt -T "$MEDIA_ROOT"
+namei -l "$MEDIA_ROOT"
+stat -c '%A %a %u:%g %n' "$MEDIA_ROOT"
+```
+
+Confirm the path is on the intended spare drive, exists, and its directory
+permissions allow the container’s configured UID/GID to read it. After staging,
+inspect only the Jellyfin container’s mount record and confirm the source is
+the verified path, destination is `/media`, and `RW=false`. Never use
+`docker inspect .Config.Env`, `docker compose config` without quiet, or an
+environment dump for this check.
+
+For first owner setup, publish only the app’s `web:8080` route through Coolify.
+Do not add public domains or host ports for Jellyfin, Seerr, Sonarr, or Radarr.
+Use a private setup token through the app’s HTTPS route, then switch
+`CONDUIT_BOOTSTRAP_MODE=manual` and remove the token from Coolify after owner
+creation. Do not reuse release credentials or expose the admin services.
+A browse-only trial may be staged only after the mount and volume preflight
+passes and any needed profile-to-Jellyfin grants are reviewed. Confirm ordinary
+Streamspace login and Streaming still work if an optional service is stopped.
+
+Rollback means stopping/removing only the separate trial resource after
+confirming its Compose project and volume names. Keep its database volume until
+its contents are intentionally discarded; do not prune volumes or touch the
+release resource. Stop immediately on any shared-volume, unexpected host-path,
+permission, or public-admin-route mismatch. This staging recipe does not prove
+iPhone media playback: do not claim that until Toby chooses a delivery path and
+verifies it on a real iPhone.
+
 ## Deployment status and post-start checks
 
 The current `release` commit
