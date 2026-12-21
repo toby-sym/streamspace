@@ -58,6 +58,7 @@ class DevToolsPage {
   nextId = 0
   pending = new Map()
   mediaResponses = []
+  networkFailures = []
   constructor(socket) {
     this.socket = socket
     socket.addEventListener("message", (event) => {
@@ -65,6 +66,7 @@ class DevToolsPage {
       if (message.method === "Network.responseReceived" && message.params.response.url.includes("/private/jellyfin/")) {
         this.mediaResponses.push(message.params.response.status)
       }
+      if (message.method === "Network.loadingFailed") this.networkFailures.push(message.params.errorText ?? "unknown network error")
       if (message.id === undefined) return
       const pending = this.pending.get(message.id)
       if (!pending) return
@@ -145,11 +147,11 @@ try {
       })
       return { status: response.status, cookieVisible: document.cookie.includes('session_token=') }
     } catch (error) {
-      return { status: 0, failure: error instanceof TypeError ? 'network' : 'browser' }
+      return { status: 0, failure: error instanceof TypeError ? 'network' : 'browser', origin: location.origin, ready: document.readyState }
     }
   })()`)
   if (signInResult.status !== 200 || signInResult.cookieVisible) {
-    throw new Error(`Chromium Better Auth sign-in failed (HTTP ${signInResult.status}, ${signInResult.cookieVisible ? "script-readable cookie" : signInResult.failure ?? "response"}).`)
+    throw new Error(`Chromium Better Auth sign-in failed (HTTP ${signInResult.status}, ${signInResult.cookieVisible ? "script-readable cookie" : signInResult.failure ?? "response"}; origin ${signInResult.origin ?? "unknown"}; network ${page.networkFailures.slice(-4).join(",") || "none"}).`)
   }
 
   const profileStatus = await page.evaluate(`(async () => {
