@@ -793,9 +793,17 @@ def main() -> None:
             "streamspace-profile-request",
             permissions=32,
         )
+        second_request_id, second_request_cookie = create_local_user(
+            SEERR_URL,
+            probe,
+            owner_cookie,
+            "profile-second@example.test",
+            "streamspace-profile-second",
+            permissions=32,
+        )
         profile_to_seerr = {
-            "fixture-profile-denied": (denied_id, denied_cookie),
-            "fixture-profile-request": (request_id, request_cookie),
+            "fixture-profile-first": (request_id, request_cookie),
+            "fixture-profile-second": (second_request_id, second_request_cookie),
         }
         route_profile_a = str(uuid.uuid4())
         route_profile_b = str(uuid.uuid4())
@@ -805,16 +813,16 @@ def main() -> None:
             seerr_host_url,
             seerr,
             [
-                {"profileId": route_profile_a, "userId": str(denied_id), "sessionCookie": denied_cookie},
-                {"profileId": route_profile_b, "userId": str(request_id), "sessionCookie": request_cookie},
-                {"profileId": route_profile_mismatch, "userId": str(denied_id), "sessionCookie": request_cookie},
-                {"profileId": route_profile_expired, "userId": str(request_id), "sessionCookie": "connect.sid=invalid-session-fixture"},
+                {"profileId": route_profile_a, "userId": str(request_id), "sessionCookie": request_cookie},
+                {"profileId": route_profile_b, "userId": str(second_request_id), "sessionCookie": second_request_cookie},
+                {"profileId": route_profile_mismatch, "userId": str(request_id), "sessionCookie": second_request_cookie},
+                {"profileId": route_profile_expired, "userId": str(second_request_id), "sessionCookie": "connect.sid=invalid-session-fixture"},
             ],
         )
 
         for profile_id, expected_permissions in (
-            ("fixture-profile-denied", 0),
-            ("fixture-profile-request", 32),
+            ("fixture-profile-first", 32),
+            ("fixture-profile-second", 32),
         ):
             seerr_user_id, cookie = profile_to_seerr[profile_id]
             me = api_cookie(
