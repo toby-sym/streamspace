@@ -191,7 +191,7 @@ try {
     })
     return response.status
   })()`)
-  if (rangeAfterSignOut !== 401 || page.mediaResponses.filter((status) => status === 200 || status === 206).length < 1) {
+  if (rangeAfterSignOut !== 401 || !page.mediaResponses.includes(401) || page.mediaResponses.filter((status) => status === 200 || status === 206).length < 1) {
     throw new Error("Chromium's post-sign-out media request was not denied.")
   }
   console.log(`PASS Chromium cookie jar: Better Auth login, decoded Jellyfin fixture, seek (${beforeSeek.toFixed(1)}s → ${afterSeek.toFixed(1)}s), sign-out, and denied subsequent Range.`)
