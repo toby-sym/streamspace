@@ -67,7 +67,14 @@ export class SeerrSessionReadClient {
     if (identity.status === 401 || identity.status === 403) {
       return { state: "session-unavailable", requests: [] }
     }
-    if (!isObject(identity.body) || identity.body.id !== grant.userId) {
+    const identityUserId = isObject(identity.body)
+      ? typeof identity.body.id === "string"
+        ? identity.body.id
+        : typeof identity.body.id === "number" && Number.isSafeInteger(identity.body.id)
+          ? String(identity.body.id)
+          : undefined
+      : undefined
+    if (identityUserId !== grant.userId) {
       return { state: "profile-session-mismatch", requests: [] }
     }
 
