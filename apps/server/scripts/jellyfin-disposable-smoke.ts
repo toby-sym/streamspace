@@ -78,7 +78,7 @@ function runWithInheritedOutput(command: string, args: string[], env: NodeJS.Pro
     child.once("error", reject)
     child.once("close", (code) => {
       if (code === 0) resolve()
-      else reject(new Error("The isolated Streamspace browser playback smoke failed"))
+      else reject(new Error(`The isolated Streamspace browser playback smoke exited with code ${code ?? "unknown"}`))
     })
   })
 }
@@ -1055,6 +1055,25 @@ try {
       )
       if (actualAuthForwarded <= browserForwardedBaseline || actualAuthRangeRequests <= browserRangeBaseline) {
         throw new Error("Chromium did not load Jellyfin fixture bytes with a Range request through the authenticated test route")
+      }
+      if (process.env.STREAMSPACE_PRIVATE_JELLYFIN_UI_SMOKE === "1") {
+        try {
+          await runWithInheritedOutput(
+            process.execPath,
+            [fileURLToPath(new URL("./jellyfin-auth-playwright-webkit-smoke.cjs", import.meta.url))],
+            {
+              ...process.env,
+              STREAMSPACE_AUTH_BROWSER_ORIGIN: privateUiOrigin,
+              STREAMSPACE_AUTH_BROWSER_EMAIL: "private-ingress-owner@example.test",
+              STREAMSPACE_AUTH_BROWSER_PASSWORD: loginPassword,
+              STREAMSPACE_AUTH_BROWSER_PROFILE_ID: profileOneId,
+              STREAMSPACE_AUTH_BROWSER_ITEM_ID: movieA.id,
+            },
+          )
+        } catch (error) {
+          if (!(error instanceof Error) || !error.message.endsWith("code 2")) throw error
+          console.log("WebKit playback was not verified because the runner reported a WebKit runtime or H.264/AAC decoder limitation.")
+        }
       }
     } finally {
       await privateEntry.close().catch(() => undefined)
