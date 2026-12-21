@@ -405,9 +405,25 @@ try {
       if (attempt === 89) throw new Error("Jellyfin did not recover after its disposable container restarted")
       await delay(1_000)
     }
-    const recovered = await getJellyfinLibrary(profileOneId)
-    if (recovered.status !== 200 || !(await recovered.json()).items?.some((item: { name?: string }) => item.name === movieA.name)) {
-      throw new Error("Authenticated Jellyfin library did not recover after its disposable container restarted")
+    let recovered = false
+    let recoveryStatus = "no response"
+    let recoveryState = "unknown"
+    const recoveryDeadline = Date.now() + 30_000
+    while (Date.now() < recoveryDeadline) {
+      const response = await getJellyfinLibrary(profileOneId).catch(() => undefined)
+      if (response) {
+        recoveryStatus = String(response.status)
+        const body = await response.json().catch(() => undefined) as { state?: string; items?: Array<{ name?: string }> } | undefined
+        recoveryState = body?.state ?? "no state"
+        if (response.status === 200 && body?.items?.some((item) => item.name === movieA.name)) {
+          recovered = true
+          break
+        }
+      }
+      await delay(1_000)
+    }
+    if (!recovered) {
+      throw new Error(`Authenticated Jellyfin library did not recover after restart (HTTP ${recoveryStatus}, state ${recoveryState})`)
     }
     console.log("PASS: authenticated library returned the generic unavailable state during container loss and recovered after restart.")
 
