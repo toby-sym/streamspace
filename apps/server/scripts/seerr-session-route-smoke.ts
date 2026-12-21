@@ -1,0 +1,240 @@
+import { randomUUID } from "node:crypto"
+import { execFileSync } from "node:child_process"
+import { setTimeout as delay } from "node:timers/promises"
+import Fastify from "fastify"
+import sensible from "@fastify/sensible"
+import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql"
+import { migrate } from "drizzle-orm/node-postgres/migrator"
+import type { Auth } from "../src/auth.js"
+import { createDatabase } from "../src/db/index.js"
+import { householdMembers, households, profiles, users } from "../src/db/schema.js"
+import type { RouteContext } from "../src/route-modules/context.js"
+import { registerSeerrSessionRoutes } from "../src/route-modules/seerr-session-routes.js"
+import { SeerrSessionReadClient } from "../src/seerr/session-client.js"
+
+interface GrantInput {
+  profileId: string
+  userId: string
+  sessionCookie: string
+}
+
+interface Input {
+  baseUrl: string
+  container: string
+  grants: GrantInput[]
+}
+
+async function readInput(): Promise<Input> {
+  let text = ""
+  for await (const chunk of process.stdin) text += String(chunk)
+  const input = JSON.parse(text) as Input
+  if (
+    !input ||
+    typeof input.baseUrl !== "string" ||
+    !/^http:\/\/127\.0\.0\.1:\d{2,5}$/.test(input.baseUrl) ||
+    typeof input.container !== "string" ||
+    !/^streamspace-seerr-[a-f0-9]{8}$/.test(input.container) ||
+    !Array.isArray(input.grants) ||
+    input.grants.length !== 4
+  ) {
+    throw new Error("Invalid disposable route-smoke input")
+  }
+  return input
+}
+
+const input = await readInput()
+let postgres: StartedPostgreSqlContainer | undefined
+let database: ReturnType<typeof createDatabase> | undefined
+const apps: Array<Awaited<ReturnType<typeof Fastify>>> = []
+const routeFetches: Array<{ path: string; cookie: string | null }> = []
+
+function docker(action: "stop" | "start"): void {
+  execFileSync("docker", [action, input.container], { stdio: "ignore", timeout: 30_000 })
+}
+
+async function waitForSeerr(): Promise<void> {
+  for (let attempt = 0; attempt < 60; attempt += 1) {
+    try {
+      const response = await fetch(new URL("/api/v1/status?checkUpdateAvailable=false", input.baseUrl), {
+        signal: AbortSignal.timeout(1_000),
+      })
+      await response.body?.cancel()
+      return
+    } catch {
+      await delay(1_000)
+    }
+  }
+  throw new Error("Disposable Seerr did not recover after restart")
+}
+
+try {
+  postgres = await new PostgreSqlContainer("postgres:16-alpine").start()
+  database = createDatabase(postgres.getConnectionUri())
+  await migrate(database.db, { migrationsFolder: new URL("../drizzle", import.meta.url).pathname })
+
+  const ownerId = "seerr-route-smoke-owner"
+  const otherOwnerId = "seerr-route-smoke-other-owner"
+  const householdId = randomUUID()
+  const otherHouseholdId = randomUUID()
+  const profileIds = {
+    first: input.grants[0]!.profileId,
+    second: input.grants[1]!.profileId,
+    mismatch: input.grants[2]!.profileId,
+    expired: input.grants[3]!.profileId,
+    unlinked: randomUUID(),
+    outside: randomUUID(),
+  }
+  await database.db.insert(users).values([
+    { id: ownerId, name: "Disposable Route Owner", email: "seerr-route-owner@example.test", role: "owner" },
+    { id: otherOwnerId, name: "Other Route Owner", email: "seerr-route-other@example.test", role: "owner" },
+  ])
+  await database.db.insert(households).values([
+    { id: householdId, name: "Seerr Route Smoke Household" },
+    { id: otherHouseholdId, name: "Other Seerr Route Smoke Household" },
+  ])
+  await database.db.insert(householdMembers).values([
+    { householdId, userId: ownerId, role: "owner" },
+    { householdId: otherHouseholdId, userId: otherOwnerId, role: "owner" },
+  ])
+  await database.db.insert(profiles).values([
+    { id: profileIds.first, householdId, name: "First disposable profile" },
+    { id: profileIds.second, householdId, name: "Second disposable profile" },
+    { id: profileIds.mismatch, householdId, name: "Mismatched disposable profile" },
+    { id: profileIds.expired, householdId, name: "Expired disposable profile" },
+    { id: profileIds.unlinked, householdId, name: "Unlinked disposable profile" },
+    { id: profileIds.outside, householdId: otherHouseholdId, name: "Outside household profile" },
+  ])
+
+  const auth = {
+    api: {
+      getSession: async ({ headers }: { headers: Headers }) => {
+        if (headers.get("authorization") !== "Bearer disposable-streamspace-login") return null
+        return {
+          user: { id: ownerId, email: "seerr-route-owner@example.test" },
+          session: { id: "disposable-streamspace-session", createdAt: new Date() },
+        }
+      },
+    },
+  } as unknown as Auth
+
+  const grantByProfile = new Map(input.grants.map((grant) => [grant.profileId, {
+    userId: grant.userId,
+    sessionCookie: grant.sessionCookie,
+  }]))
+  const upstreamFetch: typeof fetch = async (request, init) => {
+    const url = new URL(String(request))
+    routeFetches.push({ path: url.pathname, cookie: new Headers(init?.headers).get("cookie") })
+    return fetch(request, init)
+  }
+  const client = new SeerrSessionReadClient(input.baseUrl, async (profileId) => grantByProfile.get(profileId) ?? null, upstreamFetch)
+  const app = Fastify()
+  await app.register(sensible)
+  const inboundRequests: Array<{ url: string; hasCookie: boolean }> = []
+  app.addHook("onRequest", async (request) => {
+    inboundRequests.push({ url: request.url, hasCookie: Boolean(request.headers.cookie) })
+  })
+  registerSeerrSessionRoutes(app, {
+    auth,
+    db: database.db,
+    seerrSessionRead: client,
+  } as RouteContext)
+  apps.push(app)
+
+  const browserRequest = async (profileId: string) => app.inject({
+    method: "GET",
+    url: `/v1/profiles/${profileId}/seerr/requests`,
+    headers: { authorization: "Bearer disposable-streamspace-login" },
+  })
+  const first = await browserRequest(profileIds.first)
+  const second = await browserRequest(profileIds.second)
+  for (const [label, response] of [["first", first], ["second", second]] as const) {
+    if (response.statusCode !== 200) throw new Error(`Mapped ${label} profile route returned ${response.statusCode}`)
+    const body = response.json() as { state?: string; requests?: unknown[] }
+    if (body.state !== "ready" || !Array.isArray(body.requests)) {
+      throw new Error(`Mapped ${label} profile did not receive its own request-list state`)
+    }
+    if (body.requests.length !== 0) {
+      throw new Error("Synthetic Seerr users unexpectedly had request entries")
+    }
+    const serialized = response.body
+    for (const grant of input.grants) {
+      if (serialized.includes(grant.sessionCookie) || serialized.includes(grant.userId)) {
+        throw new Error("Seerr session material appeared in a Streamspace response")
+      }
+    }
+  }
+
+  const mismatch = await browserRequest(profileIds.mismatch)
+  if (mismatch.statusCode !== 200 || mismatch.json().state !== "session-unavailable") {
+    throw new Error("Mismatched Seerr identity was not safely denied by the profile route")
+  }
+  const expired = await browserRequest(profileIds.expired)
+  if (expired.statusCode !== 200 || expired.json().state !== "session-unavailable") {
+    throw new Error("Expired Seerr session was not safely denied by the profile route")
+  }
+  const unlinked = await browserRequest(profileIds.unlinked)
+  if (unlinked.statusCode !== 200 || unlinked.json().state !== "profile-unlinked") {
+    throw new Error("Unmapped profile did not receive the profile-unlinked state")
+  }
+  const outside = await browserRequest(profileIds.outside)
+  if (outside.statusCode !== 403) throw new Error("Existing Streamspace profile ownership guard was not enforced")
+
+  if (inboundRequests.some((request) => request.hasCookie || request.url.includes("userId="))) {
+    throw new Error("A browser-side Streamspace API request contained a Seerr cookie or upstream user mapping")
+  }
+  if (routeFetches.some(({ path }) => /user\/\d+\/requests/.test(path))) {
+    throw new Error("A profile route put the mapped Seerr identity in an upstream request path")
+  }
+  const firstCookieUsed = routeFetches.filter((call) => call.cookie === input.grants[0]!.sessionCookie).map((call) => call.path)
+  const secondCookieUsed = routeFetches.filter((call) => call.cookie === input.grants[1]!.sessionCookie).map((call) => call.path)
+  if (
+    firstCookieUsed.length !== 2 ||
+    secondCookieUsed.length !== 2 ||
+    firstCookieUsed.some((path) => !path.endsWith("/auth/me") && !path.endsWith("/request")) ||
+    secondCookieUsed.some((path) => !path.endsWith("/auth/me") && !path.endsWith("/request"))
+  ) {
+    throw new Error("Each mapped profile did not use its own Seerr session for the verified user and list endpoints")
+  }
+
+  const outageClient = new SeerrSessionReadClient(
+    "http://127.0.0.1:1",
+    async () => ({ userId: input.grants[0]!.userId, sessionCookie: input.grants[0]!.sessionCookie }),
+  )
+  const outageApp = Fastify()
+  await outageApp.register(sensible)
+  registerSeerrSessionRoutes(outageApp, { auth, db: database.db, seerrSessionRead: outageClient } as RouteContext)
+  apps.push(outageApp)
+  const outage = await outageApp.inject({
+    method: "GET",
+    url: `/v1/profiles/${profileIds.first}/seerr/requests`,
+    headers: { authorization: "Bearer disposable-streamspace-login" },
+  })
+  if (
+    outage.statusCode !== 502 ||
+    outage.json().message !== "Seerr request status is unavailable" ||
+    input.grants.some((grant) => outage.body.includes(grant.sessionCookie) || outage.body.includes(grant.userId))
+  ) {
+    throw new Error("Upstream Seerr outage was not reduced to the safe generic Streamspace response")
+  }
+
+  docker("stop")
+  try {
+    const actualOutage = await browserRequest(profileIds.first)
+    if (
+      actualOutage.statusCode !== 502 ||
+      actualOutage.json().message !== "Seerr request status is unavailable" ||
+      input.grants.some((grant) => actualOutage.body.includes(grant.sessionCookie) || actualOutage.body.includes(grant.userId))
+    ) {
+      throw new Error("Actual disposable Seerr outage did not produce a safe Streamspace response")
+    }
+  } finally {
+    docker("start")
+  }
+  await waitForSeerr()
+
+  console.log("PASS actual Streamspace HTTP route: two synthetic profiles used distinct real disposable non-admin Seerr sessions and only their own request-list endpoint; local route requests/responses contained no Seerr cookie or upstream identity; unmapped, mismatched, expired, and non-owned profiles were denied; simulated and actual Seerr outages returned generic safe errors.")
+} finally {
+  await Promise.all(apps.map((app) => app.close().catch(() => undefined)))
+  await database?.pool.end().catch(() => undefined)
+  await postgres?.stop().catch(() => undefined)
+}

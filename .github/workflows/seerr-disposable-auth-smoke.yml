@@ -7,13 +7,14 @@ on:
       - feature/seerr-arr-service-smoke
       - feature/seerr-profile-session-spike
       - feature/seerr-session-read-adapter
+      - feature/seerr-live-route-smoke
 
 permissions:
   contents: read
 
 jobs:
   disposable-seerr-auth:
-    if: github.repository == 'toby-sym/streamspace' && (github.ref == 'refs/heads/feature/seerr-internal-probe' || github.ref == 'refs/heads/feature/seerr-arr-service-smoke' || github.ref == 'refs/heads/feature/seerr-profile-session-spike' || github.ref == 'refs/heads/feature/seerr-session-read-adapter')
+    if: github.repository == 'toby-sym/streamspace' && (github.ref == 'refs/heads/feature/seerr-internal-probe' || github.ref == 'refs/heads/feature/seerr-arr-service-smoke' || github.ref == 'refs/heads/feature/seerr-profile-session-spike' || github.ref == 'refs/heads/feature/seerr-session-read-adapter' || github.ref == 'refs/heads/feature/seerr-live-route-smoke')
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     steps:
@@ -21,6 +22,13 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 10.14.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
       - name: Confirm runner storage before pulling images
         run: |
           set -eu
@@ -29,6 +37,16 @@ jobs:
           required_kib=$((11 * 1024 * 1024))
           printf 'Docker storage available: %s GiB; required: 11 GiB\n' "$(awk -v k="$available_kib" 'BEGIN { printf "%.1f", k / 1024 / 1024 }')"
           test "$available_kib" -ge "$required_kib" || { echo 'Insufficient headroom; service image pulls were skipped.'; exit 1; }
+      - name: Install locked server test dependencies
+        run: pnpm install --filter @conduit/server... --frozen-lockfile
+      - name: Check runner storage after dependency installation
+        run: |
+          set -eu
+          docker_root="$(docker info --format '{{.DockerRootDir}}')"
+          available_kib="$(sudo df -Pk "$docker_root" | awk 'END { print $4 }')"
+          required_kib=$((10 * 1024 * 1024))
+          printf 'Docker storage before image pulls: %s GiB; required: 10 GiB\n' "$(awk -v k="$available_kib" 'BEGIN { printf "%.1f", k / 1024 / 1024 }')"
+          test "$available_kib" -ge "$required_kib" || { echo 'Insufficient headroom after dependency install; image pulls were skipped.'; exit 1; }
       - name: Pull pinned disposable service images
         run: |
           set -eu

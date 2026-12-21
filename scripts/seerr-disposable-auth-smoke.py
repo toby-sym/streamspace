@@ -8,6 +8,7 @@ import os
 import re
 import secrets
 import shutil
+import socket
 import subprocess
 import tempfile
 import time
@@ -403,6 +404,44 @@ def read_requests_for_profile(
     return "ready", len(result["results"])
 
 
+def available_loopback_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        listener.bind(("127.0.0.1", 0))
+        return int(listener.getsockname()[1])
+
+
+def run_session_route_smoke(
+    base_url: str,
+    container: str,
+    profile_grants: list[dict[str, str]],
+) -> None:
+    payload = json.dumps({
+        "baseUrl": base_url,
+        "container": container,
+        "grants": profile_grants,
+    })
+    result = subprocess.run(
+        [
+            "pnpm",
+            "--filter",
+            "@conduit/server",
+            "exec",
+            "tsx",
+            "scripts/seerr-session-route-smoke.ts",
+        ],
+        input=payload,
+        text=True,
+        capture_output=True,
+        timeout=300,
+        check=False,
+    )
+    if result.returncode != 0:
+        # The script emits no cookies or mapped IDs; keep the outer smoke output
+        # terse so session values are never copied into CI logs on failure.
+        raise RuntimeError("Disposable Seerr-to-Streamspace session route smoke failed")
+    print(result.stdout.strip())
+
+
 def start_arr_service(
     service: dict[str, Any], container: str, root: Path, network: str
 ) -> tuple[str, Path, Path]:
@@ -610,6 +649,8 @@ def main() -> None:
     internal = f"streamspace-seerr-internal-{run_id}"
     jellyfin = f"streamspace-seerr-jellyfin-{run_id}"
     seerr = f"streamspace-seerr-{run_id}"
+    seerr_host_port = available_loopback_port()
+    seerr_host_url = f"http://127.0.0.1:{seerr_host_port}"
     probe = f"streamspace-seerr-probe-{run_id}"
     root = Path(tempfile.mkdtemp(prefix="streamspace-seerr-smoke-"))
     containers: list[str] = []
@@ -645,15 +686,23 @@ def main() -> None:
             internal,
             "--network-alias",
             "seerr",
+            "--publish",
+            f"127.0.0.1:{seerr_host_port}:{SEERR_PORT}",
             "--env",
             "TZ=Etc/UTC",
             "--volume",
             f"{seerr_config}:/app/config",
             SEERR_IMAGE,
         )
-        bindings = docker("inspect", "--format", "{{json .HostConfig.PortBindings}}", seerr)
-        if bindings not in ("null", "{}"):
-            raise RuntimeError("Disposable Seerr unexpectedly has host port bindings")
+        bindings = json.loads(docker("inspect", "--format", "{{json .HostConfig.PortBindings}}", seerr))
+        expected_binding = bindings.get(f"{SEERR_PORT}/tcp", []) if isinstance(bindings, dict) else []
+        if (
+            len(expected_binding) != 1
+            or expected_binding[0].get("HostIp") != "127.0.0.1"
+            or expected_binding[0].get("HostPort") != str(seerr_host_port)
+            or len(bindings) != 1
+        ):
+            raise RuntimeError("Disposable Seerr must have only its runner-loopback test binding")
         containers.append(probe)
         docker(
             "run",
@@ -737,6 +786,20 @@ def main() -> None:
             "fixture-profile-denied": (denied_id, denied_cookie),
             "fixture-profile-request": (request_id, request_cookie),
         }
+        route_profile_a = str(uuid.uuid4())
+        route_profile_b = str(uuid.uuid4())
+        route_profile_mismatch = str(uuid.uuid4())
+        route_profile_expired = str(uuid.uuid4())
+        run_session_route_smoke(
+            seerr_host_url,
+            seerr,
+            [
+                {"profileId": route_profile_a, "userId": str(denied_id), "sessionCookie": denied_cookie},
+                {"profileId": route_profile_b, "userId": str(request_id), "sessionCookie": request_cookie},
+                {"profileId": route_profile_mismatch, "userId": str(denied_id), "sessionCookie": request_cookie},
+                {"profileId": route_profile_expired, "userId": str(request_id), "sessionCookie": "connect.sid=invalid-session-fixture"},
+            ],
+        )
 
         for profile_id, expected_permissions in (
             ("fixture-profile-denied", 0),
