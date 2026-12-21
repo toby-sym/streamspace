@@ -17,7 +17,7 @@ import { registerProgressRoutes } from "../src/route-modules/progress-routes.js"
 import { registerProgressSyncRoutes } from "../src/route-modules/progress-sync-routes.js"
 import { JellyfinLibraryAdapter } from "../src/jellyfin/library.js"
 
-const image = "jellyfin/jellyfin:10.11.11"
+const image = "docker.io/jellyfin/jellyfin:12.4@sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771"
 const minimumAvailableBytes = 8 * 1024 ** 3
 const directory = await mkdtemp(join(tmpdir(), "streamspace-jellyfin-smoke-"))
 const network = `streamspace-jf-${randomBytes(5).toString("hex")}`
