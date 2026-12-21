@@ -6,26 +6,27 @@ The opt-in stack candidate is described in
 [`streamspace-deployment.md`](streamspace-deployment.md#optional-private-media-stack-trial)
 and defined by `compose.coolify.media-trial.yaml`. Its pinned Jellyfin, Seerr,
 Sonarr, and Radarr services start on the private Compose network only when that
-separate file is intentionally selected. They have no public port mappings,
-no indexers or download clients, and no Streamspace integration is enabled.
+separate file is intentionally selected. They have no public port mappings or indexers/download clients. Jellyfin
+integration is disabled by default and enabled only through server-side,
+profile-scoped settings; Seerr is not connected to Streamspace request writes.
 Jellyfin/Sonarr/Radarr see only the owner-provided spare-drive mount, read-only;
 this is a startup/wiring trial, not a working acquisition stack. Do not infer
 that the configured media path is the right physical disk until verified on
 the host. No config was applied to Toby's Coolify resource.
 
-The Streamspace API currently exposes a gated Jellyfin catalog/negotiation
-adapter, but does not wire it into production construction or browser playback.
-Private service networking does not solve the browser authentication and media
-delivery questions: one-login Jellyfin playback, direct browser access,
-Safari HLS, and progress handoff remain unproven. The Compose smoke intentionally
-tests service availability/failure isolation only.
+The Streamspace server constructs the Jellyfin adapter and registers its
+authenticated browse and capability-only routes when the optional server
+settings validate. Private service networking does not solve the browser media
+delivery questions: the player has no Jellyfin media URL, and direct browser
+playback, Safari HLS, and progress handoff remain unproven. The Compose smoke
+tests service availability/failure isolation; the web Library preview and API
+route have separate profile-scoped fixture coverage.
 
 This is an experimental, disabled-by-default development slice. The server has
 a profile-scoped Jellyfin library adapter, bound server-side to one configured
 library ID, and an authenticated read-only route
-at `/v1/profiles/:profileId/jellyfin/library`. The route is not registered
-unless the application is explicitly given the adapter; the normal app does
-not construct it yet. The adapter pages the configured library and ignores
+at `/v1/profiles/:profileId/jellyfin/library`. The route is registered only when the validated optional Jellyfin settings
+cause the normal server runtime to construct the adapter. The adapter pages the configured library and ignores
 non-movie rows. Its local contract tests use a synthetic Jellyfin API
 response named `Authorized H.264 Fixture`. They verify that the current
 Streamspace session and household membership protect the route, and that each
