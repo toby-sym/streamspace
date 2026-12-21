@@ -436,9 +436,15 @@ def run_session_route_smoke(
         check=False,
     )
     if result.returncode != 0:
-        # The script emits no cookies or mapped IDs; keep the outer smoke output
-        # terse so session values are never copied into CI logs on failure.
-        raise RuntimeError("Disposable Seerr-to-Streamspace session route smoke failed")
+        # Only the route script's fixed stage marker is safe to surface. Never
+        # print process output that could include disposable session material.
+        marker = "Disposable Seerr session-route smoke failed at stage: "
+        safe_stage = next(
+            (line[len(marker):] for line in result.stderr.splitlines() if line.startswith(marker)),
+            None,
+        )
+        detail = f" during {safe_stage}" if safe_stage else ""
+        raise RuntimeError(f"Disposable Seerr-to-Streamspace session route smoke failed{detail}")
     print(result.stdout.strip())
 
 
