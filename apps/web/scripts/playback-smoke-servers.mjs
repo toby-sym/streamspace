@@ -291,6 +291,7 @@ const apiServer = makeServer(async (request, response) => {
           profiles: [
             { id: "local-playback-smoke-profile", name: "Fixture Profile", isKids: false },
             { id: "local-playback-smoke-profile-two", name: "Fixture Profile Two", isKids: false },
+            { id: "local-playback-smoke-profile-three", name: "Fixture Profile Three", isKids: false },
           ],
         },
       ],
@@ -349,6 +350,11 @@ const apiServer = makeServer(async (request, response) => {
   }
   const jellyfinProfile = url.pathname.match(/^\/v1\/profiles\/([^/]+)\/jellyfin\/library$/)?.[1]
   if (jellyfinProfile) {
+    // Hold Profile One's response long enough for the browser smoke to switch
+    // profiles while its request is still pending.
+    if (jellyfinProfile === "local-playback-smoke-profile") {
+      await new Promise((resolve) => setTimeout(resolve, 900))
+    }
     const items =
       jellyfinProfile === "local-playback-smoke-profile"
         ? [{ id: "jellyfin:fixture-one", type: "movie", name: "Profile One Jellyfin Fixture" }]
