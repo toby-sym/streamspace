@@ -63,7 +63,7 @@ async function waitForSeerr(): Promise<void> {
         signal: AbortSignal.timeout(1_000),
       })
       await response.body?.cancel()
-      return
+      if (response.status === 200) return
     } catch {
       await delay(1_000)
     }
@@ -232,7 +232,7 @@ try {
   const secondCookieUsed = routeFetches.filter((call) => call.cookie === input.grants[1]!.sessionCookie).map((call) => call.path)
   if (
     firstCookieUsed.length !== 2 ||
-    secondCookieUsed.length !== 2 ||
+    secondCookieUsed.length !== 3 ||
     firstCookieUsed.some((path) => !path.endsWith("/auth/me") && !path.endsWith("/request")) ||
     secondCookieUsed.some((path) => !path.endsWith("/auth/me") && !path.endsWith("/request"))
   ) {
