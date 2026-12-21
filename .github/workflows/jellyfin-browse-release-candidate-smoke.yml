@@ -25,7 +25,7 @@ jobs:
       CONDUIT_URL: https://streamspace.example.test
       CONDUIT_BOOTSTRAP_MODE: setup-token
       CONDUIT_BOOTSTRAP_TOKEN: disposable-bootstrap-token
-      STREAMSPACE_MEDIA_ROOT: ${{ runner.temp }}/streamspace-media-fixture
+      STREAMSPACE_MEDIA_ROOT: /tmp/streamspace-media-fixture
       STREAMSPACE_JELLYFIN_URL: ""
       STREAMSPACE_JELLYFIN_LIBRARY_ID: ""
       STREAMSPACE_JELLYFIN_PROFILE_GRANTS_JSON: ""
