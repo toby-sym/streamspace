@@ -38,11 +38,11 @@ describe("Jellyfin library preview", () => {
     host.remove()
   })
 
-  async function renderProfile(profileId: string) {
+  async function renderProfile(profileId: string, privatePlaybackEnabled = false) {
     await act(async () => {
       root.render(
         <QueryClientProvider client={client}>
-          <JellyfinLibraryPreview profileId={profileId} />
+          <JellyfinLibraryPreview profileId={profileId} privatePlaybackEnabled={privatePlaybackEnabled} />
         </QueryClientProvider>,
       )
       await new Promise((resolve) => setTimeout(resolve, 25))
@@ -84,18 +84,16 @@ describe("Jellyfin library preview", () => {
       state: "ready",
       items: [{ id: "jellyfin:fixture-item", type: "movie", name: "Private Fixture Movie" }],
     })
-    await act(async () => {
-      root.render(
-        <QueryClientProvider client={client}>
-          <JellyfinLibraryPreview profileId={profileOne} privatePlaybackEnabled />
-        </QueryClientProvider>,
-      )
-      await new Promise((resolve) => setTimeout(resolve, 50))
-    })
-    const play = host.querySelector<HTMLButtonElement>("button")
+    await renderProfile(profileOne, true)
+    let play = host.querySelector<HTMLButtonElement>("button")
+    for (let attempt = 0; !play && attempt < 50; attempt += 1) {
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 20)))
+      play = host.querySelector<HTMLButtonElement>("button")
+    }
     expect(play?.textContent).toContain("Play")
     expect(host.textContent).toContain("Private direct MP4 trial")
     const video = host.querySelector<HTMLVideoElement>("video")!
+    vi.spyOn(video, "load").mockImplementation(() => {})
     const playSpy = vi.spyOn(video, "play").mockResolvedValue()
     await act(async () => play?.click())
     expect(video.getAttribute("src")).toBe("/private/jellyfin/profile-one/jellyfin%3Afixture-item")
