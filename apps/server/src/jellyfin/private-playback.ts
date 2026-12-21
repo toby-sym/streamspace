@@ -70,6 +70,11 @@ export class PrivateJellyfinPlaybackAdapter {
    * Authorization headers. This adapter is inert until an operator explicitly
    * registers its routes on a private Fastify entrypoint.
    */
+  /** Check the authoritative selected-profile binding for a signed-in session. */
+  async isActiveProfile(sessionId: string, profileId: string): Promise<boolean> {
+    return Boolean(sessionId && await this.options.isActiveProfile(sessionId, profileId))
+  }
+
   async range(
     profileId: string,
     itemId: string,
@@ -140,23 +145,30 @@ export class PrivateJellyfinPlaybackAdapter {
     }
 
     const contentRange = mediaResponse.headers.get("content-range")
-    if (!contentRange || !/^bytes \d+-\d+\/(?:\d+|\*)$/i.test(contentRange)) {
+    const parsedContentRange = contentRange && parseContentRange(contentRange)
+    if (
+      !contentRange ||
+      !parsedContentRange ||
+      parsedContentRange.start !== range.start ||
+      parsedContentRange.end < parsedContentRange.start ||
+      parsedContentRange.end > range.end
+    ) {
       await mediaResponse.body?.cancel().catch(() => undefined)
       return "unavailable"
     }
     const contentLength = mediaResponse.headers.get("content-length")
-    if (contentLength && Number(contentLength) > MAX_RANGE_BYTES) {
+    const expectedLength = parsedContentRange.end - parsedContentRange.start + 1
+    if (contentLength !== null && (!/^\\d+$/.test(contentLength) || Number(contentLength) !== expectedLength)) {
+      await mediaResponse.body?.cancel().catch(() => undefined)
+      return "unavailable"
+    }
+    if (expectedLength > MAX_RANGE_BYTES) {
       await mediaResponse.body?.cancel().catch(() => undefined)
       return "unsupported"
     }
 
-    let body: Buffer
-    try {
-      body = Buffer.from(await mediaResponse.arrayBuffer())
-    } catch {
-      return "unavailable"
-    }
-    if (body.length > MAX_RANGE_BYTES) return "unsupported"
+    const body = await readBoundedBody(mediaResponse, expectedLength)
+    if (!body || body.length !== expectedLength) return "unavailable"
     return { status: 206, body, contentRange }
   }
 
@@ -257,7 +269,7 @@ export function registerPrivateJellyfinPlaybackRoutes(
       if (!user) return
       const { profileId, itemId } = request.params as { profileId: string; itemId: string }
       if (!(await canAccessProfile(context.db, user.id, profileId))) return reply.forbidden()
-      if (!user.sessionId || !(await context.playback["options"].isActiveProfile(user.sessionId, profileId))) {
+      if (!user.sessionId || !(await context.playback.isActiveProfile(user.sessionId, profileId))) {
         return reply.forbidden()
       }
 
@@ -268,7 +280,7 @@ export function registerPrivateJellyfinPlaybackRoutes(
       if (
         !(await canAccessProfile(context.db, user.id, profileId)) ||
         !user.sessionId ||
-        !(await context.playback["options"].isActiveProfile(user.sessionId, profileId))
+        !(await context.playback.isActiveProfile(user.sessionId, profileId))
       ) return reply.forbidden()
 
       if (result === "not-found") return reply.notFound("Jellyfin item not found")
@@ -313,8 +325,45 @@ function parseAndBoundRange(value: string): ParsedRange | undefined {
   return { start, end: Math.min(requestedEnd, start + MAX_RANGE_BYTES - 1) }
 }
 
+function parseContentRange(value: string): { start: number; end: number } | undefined {
+  const match = /^bytes (\\d+)-(\\d+)\\/(?:\\d+|\\*)$/i.exec(value.trim())
+  if (!match) return undefined
+  const start = Number(match[1])
+  const end = Number(match[2])
+  return Number.isSafeInteger(start) && Number.isSafeInteger(end) && end >= start
+    ? { start, end }
+    : undefined
+}
+
+async function readBoundedBody(response: Response, maximumBytes: number): Promise<Buffer | undefined> {
+  if (!response.body) return undefined
+  const reader = response.body.getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      total += value.byteLength
+      if (total > maximumBytes) {
+        await reader.cancel().catch(() => undefined)
+        return undefined
+      }
+      chunks.push(value)
+    }
+  } catch {
+    await reader.cancel().catch(() => undefined)
+    return undefined
+  }
+  return Buffer.concat(chunks, total)
+}
+
 function validGrant(value: JellyfinProfileGrant | null): value is JellyfinProfileGrant {
-  return Boolean(value && /^[A-Za-z0-9-]{1,128}$/.test(value.userId) && value.accessToken.length > 0)
+  return Boolean(
+    value &&
+    typeof value.userId === "string" && /^[A-Za-z0-9-]{1,128}$/.test(value.userId) &&
+    typeof value.accessToken === "string" && value.accessToken.length > 0 && value.accessToken.length <= 4096,
+  )
 }
 
 function findSupportedSource(value: unknown): JellyfinMediaSource | undefined {
