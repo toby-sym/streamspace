@@ -84,7 +84,7 @@ describe("configuration", () => {
     })
     expect(configured.jellyfin?.profileGrants[profileId]?.userId).toBe("jf-user-one")
     expect(configured.jellyfin?.url).toBe("https://jellyfin.example.test")
-    expect(() => loadConfig({
+    const duplicateUserMapping = loadConfig({
       ...valid,
       STREAMSPACE_JELLYFIN_URL: "https://jellyfin.example.test",
       STREAMSPACE_JELLYFIN_LIBRARY_ID: "authorized-library",
@@ -92,7 +92,10 @@ describe("configuration", () => {
         [profileId]: { userId: "jf-user-one", accessToken: "synthetic-token-value-12345" },
         "00000000-0000-4000-8000-000000000002": { userId: "jf-user-one", accessToken: "synthetic-token-value-67890" },
       }),
-    })).toThrow("Each Streamspace profile must map to a distinct Jellyfin user")
+    })
+    expect(duplicateUserMapping.jellyfin).toBeUndefined()
+    expect(duplicateUserMapping.jellyfinSetupIssue).toBe("invalid")
+    expect(duplicateUserMapping.bootstrapMode).toBe("first-user")
   })
 
   it("allows only the named private Compose HTTP service when separately opted in", () => {
