@@ -247,14 +247,29 @@ export class JellyfinLibraryAdapter {
 }
 
 function parseJellyfinBaseUrl(value: string, allowPrivateComposeHttp: boolean): URL {
-  if (!allowPrivateComposeHttp || value !== "http://jellyfin:8096") {
-    return parseTrustedHttpUrl(value, "Jellyfin URL")
+  if (allowPrivateComposeHttp) {
+    let candidate: URL | undefined
+    try {
+      candidate = new URL(value)
+    } catch {
+      // Let the shared URL validator provide the standard malformed URL error.
+    }
+    if (candidate?.hostname === "jellyfin") {
+      if (
+        candidate.protocol !== "http:" ||
+        candidate.port !== "8096" ||
+        candidate.username ||
+        candidate.password ||
+        candidate.pathname !== "/" ||
+        candidate.search ||
+        candidate.hash
+      ) {
+        throw new Error("Jellyfin URL must be the exact private Compose service URL without credentials or extra path data")
+      }
+      return candidate
+    }
   }
-  const url = new URL(value)
-  if (url.username || url.password || url.pathname !== "/" || url.search || url.hash) {
-    throw new Error("Jellyfin URL must not contain credentials, a path, or query data")
-  }
-  return url
+  return parseTrustedHttpUrl(value, "Jellyfin URL")
 }
 
 function parseJellyfinItemId(appItemId: string): string | null {
