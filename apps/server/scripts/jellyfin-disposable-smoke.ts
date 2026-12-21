@@ -849,7 +849,6 @@ try {
         db: progressDatabase.db,
         playback: privatePlayback,
       })
-      const actualAuthOrigin = await actualAuthEntry.listen({ port: authPort, host: "127.0.0.1" })
       if (process.env.STREAMSPACE_PRIVATE_JELLYFIN_UI_SMOKE === "1") {
         const distDirectory = join(process.cwd(), "apps/web/dist")
         const pagePath = join(distDirectory, "dev/private-jellyfin-library-smoke.html")
@@ -885,6 +884,7 @@ try {
           return reply.header("cache-control", "no-store").type(contentType).send(body)
         })
       }
+      const actualAuthOrigin = await actualAuthEntry.listen({ port: authPort, host: "127.0.0.1" })
       let ready = false
       for (let attempt = 0; attempt < 60; attempt += 1) {
         const status = await run("curl", [
