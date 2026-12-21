@@ -135,18 +135,22 @@ try {
   await page.send("Runtime.enable")
   await page.waitFor("document.readyState === 'complete'", "the private HTTPS fixture page")
 
-  const signInStatus = await page.evaluate(`(async () => {
-    const response = await fetch('/api/auth/sign-in/email', {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ email: ${JSON.stringify(email)}, password: ${JSON.stringify(password)} })
-    })
-    if (!response.ok) return response.status
-    if (document.cookie.includes('session_token=')) throw new Error('Session cookie is script-readable')
-    return response.status
+  const signInResult = await page.evaluate(`(async () => {
+    try {
+      const response = await fetch('/api/auth/sign-in/email', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email: ${JSON.stringify(email)}, password: ${JSON.stringify(password)} })
+      })
+      return { status: response.status, cookieVisible: document.cookie.includes('session_token=') }
+    } catch (error) {
+      return { status: 0, failure: error instanceof TypeError ? 'network' : 'browser' }
+    }
   })()`)
-  if (signInStatus !== 200) throw new Error(`Chromium Better Auth sign-in failed with HTTP ${signInStatus}.`)
+  if (signInResult.status !== 200 || signInResult.cookieVisible) {
+    throw new Error(`Chromium Better Auth sign-in failed (HTTP ${signInResult.status}, ${signInResult.cookieVisible ? "script-readable cookie" : signInResult.failure ?? "response"}).`)
+  }
 
   const profileStatus = await page.evaluate(`(async () => {
     const response = await fetch('/test-only/active-profile/${profileId}', {
