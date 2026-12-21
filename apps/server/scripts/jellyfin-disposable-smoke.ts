@@ -202,6 +202,12 @@ try {
   const folderA = folders.find((folder: any) => folder.Name === "Profile A")?.ItemId as string | undefined
   const folderB = folders.find((folder: any) => folder.Name === "Profile B")?.ItemId as string | undefined
   if (!folderA || !folderB) throw new Error("Jellyfin did not return both disposable library IDs")
+  const folderAInfo = folders.find((folder: any) => folder.ItemId === folderA)
+  const folderBInfo = folders.find((folder: any) => folder.ItemId === folderB)
+  if (!Array.isArray(folderAInfo?.Locations) || !folderAInfo.Locations.includes("/media/profile-a") ||
+      !Array.isArray(folderBInfo?.Locations) || !folderBInfo.Locations.includes("/media/profile-b")) {
+    throw new Error("Jellyfin did not retain the configured disposable media paths")
+  }
   if (folders.find((folder: any) => folder.ItemId === folderA)?.LibraryOptions?.EnableInternetProviders !== false || folders.find((folder: any) => folder.ItemId === folderB)?.LibraryOptions?.EnableInternetProviders !== false) {
     throw new Error("Jellyfin did not keep Internet metadata providers disabled for the disposable fixture libraries")
   }
@@ -232,6 +238,8 @@ try {
   const grantForProfile = async (profileId: string) => grants.get(profileId) ?? null
   const adapterA = new JellyfinLibraryAdapter(baseUrl, folderA, grantForProfile)
   const adapterB = new JellyfinLibraryAdapter(baseUrl, folderB, grantForProfile)
+  await request("/Library/Refresh", { method: "POST" }, ownerToken)
+  console.log("PASS: explicitly started a local Jellyfin library refresh after both fixture folders and restricted profiles were ready.")
 
   async function waitForMovie(adapter: JellyfinLibraryAdapter, profileId: string, title: string) {
     for (let attempt = 0; attempt < 120; attempt += 1) {
