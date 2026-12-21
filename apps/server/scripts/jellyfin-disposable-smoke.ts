@@ -893,6 +893,31 @@ try {
       ) {
         throw new Error("Real Better Auth cookie was not accepted by the test-only private Range guard")
       }
+      const wrongActiveProfile = await actualAuthRequest(
+        `/private/jellyfin/${profileTwoId}/${encodeURIComponent(movieA.id)}`,
+        "GET",
+        undefined,
+        cookiePair,
+        "bytes=0-1023",
+      )
+      if (wrongActiveProfile.status !== 403 || actualAuthForwarded !== 1) {
+        throw new Error("The new private route allowed a different profile before it was selected")
+      }
+      const restoredGrant = profileGrants.get(profileOneId)
+      profileGrants.delete(profileOneId)
+      const revokedGrantRange = await actualAuthRequest(
+        `/private/jellyfin/${profileOneId}/${encodeURIComponent(movieA.id)}`,
+        "GET",
+        undefined,
+        cookiePair,
+        "bytes=0-1023",
+      )
+      if (revokedGrantRange.status !== 401 || actualAuthForwarded !== 1) {
+        throw new Error("The new private route forwarded a Range after the profile grant was revoked")
+      }
+      if (restoredGrant) profileGrants.set(profileOneId, restoredGrant)
+      console.log("PASS: the component denied an unselected profile and a revoked grant before forwarding media.")
+
       const publicActualRange = await localRequest(
         `https://127.0.0.1:${new URL(publicOrigin).port}/private/jellyfin/${profileOneId}/${encodeURIComponent(movieA.id)}`,
         cookiePair,
