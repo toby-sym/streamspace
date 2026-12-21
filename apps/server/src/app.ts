@@ -14,6 +14,12 @@ import { registerRoutes } from "./routes.js"
 
 export async function buildApp(config: Config, db: Database) {
   const app = Fastify({ logger: true, trustProxy: config.trustProxy })
+  if (config.jellyfinSetupIssue) {
+    app.log.warn(
+      { integration: "jellyfin", setupIssue: config.jellyfinSetupIssue },
+      "Optional Jellyfin integration disabled because its configuration is incomplete or invalid",
+    )
+  }
   const authSettings = await loadRuntimeAuthSettings(db, config)
   const existingUsers = db.select ? await db.select({ id: users.id }).from(users).limit(1) : [{ id: "unknown" }]
   const auth = createAuth(db, config, authSettings, { hasExistingUsers: existingUsers.length > 0 })
