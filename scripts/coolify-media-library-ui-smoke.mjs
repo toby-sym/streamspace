@@ -142,7 +142,8 @@ try {
 
 const profileSetup = [
   'const base="http://web:8080", origin="https://streamspace.test:18443"',
-  'const email=process.env.STREAMSPACE_SMOKE_EMAIL, password=process.env.STREAMSPACE_SMOKE_PASSWORD',
+  'const { randomBytes } = await import("node:crypto")',
+  'const email="smoke-"+randomBytes(8).toString("hex")+"@example.test", password=randomBytes(24).toString("base64url")',
   'async function req(path,init={}){return fetch(new URL(path,base),{...init,headers:{Origin:origin,...(init.headers||{})}})}',
   'const auth=await req("/api/auth/sign-up/email",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:"Disposable Owner",email,password})})',
   'if(auth.status!==200)throw new Error("Synthetic owner creation failed ("+auth.status+")")',
@@ -153,7 +154,7 @@ const profileSetup = [
   'const other=await req("/v1/households/"+first.household.id+"/profiles",{method:"POST",headers:{cookie,"content-type":"application/json"},body:JSON.stringify({name:"Unlinked Synthetic Profile"})})',
   'if(other.status!==201)throw new Error("Second synthetic profile creation failed ("+other.status+")")',
   'const second=await other.json()',
-  'console.log(JSON.stringify({householdId:first.household.id,mapped:first.profile.id,unlinked:second.profile.id}))',
+  'console.log(JSON.stringify({householdId:first.household.id,mapped:first.profile.id,unlinked:second.profile.id,email,password}))',
 ].join("\n")
 const profiles = JSON.parse(runInServer(profileSetup))
 if (![profiles.householdId, profiles.mapped, profiles.unlinked].every((id) => typeof id === "string")) throw new Error("Streamspace profile setup failed")
@@ -243,7 +244,7 @@ await cdp("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, devic
 await cdp("Page.enable")
 await cdp("Page.navigate", { url: "https://streamspace.test:18443/" })
 await waitForText("Sign in")
-const login = await evaluate('fetch("/api/auth/sign-in/email",{method:"POST",credentials:"include",headers:{"content-type":"application/json"},body:JSON.stringify({email:' + JSON.stringify(env.STREAMSPACE_SMOKE_EMAIL) + ',password:' + JSON.stringify(env.STREAMSPACE_SMOKE_PASSWORD) + '})}).then(async r=>({status:r.status}))')
+const login = await evaluate('fetch("/api/auth/sign-in/email",{method:"POST",credentials:"include",headers:{"content-type":"application/json"},body:JSON.stringify({email:' + JSON.stringify(profiles.email) + ',password:' + JSON.stringify(profiles.password) + '})}).then(async r=>({status:r.status}))')
 expectStatus(login.status, 200, "Actual browser login to disposable Compose app")
 await cdp("Page.reload")
 await waitForText("Library")
