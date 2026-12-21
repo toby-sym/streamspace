@@ -864,7 +864,8 @@ try {
         !/;\\s*Secure/i.test(sessionCookie ?? "") ||
         !/;\\s*SameSite=Lax/i.test(sessionCookie ?? "")
       ) {
-        throw new Error("Real Better Auth HTTPS sign-in did not issue the expected secure session cookie")
+        const flags = ["HttpOnly", "Secure", "SameSite=Lax"].filter((flag) => (sessionCookie ?? "").toLowerCase().includes(flag.toLowerCase())).join(",")
+        throw new Error(`Better Auth sign-in cookie check failed (HTTP ${signIn.status}, cookies ${setCookies.length}, flags ${flags || "none"})`)
       }
       const sessionResponse = await actualAuthRequest("/api/auth/get-session", "GET", undefined, cookiePair)
       if (sessionResponse.status !== 200 || !sessionResponse.body.toString().includes(ownerId)) {
