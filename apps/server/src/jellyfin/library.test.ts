@@ -243,6 +243,29 @@ describe("Jellyfin library adapter", () => {
     })
   })
 
+
+  it("allows the private Compose service only with its explicit opt-in", () => {
+    expect(() => new JellyfinLibraryAdapter(
+      "http://jellyfin:8096",
+      "fixture-library-one",
+      async () => null,
+    )).toThrow("Jellyfin URL must use HTTP or HTTPS")
+    expect(() => new JellyfinLibraryAdapter(
+      "http://jellyfin:8096",
+      "fixture-library-one",
+      async () => null,
+      fetch,
+      true,
+    )).not.toThrow()
+    expect(() => new JellyfinLibraryAdapter(
+      "http://jellyfin:8096/private",
+      "fixture-library-one",
+      async () => null,
+      fetch,
+      true,
+    )).toThrow("Jellyfin URL must not contain credentials, a path, or query data")
+  })
+
   it("rejects an insecure non-loopback server URL", () => {
     expect(
       () =>
