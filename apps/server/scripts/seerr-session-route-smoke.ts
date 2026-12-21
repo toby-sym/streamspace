@@ -262,9 +262,12 @@ try {
   }
 
   stage = "safe actual Seerr outage response and restart"
+  stage = "stop disposable Seerr"
   docker("stop")
   try {
+    stage = "actual Seerr outage route request"
     const actualOutage = await browserRequest(profileIds.first)
+    stage = `actual Seerr outage route returned HTTP ${actualOutage.statusCode}`
     if (
       actualOutage.statusCode !== 502 ||
       actualOutage.json().message !== "Seerr request status is unavailable" ||
@@ -273,8 +276,10 @@ try {
       throw new Error("Actual disposable Seerr outage did not produce a safe Streamspace response")
     }
   } finally {
+    stage = "restart disposable Seerr"
     docker("start")
   }
+  stage = "wait for Seerr recovery"
   await waitForSeerr()
   stage = "completed"
 
