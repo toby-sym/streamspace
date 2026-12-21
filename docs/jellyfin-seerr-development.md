@@ -48,7 +48,8 @@ direct-play, or serves media bytes.
 The repository has an opt-in isolated runner for this check in
 `.github/workflows/jellyfin-disposable-smoke.yml`. It runs only on pushes to
 `feature/jellyfin-real-api-smoke` and
-`feature/jellyfin-browser-playback-smoke`, on the existing standard
+`feature/jellyfin-browser-playback-smoke` and
+`feature/jellyfin-postgres-resume-smoke`, on the existing standard
 `ubuntu-22.04` runner class, with `contents: read`, no repository secrets, no
 cache or artifact publication, and no deployment permissions. Before pulling
 the pinned image, both the workflow and smoke script require at least 8 GiB
@@ -71,11 +72,11 @@ tests:
 3. One authenticated `Range: bytes=0-1023` media request returns `206` and a
    valid `Content-Range`; the body is cancelled after the status check.
 
-Passwords and user tokens exist only in the runner process memory and request
-bodies/headers. They are not printed or passed in URLs. The container uses
-The container's server logs are used only for startup diagnosis before any
-test credentials are sent. The script removes only its named container,
-network, and temporary files in `finally`.
+Passwords and user tokens exist only in runner process memory and request
+bodies/headers. They are not printed or passed in URLs. Container logs are
+used only for startup diagnosis before any test credentials are sent. The
+script removes only its named container, network, and temporary files in
+`finally`.
 Run [50709691175](https://github.com/toby-sym/streamspace/actions/runs/50709691175)
 completed successfully on `450ecf553327ec64e49c46e3104219b80b92c7e9` with the
 official `jellyfin/jellyfin:10.11.11` image. It verified profile-scoped fixture
@@ -96,6 +97,32 @@ browser-to-Jellyfin delivery or a production media route. It also does not
 prove Safari/iPhone behavior, HLS, or progress persistence for this Jellyfin
 flow.
 
+Run [50714665699](https://github.com/toby-sym/streamspace/actions/runs/50714665699)
+completed successfully on `46c3604d7a3b36709d5a1c3b84e3aab6c653749f`.
+Alongside the disposable Jellyfin checks, it exercised the normal Streamspace
+progress sync and progress route modules against a separate disposable
+PostgreSQL 16 container. The test created two real profile rows in one
+disposable household, with profile access enforced by the server routes. A
+test-only auth stub supplied the disposable owner session; this is not a test
+of the full production auth stack. After Chromium played and sought the
+Jellyfin-generated H.264/AAC media, each profile saved a different position
+through the routes. The browser reloaded and resumed at 8 seconds and 17
+seconds for the respective profiles. The runner also queried PostgreSQL after
+the browser finished and confirmed those distinct rows were still present.
+
+The profile progress requests go through the local synthetic API fixture,
+which forwards only the two known fixture profile IDs and progress routes to a
+loopback-only Streamspace route server. Its random bearer token is added
+server-side and removed from the Vite and Chromium environments; it is not
+passed in a URL or printed. Playback still uses the fixed test-only same-origin
+bridge described above. This proves real route and PostgreSQL persistence for
+the fixture playback flow, not a production Jellyfin integration, direct
+browser-to-Jellyfin delivery, or cross-profile Jellyfin grant behavior.
+
+The hosted smoke uses Chromium's DevTools protocol and does not install or run
+a WebKit driver. Native desktop WebKit and physical iPhone Safari remain
+untested; the Chromium result must not be used to claim either.
+
 The Chromium player smoke separately decodes and seeks a locally generated
 H.264/AAC MP4 through the normal web player, then reloads the app and verifies
 two synthetic profiles keep distinct resume positions through a disposable
@@ -113,13 +140,15 @@ synthetic sources, separately from Jellyfin. Its media fixture serves the
 generated file directly to Chromium; the progress fixture is in-memory.
 
 The disposable browser smoke now verifies that Chromium decodes and seeks
-Jellyfin-served fixture bytes through the test-only same-origin bridge above.
-The bridge is not shipped or enabled by the app. The production adapter and
-library preview still discard media source IDs, paths, URLs, and required
-headers, and the Streamspace application does not wire Jellyfin playback into
-its normal player. Keep the explicit “playback not connected” UI until the app
-has a reviewed profile grant and media-delivery design; this runner result is
-not evidence of a production playback path.
+Jellyfin-served fixture bytes through the test-only same-origin bridge above,
+and that separate profile positions are saved and resumed through the real
+progress route modules and PostgreSQL. The bridge is not shipped or enabled by
+the app. The production adapter and library preview still discard media
+source IDs, paths, URLs, and required headers, and the Streamspace application
+does not wire Jellyfin playback into its normal player. Keep the explicit
+“playback not connected” UI until the app has a reviewed profile grant and
+media-delivery design; this runner result is not evidence of a production
+playback path.
 
 For a manual local run, the equivalent requirements are a Docker host with
 8 GiB free at its Docker data root and `ffmpeg`, Node/pnpm dependencies, and
