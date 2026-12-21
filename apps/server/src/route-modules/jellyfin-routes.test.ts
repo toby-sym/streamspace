@@ -178,4 +178,34 @@ describe("Jellyfin profile library route", () => {
     })
     expect(response.body).not.toContain("fixture-token")
   })
+
+  it("returns a generic library-unavailable response when a profile grant is expired", async () => {
+    const app = Fastify()
+    await app.register(sensible)
+    const adapter = new JellyfinLibraryAdapter(
+      "https://jellyfin.example.test",
+      "fixture-library-one",
+      async () => ({
+        userId: "jf-profile-user",
+        accessToken: "expired-server-only-fixture-token",
+      }),
+      async () => new Response("expired-server-only-fixture-token", { status: 401 }),
+    )
+    registerJellyfinRoutes(app, {
+      auth: {} as Auth,
+      db: {} as Database,
+      jellyfin: adapter,
+    } as RouteContext)
+    apps.push(app)
+
+    const response = await app.inject({ url: `/v1/profiles/${profileId}/jellyfin/library` })
+    expect(response.statusCode).toBe(502)
+    expect(response.json()).toEqual({
+      statusCode: 502,
+      error: "Bad Gateway",
+      message: "Jellyfin library is unavailable",
+    })
+    expect(response.body).not.toContain("expired-server-only-fixture-token")
+  })
+
 })
