@@ -650,6 +650,7 @@ def configure_seerr_arr(
 
 
 def main() -> None:
+    route_only = os.environ.get("STREAMSPACE_SEERR_ROUTE_ONLY") == "1"
     run_id = uuid.uuid4().hex[:8]
     bridge = f"streamspace-seerr-bridge-{run_id}"
     internal = f"streamspace-seerr-internal-{run_id}"
@@ -725,19 +726,22 @@ def main() -> None:
         )
         wait_for_seerr(probe)
 
-        # Start Arr services on the same internal-only network. Their only
-        # configured data path is an empty synthetic directory; no indexers or
-        # download clients are added, and Seerr search prevention is enabled.
-        for service in ARR_SERVICES:
-            container = f"streamspace-seerr-{run_id}-{service['slug']}"
-            containers.append(container)
-            arr_url, config_dir, _ = start_arr_service(service, container, root, internal)
-            wait_for_arr(probe, arr_url, service["name"])
-            docker("stop", container)
-            api_key = secure_arr_config(config_dir / "config.xml")
-            docker("start", container)
-            wait_for_arr(probe, arr_url, service["name"])
-            arr_services.append((service, arr_url, api_key))
+        # Route-only mode keeps this narrow auth/route check to Seerr + Jellyfin.
+        # The separate Arr smoke has already verified service wiring.
+        if not route_only:
+            # Start Arr services on the same internal-only network. Their only
+            # configured data path is an empty synthetic directory; no indexers or
+            # download clients are added, and Seerr search prevention is enabled.
+            for service in ARR_SERVICES:
+                container = f"streamspace-seerr-{run_id}-{service['slug']}"
+                containers.append(container)
+                arr_url, config_dir, _ = start_arr_service(service, container, root, internal)
+                wait_for_arr(probe, arr_url, service["name"])
+                docker("stop", container)
+                api_key = secure_arr_config(config_dir / "config.xml")
+                docker("start", container)
+                wait_for_arr(probe, arr_url, service["name"])
+                arr_services.append((service, arr_url, api_key))
 
         # Use the supported Seerr/Jellyfin owner sign-in, not an API key.
         status, owner, set_cookies = json_request(
@@ -760,8 +764,9 @@ def main() -> None:
             raise RuntimeError("Seerr did not create the disposable Jellyfin owner")
         owner_cookie = session_cookie(set_cookies)
 
-        for service, arr_url, api_key in arr_services:
-            configure_seerr_arr(probe, owner_cookie, service, arr_url, api_key)
+        if not route_only:
+            for service, arr_url, api_key in arr_services:
+                configure_seerr_arr(probe, owner_cookie, service, arr_url, api_key)
 
         # The real Seerr container is isolated from the public network, and no
         # No catalog or media request is sent. The only request write below is
@@ -888,9 +893,12 @@ def main() -> None:
         else:
             raise RuntimeError("Seerr remained reachable after its disposable container stopped")
 
-        print(
-            "Seerr smoke passed: supported Jellyfin owner setup, two profile-bound local sessions reading their own lists, unmapped/mismatched/stale sessions rejected, cross-user list denial, request-permission denial before metadata lookup, Sonarr/Radarr root and quality profiles visible through Seerr, no accepted content request, and private unavailable behavior."
-        )
+        if route_only:
+            print("Seerr route smoke passed: disposable Jellyfin owner setup, two profile-bound local sessions, cross-user denial, no accepted content request, and private unavailable behavior.")
+        else:
+            print(
+                "Seerr smoke passed: supported Jellyfin owner setup, two profile-bound local sessions reading their own lists, unmapped/mismatched/stale sessions rejected, cross-user list denial, request-permission denial before metadata lookup, Sonarr/Radarr root and quality profiles visible through Seerr, no accepted content request, and private unavailable behavior."
+            )
     except Exception:
         for container in (seerr, probe):
             if container in containers:
