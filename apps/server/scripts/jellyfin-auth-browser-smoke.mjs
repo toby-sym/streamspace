@@ -136,6 +136,10 @@ try {
   await page.send("Network.enable")
   await page.send("Runtime.enable")
   await page.waitFor("document.readyState === 'complete'", "the private HTTPS fixture page")
+  const pageIdentity = await page.evaluate("({ origin: location.origin, path: location.pathname, title: document.title, body: document.body.innerText.slice(0, 100) })")
+  if (pageIdentity.origin !== origin) {
+    throw new Error(`Chromium did not load the expected private HTTPS origin (origin ${pageIdentity.origin}; path ${pageIdentity.path}; title ${pageIdentity.title}; page ${pageIdentity.body.replace(/\\s+/g, " ").slice(0, 80)}).`)
+  }
 
   const signInResult = await page.evaluate(`(async () => {
     try {
