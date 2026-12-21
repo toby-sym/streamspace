@@ -27,6 +27,8 @@ export interface Config {
     profileGrants: Record<string, JellyfinProfileGrant>
     allowPrivateComposeHttp: boolean
   }
+  /** Safe category only; raw optional integration settings are never retained for logs. */
+  jellyfinSetupIssue?: "incomplete" | "invalid"
 }
 
 export const DESKTOP_ORIGINS = [
@@ -51,29 +53,38 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const jellyfinUrl = env.STREAMSPACE_JELLYFIN_URL?.trim() || undefined
   const jellyfinLibraryId = env.STREAMSPACE_JELLYFIN_LIBRARY_ID?.trim() || undefined
   const jellyfinGrantsJson = env.STREAMSPACE_JELLYFIN_PROFILE_GRANTS_JSON?.trim() || undefined
-  const jellyfinPrivateHttp = parseBoolean(
-    env.STREAMSPACE_JELLYFIN_ALLOW_PRIVATE_COMPOSE_HTTP ?? "false",
-    "STREAMSPACE_JELLYFIN_ALLOW_PRIVATE_COMPOSE_HTTP",
-  )
+  const jellyfinPrivateHttpValue = env.STREAMSPACE_JELLYFIN_ALLOW_PRIVATE_COMPOSE_HTTP?.trim() ?? "false"
+  const jellyfinPrivateHttpValid = jellyfinPrivateHttpValue === "true" || jellyfinPrivateHttpValue === "false"
+  const jellyfinPrivateHttp = jellyfinPrivateHttpValue === "true"
   const jellyfinRequested = Boolean(jellyfinUrl || jellyfinLibraryId || jellyfinGrantsJson)
   let jellyfin: Config["jellyfin"]
-  if (jellyfinRequested) {
+  let jellyfinSetupIssue: Config["jellyfinSetupIssue"]
+  if (!jellyfinPrivateHttpValid) {
+    jellyfinSetupIssue = "invalid"
+  } else if (jellyfinRequested) {
     if (!jellyfinUrl || !jellyfinLibraryId || !jellyfinGrantsJson) {
-      throw new Error("Jellyfin opt-in requires URL, library ID, and profile grants")
-    }
-    // Validate as a trusted HTTPS/loopback target here. The adapter separately
-    // permits only the exact private Compose service URL when explicitly opted in.
-    if (!(jellyfinPrivateHttp && jellyfinUrl === "http://jellyfin:8096")) {
-      parseTrustedHttpUrl(jellyfinUrl, "Jellyfin URL")
-    }
-    jellyfin = {
-      url: jellyfinUrl,
-      libraryId: jellyfinLibraryId,
-      profileGrants: parseJellyfinProfileGrants(jellyfinGrantsJson),
-      allowPrivateComposeHttp: jellyfinPrivateHttp,
+      jellyfinSetupIssue = "incomplete"
+    } else {
+      try {
+        // Validate as a trusted HTTPS/loopback target here. The adapter separately
+        // permits only the exact private Compose service URL when explicitly opted in.
+        if (!(jellyfinPrivateHttp && jellyfinUrl === "http://jellyfin:8096")) {
+          parseTrustedHttpUrl(jellyfinUrl, "Jellyfin URL")
+        }
+        jellyfin = {
+          url: jellyfinUrl,
+          libraryId: jellyfinLibraryId,
+          profileGrants: parseJellyfinProfileGrants(jellyfinGrantsJson),
+          allowPrivateComposeHttp: jellyfinPrivateHttp,
+        }
+      } catch {
+        // Optional integration errors must not take down ordinary Streamspace.
+        // Keep only a fixed category and disable the adapter.
+        jellyfinSetupIssue = "invalid"
+      }
     }
   } else if (jellyfinPrivateHttp) {
-    throw new Error("Private Compose HTTP requires Jellyfin opt-in settings")
+    jellyfinSetupIssue = "incomplete"
   }
 
   if (bootstrapMode === "setup-token" && !bootstrapToken) {
@@ -98,6 +109,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     traktClientSecret,
     simklClientId,
     jellyfin,
+    jellyfinSetupIssue,
   }
 }
 
