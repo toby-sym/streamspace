@@ -413,11 +413,13 @@ def available_loopback_port() -> int:
 def run_session_route_smoke(
     base_url: str,
     container: str,
+    probe_container: str,
     profile_grants: list[dict[str, str]],
 ) -> None:
     payload = json.dumps({
         "baseUrl": base_url,
         "container": container,
+        "probeContainer": probe_container,
         "grants": profile_grants,
     })
     result = subprocess.run(
@@ -812,6 +814,7 @@ def main() -> None:
         run_session_route_smoke(
             seerr_host_url,
             seerr,
+            probe,
             [
                 {"profileId": route_profile_a, "userId": str(request_id), "sessionCookie": request_cookie},
                 {"profileId": route_profile_b, "userId": str(second_request_id), "sessionCookie": second_request_cookie},
