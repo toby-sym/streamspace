@@ -64,8 +64,9 @@ export class JellyfinLibraryAdapter {
     private readonly libraryId: string,
     private readonly grantForProfile: JellyfinGrantResolver,
     private readonly fetchImpl: JellyfinFetch = fetch,
+    allowPrivateComposeHttp = false,
   ) {
-    this.baseUrl = parseTrustedHttpUrl(baseUrl, "Jellyfin URL")
+    this.baseUrl = parseJellyfinBaseUrl(baseUrl, allowPrivateComposeHttp)
     if (!libraryId.trim()) throw new Error("Jellyfin library ID is required")
     this.baseUrl.pathname = `${this.baseUrl.pathname.replace(/\/$/, "")}/`
     this.baseUrl.search = ""
@@ -243,6 +244,17 @@ export class JellyfinLibraryAdapter {
       throw new Error("Jellyfin returned an invalid response")
     }
   }
+}
+
+function parseJellyfinBaseUrl(value: string, allowPrivateComposeHttp: boolean): URL {
+  if (!allowPrivateComposeHttp || value !== "http://jellyfin:8096") {
+    return parseTrustedHttpUrl(value, "Jellyfin URL")
+  }
+  const url = new URL(value)
+  if (url.username || url.password || url.pathname !== "/" || url.search || url.hash) {
+    throw new Error("Jellyfin URL must not contain credentials, a path, or query data")
+  }
+  return url
 }
 
 function parseJellyfinItemId(appItemId: string): string | null {
