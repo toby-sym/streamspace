@@ -575,22 +575,28 @@ import coverage; it is not an end-to-end UI export/import test.
 
 ## Optional private media-stack trial
 
-The existing release resource is documented as branch `release`, base directory
-`/`, and Compose Location `/compose.yaml`; live settings are not independently
-verified. The root `compose.yaml` on `main` is an upstream-image baseline.
-For a separate staging resource, use repository `toby-sym/streamspace`, branch
-`main`, base directory `/`, and Compose Location
-`/compose.coolify.media-trial.yaml`. Do not switch the release resource to
-this file. Keep the trial in a distinct Compose project and verify it has a
-different database volume before startup.
+Prefer the existing Coolify resource only after a read-only check confirms its
+PostgreSQL container's actual volume and host backing mount. The runbook records
+its current settings as repository `toby-sym/streamspace`, branch `release`,
+base directory `/`, and Compose Location `/compose.yaml`; the live settings
+have not been independently inspected. The root `compose.yaml` on `main` is
+an upstream-image baseline. The opt-in file is on `main`, so applying it to
+the existing resource would change its source branch to `main` and Compose
+Location to `/compose.coolify.media-trial.yaml` while retaining the same
+Compose project and `streamspace-postgres` volume. That is a live resource
+change and is not authorized by this documentation task. If the current
+PostgreSQL mapping cannot be positively confirmed, use a separate staging
+resource with a distinct project and database volume as the fallback.
 
 ### Optional Jellyfin Library configuration
 
-The server contains a gated Jellyfin browse adapter, but it is not wired into
-runtime app construction yet. The settings below are private server inputs for
-that future wiring; adding them to this Compose trial does not enable the
-Streamspace Library UI. Keep the grants JSON only in the server's private
-environment or secret store:
+Current `main` constructs the profile-scoped Jellyfin adapter and registers
+its authenticated routes when all required settings validate. The trial Compose
+file passes those settings only to `server`, with empty defaults for URL,
+library ID, and profile grants; private Compose HTTP defaults to `false`.
+Unset values keep the integration disabled. When enabled, the Streamspace
+Library can browse safe metadata for mapped profiles. Keep the grants JSON
+only in the server's private environment or secret store:
 
 ```dotenv
 STREAMSPACE_JELLYFIN_URL=https://jellyfin.example.invalid
@@ -612,10 +618,10 @@ settings, account credentials, or tokens; ordinary sign-in and Streaming remain
 available, and the Library preview reports Jellyfin as not configured. If a
 configured profile grant is later rejected or expires, the preview shows a
 generic unavailable state with Retry; replace the server-side grant after
-checking that profile mapping. The private Compose services can be staged for startup and failure-isolation
-checks after preflight. They do not prove Streamspace title browsing works. If
-the adapter is wired later, that slice remains browse-only; Jellyfin playback
-is not connected.
+checking that profile mapping. Jellyfin's capability endpoint returns only a
+capability label; it does not return a media URL or required headers. The web
+player is not connected to Jellyfin playback, so no production media-delivery
+path is enabled or proven.
 
 `compose.coolify.media-trial.yaml` is a separate, opt-in Compose definition.
 The release `compose.yaml`, main `compose.coolify.yaml`, public route, and
@@ -627,14 +633,14 @@ assumed. The current live resource is release-backed, and this file is on
 `main` only. No Coolify resource was changed.
 
 The trial definition copies the deployed `postgres`, `server`, and `web`
-service configuration. A topology test compares their resolved Compose
-configuration with `origin/release:compose.yaml` and checks that the named
-database volume key remains `streamspace-postgres`. This is a source-level
-comparison, not confirmation of Coolify's effective project-prefixed Docker
-volume name. Before selecting the alternate file on an actual resource, inspect
-Coolify's resolved/persistent-storage view and confirm it points at the
-existing database volume. Back up PostgreSQL first; do not deploy the alternate
-file until that identity is known.
+service configuration and adds optional Jellyfin environment passthrough on
+`server` only. A topology test compares the core resolved services with
+`origin/release:compose.yaml`, checks the named database key remains
+`streamspace-postgres`, and verifies placeholder grants render only in the
+server environment. This is source/config evidence, not confirmation of
+Coolify's effective project-prefixed volume. Before any live selection, inspect
+the actual container mount and its host backing filesystem. Back up PostgreSQL
+first.
 
 Jellyfin, Seerr, Sonarr, and Radarr use explicit image tags and manifest-list
 digests. The pinned images were checked for Linux amd64 and arm64 manifests.
@@ -652,26 +658,27 @@ Compose bind uses `create_host_path: false`. Verify the spare-drive mount and
 its ownership on the host before any trial, then set `STREAMSPACE_MEDIA_UID`
 and `STREAMSPACE_MEDIA_GID` to the actual values. No spare-drive path is
 assumed or recorded here. The config volumes are separate from the media
-mount. The trial has no indexers or download clients configured and no
-Streamspace integrations enabled. Read-only media access is intentional: this
-stack can test private service startup, not media acquisition or organization.
+mount. The trial has no indexers or download clients configured. Jellyfin remains
+disabled unless its profile-scoped server settings are supplied; the optional
+services still have no public host ports. Read-only media access is
+intentional: this stack cannot test media acquisition or organization.
 
-Before any future owner-authorized staging-resource trial:
+Before any future owner-authorized trial:
 
 1. Take and verify a fresh PostgreSQL backup, record the current release SHA,
    Compose path, domains, environment names, and configured storage. Never
    copy secret values into notes or shell output.
-2. Verify the actual Coolify Compose project/service volume mapping for
-   `streamspace-postgres`. Coolify may normalize or prefix volume names; keep
-   the currently attached release database volume and ensure the staging
-   project resolves to a different one. These read-only commands list only
-   Postgres containers and their mounts, not container environment values:
+2. Read-only, identify the existing PostgreSQL container and inspect only its
+   mount metadata (not environment values):
    ```sh
    docker ps --filter label=com.docker.compose.service=postgres --format '{{.ID}} {{.Names}}'
-   docker inspect --format '{{range .Mounts}}{{printf "%s %s %s %s\n" .Type .Name .Source .Destination}}{{end}}' "$POSTGRES_CONTAINER_ID"
+   docker inspect --format '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}name={{.Name}} source={{.Source}} destination={{.Destination}}{{end}}{{end}}' "$POSTGRES_CONTAINER_ID"
+   findmnt -T "$DB_MOUNT_SOURCE"
    ```
-   Compare the `/var/lib/postgresql/data` mount name/source for release and
-   staging. Stop if the expected mount is absent or shared unexpectedly.
+   Confirm this is the expected physical filesystem and volume. If confirmed,
+   keep the same Coolify resource, Compose project, and volume key for the
+   preferred trial. If any part is uncertain, do not touch that resource; use
+   a separate staging resource and verify its database volume is distinct.
 3. Verify the spare drive is mounted at the intended host path and is readable
    by the pinned media containers. Set `STREAMSPACE_MEDIA_ROOT`, UID, and GID
    only in the resource's private environment. With the intended path held
@@ -684,21 +691,24 @@ Before any future owner-authorized staging-resource trial:
    ```
    Confirm the mount is the spare drive and the configured UID/GID can read it.
    The trial uses `create_host_path: false`; stop if the path is absent or
-   unexpected. After startup, inspect the Jellyfin mount record only and confirm
+   unexpected. After startup, inspect only the Jellyfin mount record and confirm
    its source is this path, target is `/media`, and `RW=false`.
-4. Only after separate approval, choose the approved branch and set the
-   Compose Location to `compose.coolify.media-trial.yaml`. Keep the existing
-   public hostname on `web:8080` only. Do not add domains or host port mappings
-   for Jellyfin, Seerr, Sonarr, or Radarr. A private operator access method for
-   their setup pages has not been designed or tested; do not make them public
-   as a workaround.
-5. Confirm `postgres`, `server`, and `web` are healthy and app traffic works
-   before testing optional services. Do not enter media credentials, configure
-   indexers/download clients, or submit requests in this trial. This stages
-   private service startup and failure isolation only: the Jellyfin browse
-   adapter is not wired into the app runtime yet, so don't claim Streamspace
-   library browsing works from Compose startup. iPhone playback must not be
-   claimed until Toby chooses a delivery path and verifies it on a real iPhone.
+4. After explicit approval for the live resource change, use branch `main`,
+   base directory `/`, and Compose Location
+   `/compose.coolify.media-trial.yaml` on the existing resource if step 2
+   positively confirmed the current database mapping. Keep its Compose project,
+   volume key, secrets, and existing hostname; expose only `web:8080`. If the
+   mapping is uncertain, use a separate staging resource with the same branch,
+   base directory, and file path but a distinct Compose project and volume.
+   Do not add domains or host ports for Jellyfin, Seerr, Sonarr, or Radarr; no
+   private admin access path is verified. Do not trigger or authorize an
+   automatic release deployment for this trial.
+5. For a browse-only check, supply profile grants privately to the server and
+   verify the logged-in profile sees only its allowed library; remove/expire a
+   disposable grant and confirm safe unavailable behavior. No token belongs in
+   the browser. This trial does not enable playback or prove an iPhone media
+   path. Toby must choose and verify a delivery path on a real iPhone before
+   iPhone playback is claimed.
 
 Rollback is to restore the prior Compose Location and exact known-good release
 definition, then verify that it reattaches to the same PostgreSQL volume and
