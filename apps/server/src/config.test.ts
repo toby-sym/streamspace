@@ -53,6 +53,26 @@ describe("configuration", () => {
     expect(partial.authUrl).toBe("http://localhost:3000")
   })
 
+  it("does not retain profile grants after configuration is cleared for restart", () => {
+    const profileId = "00000000-0000-4000-8000-000000000011"
+    const configured = loadConfig({
+      ...valid,
+      STREAMSPACE_JELLYFIN_URL: "https://jellyfin.example.test",
+      STREAMSPACE_JELLYFIN_LIBRARY_ID: "fixture-library",
+      STREAMSPACE_JELLYFIN_PROFILE_GRANTS_JSON: JSON.stringify({
+        [profileId]: { userId: "fixture-user", accessToken: "synthetic-grant-token-12345" },
+      }),
+    })
+    expect(configured.jellyfin?.profileGrants[profileId]?.userId).toBe("fixture-user")
+
+    // The application reads these values at startup. A restart with all
+    // optional Jellyfin settings removed must not retain the previous grant.
+    const restarted = loadConfig(valid)
+    expect(restarted.jellyfin).toBeUndefined()
+    expect(restarted.jellyfinSetupIssue).toBeUndefined()
+    expect(JSON.stringify(restarted)).not.toContain("synthetic-grant-token-12345")
+  })
+
   it("disables invalid optional Jellyfin settings with a safe category and no raw value", () => {
     const malformedJson = loadConfig({
       ...valid,
