@@ -21,7 +21,15 @@ EXPECTED_MEDIA = {
 CORE_SERVICES = {"postgres", "server", "web"}
 
 
-def compose_config(path: Path | str) -> dict:
+JELLYFIN_SETTINGS = (
+    "STREAMSPACE_JELLYFIN_URL",
+    "STREAMSPACE_JELLYFIN_LIBRARY_ID",
+    "STREAMSPACE_JELLYFIN_PROFILE_GRANTS_JSON",
+    "STREAMSPACE_JELLYFIN_ALLOW_PRIVATE_COMPOSE_HTTP",
+)
+
+
+def compose_config(path: Path | str, overrides: dict[str, str] | None = None) -> dict:
     # Disposable values exist only in this child process and parsed output.
     environment = os.environ.copy()
     environment.update(
@@ -34,8 +42,14 @@ def compose_config(path: Path | str) -> dict:
             "STREAMSPACE_MEDIA_ROOT": "/tmp/streamspace-media-fixture",
             "STREAMSPACE_MEDIA_UID": "1000",
             "STREAMSPACE_MEDIA_GID": "1000",
+            "STREAMSPACE_JELLYFIN_URL": "",
+            "STREAMSPACE_JELLYFIN_LIBRARY_ID": "",
+            "STREAMSPACE_JELLYFIN_PROFILE_GRANTS_JSON": "",
+            "STREAMSPACE_JELLYFIN_ALLOW_PRIVATE_COMPOSE_HTTP": "false",
         }
     )
+    if overrides:
+        environment.update(overrides)
     is_stdin = isinstance(path, str)
     result = subprocess.run(
         ["docker", "compose", "--env-file", "/dev/null", "-f", "-" if is_stdin else str(path), "config", "--format", "json"],
@@ -73,17 +87,65 @@ class CoolifyMediaTrialComposeTests(unittest.TestCase):
     def tearDownClass(cls):
         cls.temp.cleanup()
 
+    def app_service_without_jellyfin_passthrough(self, services: dict, name: str) -> dict:
+        service = dict(services[name])
+        environment = dict(service.get("environment", {}))
+        for key in JELLYFIN_SETTINGS:
+            environment.pop(key, None)
+        service["environment"] = environment
+        return service
+
     def test_core_app_database_services_match_release_compose(self):
         for service in CORE_SERVICES:
             with self.subTest(service=service):
-                self.assertEqual(self.trial["services"][service], self.release["services"][service])
+                self.assertEqual(
+                    self.app_service_without_jellyfin_passthrough(self.trial["services"], service),
+                    self.app_service_without_jellyfin_passthrough(self.release["services"], service),
+                )
         self.assertEqual(self.trial["volumes"]["streamspace-postgres"], self.release["volumes"]["streamspace-postgres"])
 
     def test_default_development_compose_does_not_start_media_services(self):
         self.assertEqual(set(self.default["services"]), CORE_SERVICES)
         for service in CORE_SERVICES:
             with self.subTest(service=service):
-                self.assertEqual(self.default["services"][service], self.trial["services"][service])
+                self.assertEqual(
+                    self.app_service_without_jellyfin_passthrough(self.default["services"], service),
+                    self.app_service_without_jellyfin_passthrough(self.trial["services"], service),
+                )
+
+    def test_jellyfin_settings_are_empty_and_disabled_by_default(self):
+        server_environment = self.trial["services"]["server"]["environment"]
+        self.assertEqual(server_environment["STREAMSPACE_JELLYFIN_URL"], "")
+        self.assertEqual(server_environment["STREAMSPACE_JELLYFIN_LIBRARY_ID"], "")
+        self.assertEqual(server_environment["STREAMSPACE_JELLYFIN_PROFILE_GRANTS_JSON"], "")
+        self.assertEqual(server_environment["STREAMSPACE_JELLYFIN_ALLOW_PRIVATE_COMPOSE_HTTP"], "false")
+
+    def test_jellyfin_placeholders_reach_server_only(self):
+        placeholders = {
+            "STREAMSPACE_JELLYFIN_URL": "http://jellyfin:8096",
+            "STREAMSPACE_JELLYFIN_LIBRARY_ID": "library-placeholder",
+            "STREAMSPACE_JELLYFIN_PROFILE_GRANTS_JSON": (
+                '{"00000000-0000-4000-8000-000000000001":'
+                '{"userId":"user-placeholder","accessToken":"fixture-token-placeholder-only"} }'
+            ),
+            "STREAMSPACE_JELLYFIN_ALLOW_PRIVATE_COMPOSE_HTTP": "true",
+        }
+        rendered = compose_config(TRIAL, placeholders)
+        server_environment = rendered["services"]["server"]["environment"]
+        for key, value in placeholders.items():
+            with self.subTest(setting=key):
+                self.assertEqual(server_environment[key], value)
+        for name, service in rendered["services"].items():
+            if name == "server":
+                continue
+            service_environment = service.get("environment", {})
+            for key in JELLYFIN_SETTINGS:
+                with self.subTest(service=name, setting=key):
+                    self.assertNotIn(key, service_environment)
+            self.assertNotIn(
+                placeholders["STREAMSPACE_JELLYFIN_PROFILE_GRANTS_JSON"],
+                json.dumps(service),
+            )
 
     def test_optional_service_images_are_exact_digest_pins(self):
         for service, image in EXPECTED_MEDIA.items():
