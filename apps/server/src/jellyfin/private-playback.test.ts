@@ -14,7 +14,7 @@ function playbackInfo(overrides: Record<string, unknown> = {}) {
   return {
     MediaSources: [{
       Id: "source-a",
-      Container: "mp4",
+      Container: "mov,mp4,m4a,3gp,3g2,mj2",
       SupportsDirectPlay: true,
       MediaStreams: [
         { Type: "Video", Codec: "h264" },
@@ -78,7 +78,7 @@ describe("private Jellyfin playback adapter", () => {
           Items: [{
             Id: upstreamId,
             Type: "Movie",
-            Container: "mp4",
+            Container: "mov,mp4,m4a,3gp,3g2,mj2",
             MediaStreams: [
               { Type: "Video", Codec: "h264" },
               { Type: "Audio", Codec: "aac" },
@@ -89,7 +89,7 @@ describe("private Jellyfin playback adapter", () => {
       }
       if (url.pathname.endsWith("/PlaybackInfo")) {
         return Response.json({
-          MediaSources: [{ Id: "source-a", Container: "mp4", SupportsDirectPlay: true }],
+          MediaSources: [{ Id: "source-a", Container: "mov,mp4,m4a,3gp,3g2,mj2", SupportsDirectPlay: true }],
         })
       }
       return new Response(new Uint8Array([1]), {
