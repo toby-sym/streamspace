@@ -16,6 +16,7 @@ import type { RouteContext } from "../src/route-modules/context.js"
 import { registerProgressRoutes } from "../src/route-modules/progress-routes.js"
 import { registerProgressSyncRoutes } from "../src/route-modules/progress-sync-routes.js"
 import { JellyfinLibraryAdapter } from "../src/jellyfin/library.js"
+import { registerJellyfinRoutes } from "../src/route-modules/jellyfin-routes.js"
 
 const image = "docker.io/jellyfin/jellyfin:12.4@sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771"
 const minimumAvailableBytes = 8 * 1024 ** 3
@@ -30,6 +31,7 @@ let progressServer: FastifyInstance | undefined
 
 const profileOneId = randomUUID()
 const profileTwoId = randomUUID()
+const profileThreeId = randomUUID()
 const progressApiToken = randomBytes(32).toString("base64url")
 
 function run(command: string, args: string[], options: { quiet?: boolean } = {}): Promise<string> {
@@ -298,6 +300,7 @@ try {
     await progressDatabase.db.insert(profiles).values([
       { id: profileOneId, householdId, name: "Fixture Profile" },
       { id: profileTwoId, householdId, name: "Fixture Profile Two" },
+      { id: profileThreeId, householdId, name: "Unlinked Fixture Profile" },
     ])
 
     const auth = {
@@ -316,7 +319,58 @@ try {
     const routeContext = { auth, db: progressDatabase.db } as RouteContext
     registerProgressSyncRoutes(progressServer, routeContext)
     registerProgressRoutes(progressServer, routeContext)
+    const routeGrants = new Map([
+      [profileOneId, { userId: profileA.id, accessToken: profileA.token }],
+      [profileTwoId, { userId: profileB.id, accessToken: profileB.token }],
+    ])
+    const jellyfinForProfile = new JellyfinLibraryAdapter(
+      baseUrl,
+      folderA,
+      async (profileId) => routeGrants.get(profileId) ?? null,
+    )
+    registerJellyfinRoutes(progressServer, {
+      auth,
+      db: progressDatabase.db,
+      jellyfin: jellyfinForProfile,
+    } as RouteContext)
     const progressApiUrl = await progressServer.listen({ port: 0, host: "127.0.0.1" })
+
+    async function getJellyfinLibrary(profileId: string): Promise<Response> {
+      return fetch(`${progressApiUrl}/v1/profiles/${encodeURIComponent(profileId)}/jellyfin/library`, {
+        headers: { authorization: `Bearer ${progressApiToken}` },
+        signal: AbortSignal.timeout(12_000),
+      })
+    }
+    const mapped = await getJellyfinLibrary(profileOneId)
+    if (mapped.status !== 200) throw new Error(`Mapped Streamspace profile could not browse Jellyfin (${mapped.status})`)
+    const mappedBody = await mapped.json() as { state?: string; items?: Array<{ name?: string }> }
+    if (mappedBody.state !== "ready" || !mappedBody.items?.some((item) => item.name === movieA.name)) {
+      throw new Error("Mapped Streamspace profile did not receive the generated Jellyfin title")
+    }
+    if (JSON.stringify(mappedBody).includes(profileA.token)) throw new Error("Jellyfin credential leaked in the profile library response")
+    const unlinked = await getJellyfinLibrary(profileThreeId)
+    if (unlinked.status !== 200 || (await unlinked.json()).state !== "profile-unlinked") {
+      throw new Error("Unmapped Streamspace profile did not receive the unlinked state")
+    }
+    console.log("PASS: authenticated mapped Streamspace profile browsed the generated Jellyfin title; an unmapped profile received no library items.")
+
+    await run("docker", ["stop", container], { quiet: true })
+    const unavailable = await getJellyfinLibrary(profileOneId)
+    if (unavailable.status !== 502 || (await unavailable.json()).message !== "Jellyfin library is unavailable") {
+      throw new Error(`Jellyfin outage did not fail with the safe profile-library response (${unavailable.status})`)
+    }
+    await run("docker", ["start", container], { quiet: true })
+    for (let attempt = 0; attempt < 90; attempt += 1) {
+      const response = await fetch(`${baseUrl}/System/Info/Public`, { signal: AbortSignal.timeout(1_000) }).catch(() => undefined)
+      if (response?.ok) break
+      if (attempt === 89) throw new Error("Jellyfin did not recover after its disposable container restarted")
+      await delay(1_000)
+    }
+    const recovered = await getJellyfinLibrary(profileOneId)
+    if (recovered.status !== 200 || !(await recovered.json()).items?.some((item: { name?: string }) => item.name === movieA.name)) {
+      throw new Error("Authenticated Jellyfin library did not recover after its disposable container restarted")
+    }
+    console.log("PASS: authenticated library returned the generic unavailable state during container loss and recovered after restart.")
 
     await runWithInheritedOutput(
       process.execPath,
