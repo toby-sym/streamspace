@@ -1,0 +1,28 @@
+import { createRoot } from "react-dom/client"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { JellyfinLibraryPreview } from "../src/components/jellyfin-library-preview"
+
+const profileId = new URLSearchParams(window.location.search).get("profileId")
+const rootElement = document.getElementById("private-jellyfin-library-smoke")
+
+if (!rootElement || !profileId) {
+  throw new Error("The private Jellyfin Library smoke needs a disposable profile ID.")
+}
+
+const client = new QueryClient({
+  defaultOptions: {
+    queries: {
+      retry: false,
+      refetchOnWindowFocus: false,
+    },
+  },
+})
+
+createRoot(rootElement).render(
+  <QueryClientProvider client={client}>
+    <main className="min-h-screen bg-zinc-950 p-4 text-white sm:p-8">
+      <h1 className="mb-4 text-lg font-semibold">Private Jellyfin Library smoke</h1>
+      <JellyfinLibraryPreview profileId={profileId} privatePlaybackEnabled />
+    </main>
+  </QueryClientProvider>,
+)
