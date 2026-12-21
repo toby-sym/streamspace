@@ -57,16 +57,24 @@ function docker(action: "stop" | "start"): void {
 }
 
 async function waitForSeerr(): Promise<void> {
-  for (let attempt = 0; attempt < 60; attempt += 1) {
+  for (let attempt = 0; attempt < 90; attempt += 1) {
     try {
-      const response = await fetch(new URL("/api/v1/status?checkUpdateAvailable=false", input.baseUrl), {
-        signal: AbortSignal.timeout(1_000),
-      })
-      await response.body?.cancel()
-      if (response.status === 200) return
+      const status = execFileSync(
+        "docker",
+        [
+          "exec",
+          input.probeContainer,
+          "node",
+          "-e",
+          "fetch('http://seerr:5055/api/v1/status?checkUpdateAvailable=false',{signal:AbortSignal.timeout(1000)}).then(response=>process.stdout.write(String(response.status))).catch(()=>process.exit(2))",
+        ],
+        { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 2_000 },
+      )
+      if (status.trim() === "200") return
     } catch {
-      await delay(1_000)
+      // Poll only the fixed disposable Seerr endpoint on the private network.
     }
+    await delay(1_000)
   }
   throw new Error("Disposable Seerr did not recover after restart")
 }
