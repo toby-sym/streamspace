@@ -863,7 +863,7 @@ try {
       if (privateUiPort) {
         privateUiServer = spawn(
           "pnpm",
-          ["--filter", "@conduit/web", "exec", "vite", "--host", "127.0.0.1", "--port", String(privateUiPort), "--strictPort"],
+          ["--filter", "@conduit/web", "dev", "--", "--host", "127.0.0.1", "--port", String(privateUiPort), "--strictPort"],
           {
             detached: process.platform !== "win32",
             stdio: "inherit",
