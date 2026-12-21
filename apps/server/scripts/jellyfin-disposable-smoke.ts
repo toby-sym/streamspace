@@ -217,8 +217,20 @@ try {
     }
     throw new Error(`Jellyfin library scan did not find expected fixture: ${title}`)
   }
-  const movieA = await waitForMovie(adapterA, "profile-a", "Profile A Fixture")
-  const movieB = await waitForMovie(adapterB, "profile-b", "Profile B Fixture")
+  async function fixtureOrDiagnose(adapter: JellyfinLibraryAdapter, profileId: string, title: string, userId: string, userToken: string, folderId: string, mediaPath: string) {
+    try {
+      return await waitForMovie(adapter, profileId, title)
+    } catch (error) {
+      const info = await json("/System/Info/Public").catch(() => ({}))
+      const direct = await json(`/Users/${encodeURIComponent(userId)}/Items?ParentId=${encodeURIComponent(folderId)}&IncludeItemTypes=Movie&Recursive=true`, {}, userToken).catch(() => null)
+      const names = Array.isArray(direct?.Items) ? direct.Items.slice(0, 8).map((item: any) => item?.Name).filter((name: unknown) => typeof name === "string") : []
+      const mountedFiles = await run("docker", ["exec", container, "find", mediaPath, "-maxdepth", "1", "-type", "f", "-printf", "%f\n"], { quiet: true }).catch(() => "unavailable")
+      console.log(`Jellyfin fixture diagnostic: version=${String(info.Version ?? "unknown")}; profile item count=${String(direct?.TotalRecordCount ?? names.length)}; profile names=${names.join("|") || "none"}; mounted files=${mountedFiles.replace(/\n/g, "|") || "none"}`)
+      throw error
+    }
+  }
+  const movieA = await fixtureOrDiagnose(adapterA, "profile-a", "Profile A Fixture", profileA.id, profileA.token, folderA, "/media/profile-a")
+  const movieB = await fixtureOrDiagnose(adapterB, "profile-b", "Profile B Fixture", profileB.id, profileB.token, folderB, "/media/profile-b")
   async function visibleItems(adapter: JellyfinLibraryAdapter, profileId: string) {
     try {
       return await adapter.listMovies(profileId)
