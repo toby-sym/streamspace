@@ -106,8 +106,12 @@ describe("configuration", () => {
       STREAMSPACE_JELLYFIN_ALLOW_PRIVATE_COMPOSE_HTTP: "true",
     }
     expect(loadConfig(validPrivate).jellyfin?.allowPrivateComposeHttp).toBe(true)
-    expect(() => loadConfig({ ...validPrivate, STREAMSPACE_JELLYFIN_URL: "http://example.test:8096" }))
-      .toThrow("Jellyfin URL must use HTTP or HTTPS")
+    const rejectedPublicHttp = loadConfig({
+      ...validPrivate,
+      STREAMSPACE_JELLYFIN_URL: "http://example.test:8096",
+    })
+    expect(rejectedPublicHttp.jellyfin).toBeUndefined()
+    expect(rejectedPublicHttp.jellyfinSetupIssue).toBe("invalid")
   })
 
   it("rejects public HTTP origins in production", () => {
