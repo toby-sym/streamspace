@@ -582,6 +582,7 @@ try {
     const publicEntry = Fastify({ https: { key: privateKey, cert: privateCert } })
     let forwardedRanges = 0
     try {
+      await privateEntry.register(sensible)
       registerJellyfinRoutes(privateEntry, { auth, db: progressDatabase.db, jellyfin: profileAdapter } as RouteContext)
       privateEntry.get("/test-only/private-media/:profileId/:itemId", async (request, reply) => {
         if (request.headers.authorization) return reply.code(400).send({ state: "unexpected-client-authorization" })
