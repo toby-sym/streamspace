@@ -158,7 +158,7 @@ export class PrivateJellyfinPlaybackAdapter {
     }
     const contentLength = mediaResponse.headers.get("content-length")
     const expectedLength = parsedContentRange.end - parsedContentRange.start + 1
-    if (contentLength !== null && (!/^\\d+$/.test(contentLength) || Number(contentLength) !== expectedLength)) {
+    if (contentLength !== null && (!/^\d+$/.test(contentLength) || Number(contentLength) !== expectedLength)) {
       await mediaResponse.body?.cancel().catch(() => undefined)
       return "unavailable"
     }
@@ -326,7 +326,7 @@ function parseAndBoundRange(value: string): ParsedRange | undefined {
 }
 
 function parseContentRange(value: string): { start: number; end: number } | undefined {
-  const match = /^bytes (\\d+)-(\\d+)\\/(?:\\d+|\\*)$/i.exec(value.trim())
+  const match = /^bytes (\d+)-(\d+)\/(?:\d+|\\*)$/i.exec(value.trim())
   if (!match) return undefined
   const start = Number(match[1])
   const end = Number(match[2])
