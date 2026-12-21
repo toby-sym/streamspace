@@ -1046,7 +1046,7 @@ try {
         {
           ...process.env,
           STREAMSPACE_AUTH_BROWSER_ORIGIN: privateUiOrigin,
-          STREAMSPACE_AUTH_BROWSER_USE_LIBRARY_UI: privateUiPort ? "1" : "0",
+          STREAMSPACE_AUTH_BROWSER_USE_LIBRARY_UI: process.env.STREAMSPACE_PRIVATE_JELLYFIN_UI_SMOKE === "1" ? "1" : "0",
           STREAMSPACE_AUTH_BROWSER_EMAIL: "private-ingress-owner@example.test",
           STREAMSPACE_AUTH_BROWSER_PASSWORD: loginPassword,
           STREAMSPACE_AUTH_BROWSER_PROFILE_ID: profileOneId,
