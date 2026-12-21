@@ -5,6 +5,7 @@ import react from "@vitejs/plugin-react"
 import { defineConfig } from "vite"
 
 const privateJellyfinUiSmoke = process.env.STREAMSPACE_PRIVATE_JELLYFIN_UI_SMOKE === "1"
+const privateJellyfinUiBuild = process.env.STREAMSPACE_PRIVATE_JELLYFIN_UI_BUILD === "1"
 const privateJellyfinApiTarget = process.env.STREAMSPACE_PRIVATE_JELLYFIN_API_TARGET
 
 if (privateJellyfinUiSmoke) {
@@ -19,7 +20,19 @@ if (privateJellyfinUiSmoke) {
 
 export default defineConfig({
   optimizeDeps: { include: ["@conduit/updates"] },
-  build: { commonjsOptions: { include: [/node_modules/, /packages\/updates\/dist/] } },
+  build: {
+    commonjsOptions: { include: [/node_modules/, /packages\\/updates\\/dist/] },
+    ...(privateJellyfinUiBuild
+      ? {
+          rollupOptions: {
+            input: {
+              app: path.resolve(__dirname, "index.html"),
+              privateJellyfinLibrary: path.resolve(__dirname, "dev/private-jellyfin-library-smoke.html"),
+            },
+          },
+        }
+      : {}),
+  },
   envDir: "../..",
   plugins: [react(), tailwindcss()],
   server: {
