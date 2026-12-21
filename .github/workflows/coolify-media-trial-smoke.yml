@@ -4,13 +4,14 @@ on:
   push:
     branches:
       - feature/coolify-media-stack-trial
+      - feature/authenticated-compose-service-recovery
 
 permissions:
   contents: read
 
 jobs:
   compose-smoke:
-    if: github.repository == 'toby-sym/streamspace' && github.ref == 'refs/heads/feature/coolify-media-stack-trial'
+    if: github.repository == 'toby-sym/streamspace' && (github.ref == 'refs/heads/feature/coolify-media-stack-trial' || github.ref == 'refs/heads/feature/authenticated-compose-service-recovery')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
