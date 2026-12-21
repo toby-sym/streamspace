@@ -906,7 +906,8 @@ try {
         signOut.status !== 200 ||
         !signOutSetCookies.some((value) => value.includes("session_token=") && /max-age=0|expires=/i.test(value))
       ) {
-        throw new Error("Better Auth HTTPS sign-out did not expire its session cookie")
+        const cookieMeta = signOutSetCookies.map((value) => `${value.split("=", 1)[0]}:${/max-age=0|expires=/i.test(value) ? "expired" : "not-expired"}`).join(",")
+        throw new Error(`Better Auth sign-out cookie check failed (HTTP ${signOut.status}, cookies ${signOutSetCookies.length}, metadata ${cookieMeta || "none"})`)
       }
       const rangeAfterSignOut = await actualAuthRequest(
         `/test-only/auth-media/${profileOneId}/${encodeURIComponent(movieA.id)}`,
