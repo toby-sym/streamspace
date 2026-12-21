@@ -164,6 +164,8 @@ try {
   if (profileStatus !== 204) throw new Error(`Browser session could not select its synthetic profile (HTTP ${profileStatus}).`)
 
   if (useLibraryUi) {
+    const started = await page.evaluate("typeof window.startPrivateJellyfinLibrarySmoke === 'function' && (window.startPrivateJellyfinLibrarySmoke(), true)")
+    if (!started) throw new Error("The built private Library UI did not expose its test-only start hook.")
     const libraryProbe = await page.evaluate(`(async () => {
       const response = await fetch('/v1/profiles/${profileId}/jellyfin/library', { credentials: 'include' })
       const data = await response.json().catch(() => ({}))
