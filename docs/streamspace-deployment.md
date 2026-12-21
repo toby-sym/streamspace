@@ -672,6 +672,8 @@ Before any future owner-authorized trial:
    mount metadata (not environment values):
    ```sh
    docker ps --filter label=com.docker.compose.service=postgres --format '{{.ID}} {{.Names}}'
+   DB_MOUNT_SOURCE="$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Source}}{{end}}{{end}}' "$POSTGRES_CONTAINER_ID")"
+   test -n "$DB_MOUNT_SOURCE"
    docker inspect --format '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}name={{.Name}} source={{.Source}} destination={{.Destination}}{{end}}{{end}}' "$POSTGRES_CONTAINER_ID"
    findmnt -T "$DB_MOUNT_SOURCE"
    ```
@@ -701,7 +703,9 @@ Before any future owner-authorized trial:
    mapping is uncertain, use a separate staging resource with the same branch,
    base directory, and file path but a distinct Compose project and volume.
    Do not add domains or host ports for Jellyfin, Seerr, Sonarr, or Radarr; no
-   private admin access path is verified. Do not trigger or authorize an
+   private admin access path is verified. For a fresh trial database, use
+   setup-token mode through the app's HTTPS route, then switch to manual mode
+   and retire the token after owner creation. Do not trigger or authorize an
    automatic release deployment for this trial.
 5. For a browse-only check, supply profile grants privately to the server and
    verify the logged-in profile sees only its allowed library; remove/expire a
