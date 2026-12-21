@@ -1,4 +1,4 @@
-name: Release candidate mapped Library checks
+name: Disposable Jellyfin mapping and React Library tests
 
 on:
   push:
@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   real-jellyfin-route:
-    name: Disposable Jellyfin profile route
+    name: Pinned Jellyfin profile mapping (API adapter)
     if: github.repository == 'toby-sym/streamspace' && github.ref == 'refs/heads/feature/release-mapped-library-smoke'
     runs-on: ubuntu-22.04
     timeout-minutes: 35
@@ -43,13 +43,13 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Install synthetic media generator
         run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ffmpeg
-      - name: Exercise mapped, unlinked, denied, outage and recovery states against pinned Jellyfin
+      - name: Verify restricted users see only their generated libraries on pinned Jellyfin
         env:
           STREAMSPACE_JELLYFIN_BROWSER_SMOKE: "0"
         run: pnpm --filter @conduit/server exec tsx scripts/jellyfin-disposable-smoke.ts
 
   react-library:
-    name: React Jellyfin Library states
+    name: React Jellyfin Library fixture tests (mocked API)
     if: github.repository == 'toby-sym/streamspace' && github.ref == 'refs/heads/feature/release-mapped-library-smoke'
     runs-on: ubuntu-22.04
     timeout-minutes: 15
@@ -78,5 +78,5 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Build the existing web core required by the React test graph
         run: pnpm core:build
-      - name: Verify the React Library mapped and unlinked states
+      - name: Verify React Library mapped and unlinked fixture states
         run: pnpm --filter @conduit/web exec vitest run src/components/jellyfin-library-preview.test.tsx
