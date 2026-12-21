@@ -33,3 +33,11 @@ This is a test-only route model, not a shipped Streamspace media endpoint or a r
 3. With one generated clip and two disposable Jellyfin users/profiles, test mapped access, cross-profile/item denial, Range/seek, and revocation.
 4. Inspect network traces at the private reverse proxy and Jellyfin. Confirm media bytes do not traverse the public tunnel and no Jellyfin credential appears in browser URLs, requests, responses, logs, or screenshots.
 5. Keep the feature off until all checks pass. Preserve the current Postgres volume and rollback path; no production route or configuration change is covered by this design.
+
+## Synthetic session/profile guard composition
+
+The session-extension smoke additionally starts disposable PostgreSQL and uses the production `requireUser` and `canAccessProfile` guards in a test-only HTTPS Fastify composition. A synthetic Better Auth session resolver reads a cookie-shaped header; no real account or live auth service is used. The existing production Jellyfin library route is registered in this composition, and the test-only Range route reuses those guards and the real profile-scoped Jellyfin adapter.
+
+The test checks an owned mapped profile, a foreign account, an owned but unlinked profile, public-entry denial, a profile-A to profile-B switch, logout, and grant removal. The extra active-profile map in the test-only Range route is not present in normal startup. Current production guards enforce session authentication and household ownership, but do not record which owned profile is active; enforcing profile-switch invalidation in a shipped media route would require an explicit server-visible active-profile binding.
+
+The HTTPS client is Node's TLS client with the ephemeral test certificate trusted as its CA. This is HTTP-level cookie evidence, not a real browser cookie jar. It does not establish cookie attributes on a real login response, physical iPhone behavior, or actual LAN/public ingress separation.

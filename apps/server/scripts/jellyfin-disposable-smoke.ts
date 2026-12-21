@@ -18,6 +18,7 @@ import { registerProgressRoutes } from "../src/route-modules/progress-routes.js"
 import { registerProgressSyncRoutes } from "../src/route-modules/progress-sync-routes.js"
 import { JellyfinLibraryAdapter } from "../src/jellyfin/library.js"
 import { registerJellyfinRoutes } from "../src/route-modules/jellyfin-routes.js"
+import { canAccessProfile, requireUser } from "../src/route-modules/helpers.js"
 
 const image = "docker.io/jellyfin/jellyfin:12.4@sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771"
 const minimumAvailableBytes = 8 * 1024 ** 3
@@ -471,6 +472,241 @@ try {
       throw new Error("The private HTTPS entry forwarded media after the profile grant was revoked")
     }
     console.log("PASS: public, anonymous, cross-profile, arbitrary-upstream, and revoked-grant requests did not forward media.")
+  }
+
+  if (process.env.STREAMSPACE_AUTH_INGRESS_SMOKE === "1") {
+    postgresContainer = await new PostgreSqlContainer("postgres:16-alpine").start()
+    progressDatabase = createDatabase(postgresContainer.getConnectionUri())
+    await migrate(progressDatabase.db, { migrationsFolder: new URL("../drizzle", import.meta.url).pathname })
+
+    const ownerId = randomUUID()
+    const outsiderId = randomUUID()
+    const ownerHouseholdId = randomUUID()
+    const outsiderHouseholdId = randomUUID()
+    const now = new Date()
+    await progressDatabase.db.insert(users).values([
+      { id: ownerId, name: "Private Ingress Owner", email: "private-ingress-owner@example.test", role: "owner" },
+      { id: outsiderId, name: "Private Ingress Outsider", email: "private-ingress-outsider@example.test", role: "owner" },
+    ])
+    await progressDatabase.db.insert(households).values([
+      { id: ownerHouseholdId, name: "Private Ingress Owner Household" },
+      { id: outsiderHouseholdId, name: "Private Ingress Outsider Household" },
+    ])
+    await progressDatabase.db.insert(householdMembers).values([
+      { householdId: ownerHouseholdId, userId: ownerId, role: "owner" },
+      { householdId: outsiderHouseholdId, userId: outsiderId, role: "owner" },
+    ])
+    await progressDatabase.db.insert(profiles).values([
+      { id: profileOneId, householdId: ownerHouseholdId, name: "Private Profile A" },
+      { id: profileTwoId, householdId: ownerHouseholdId, name: "Private Profile B" },
+      { id: profileThreeId, householdId: outsiderHouseholdId, name: "Unlinked Outsider Profile" },
+    ])
+
+    const secondOwnerGrant = await createRestrictedUser("streamspace-profile-b-http", folderA)
+    const profileGrants = new Map([
+      [profileOneId, { userId: profileA.id, accessToken: profileA.token }],
+      [profileTwoId, { userId: secondOwnerGrant.id, accessToken: secondOwnerGrant.token }],
+    ])
+    const profileAdapter = new JellyfinLibraryAdapter(
+      baseUrl,
+      folderA,
+      async (profileId) => profileGrants.get(profileId) ?? null,
+    )
+    const playbackInfoForB = await json(
+      `/Items/${encodeURIComponent(movieA.id.slice("jellyfin:".length))}/PlaybackInfo?UserId=${encodeURIComponent(secondOwnerGrant.id)}`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          UserId: secondOwnerGrant.id,
+          EnableDirectPlay: true,
+          EnableDirectStream: true,
+          EnableTranscoding: true,
+          AutoOpenLiveStream: false,
+        }),
+      },
+      secondOwnerGrant.token,
+    )
+    const mediaSourceIdForB = playbackInfoForB.MediaSources?.[0]?.Id as string | undefined
+    if (!mediaSourceIdForB) throw new Error("Second profile received no authorized media source")
+    const sourceIds = new Map([
+      [profileOneId, mediaSourceId],
+      [profileTwoId, mediaSourceIdForB],
+    ])
+
+    type FixtureSession = { userId: string; email: string; id: string }
+    const sessionA: FixtureSession = { userId: ownerId, email: "private-ingress-owner@example.test", id: randomUUID() }
+    const sessionForLogout: FixtureSession = { ...sessionA, id: randomUUID() }
+    const sessionForRevocation: FixtureSession = { ...sessionA, id: randomUUID() }
+    const outsiderSession: FixtureSession = { userId: outsiderId, email: "private-ingress-outsider@example.test", id: randomUUID() }
+    const sessions = new Map<string, FixtureSession>([
+      ["synthetic-session-a", sessionA],
+      ["synthetic-session-logout", sessionForLogout],
+      ["synthetic-session-revocation", sessionForRevocation],
+      ["synthetic-session-outsider", outsiderSession],
+    ])
+    const activeProfileBySession = new Map<string, string>([
+      [sessionA.id, profileOneId],
+      [sessionForLogout.id, profileTwoId],
+      [sessionForRevocation.id, profileTwoId],
+      [outsiderSession.id, profileThreeId],
+    ])
+    const auth = {
+      api: {
+        getSession: async ({ headers }: { headers: Headers }) => {
+          const cookie = headers.get("cookie")
+            ?.split(";")
+            .map((part) => part.trim())
+            .find((part) => part.startsWith("better-auth.session_token="))
+            ?.slice("better-auth.session_token=".length)
+          const session = cookie ? sessions.get(cookie) : undefined
+          if (!session) return null
+          return {
+            user: { id: session.userId, email: session.email },
+            session: { id: session.id, createdAt: now },
+          }
+        },
+      },
+    } as unknown as Auth
+
+    const privateKeyPath = join(directory, "auth-private-entry.key")
+    const privateCertPath = join(directory, "auth-private-entry.crt")
+    await run("openssl", [
+      "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+      "-keyout", privateKeyPath, "-out", privateCertPath, "-days", "1",
+      "-subj", "/CN=127.0.0.1",
+      "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1",
+    ], { quiet: true })
+    const privateKey = await readFile(privateKeyPath)
+    const privateCert = await readFile(privateCertPath)
+    const privateEntry = Fastify({ https: { key: privateKey, cert: privateCert } })
+    const publicEntry = Fastify({ https: { key: privateKey, cert: privateCert } })
+    let forwardedRanges = 0
+    try {
+      registerJellyfinRoutes(privateEntry, { auth, db: progressDatabase.db, jellyfin: profileAdapter } as RouteContext)
+      privateEntry.get("/test-only/private-media/:profileId/:itemId", async (request, reply) => {
+        if (request.headers.authorization) return reply.code(400).send({ state: "unexpected-client-authorization" })
+        const query = request.query as Record<string, unknown>
+        if (Object.keys(query).length > 0) return reply.code(400).send({ state: "invalid-request" })
+        const user = await requireUser(request, reply, auth)
+        if (!user) return
+        const { profileId, itemId } = request.params as { profileId: string; itemId: string }
+        if (!(await canAccessProfile(progressDatabase!.db, user.id, profileId))) return reply.forbidden()
+        if (!user.sessionId || activeProfileBySession.get(user.sessionId) !== profileId) return reply.forbidden()
+        const grant = profileGrants.get(profileId)
+        if (!grant) return reply.unauthorized()
+        const capability = await profileAdapter.playbackCapability(profileId, itemId)
+        if (capability?.state === "not-found") return reply.notFound()
+        if (capability?.state !== "direct-play") return reply.code(415).send({ state: "unsupported" })
+        const upstreamItemId = itemId.startsWith("jellyfin:") ? itemId.slice("jellyfin:".length) : ""
+        if (!upstreamItemId || upstreamItemId.includes("/")) return reply.notFound()
+        const mediaSourceIdForProfile = sourceIds.get(profileId)
+        if (!mediaSourceIdForProfile) return reply.notFound()
+        const upstreamUrl = new URL(`Videos/${encodeURIComponent(upstreamItemId)}/stream`, baseUrl)
+        upstreamUrl.searchParams.set("static", "true")
+        upstreamUrl.searchParams.set("MediaSourceId", mediaSourceIdForProfile)
+        const rangeHeader = request.headers.range
+        const upstreamHeaders = new Headers({
+          authorization: `MediaBrowser Token="${grant.accessToken}"`,
+          ...(typeof rangeHeader === "string" ? { range: rangeHeader } : {}),
+        })
+        if (upstreamHeaders.has("cookie")) throw new Error("Synthetic session cookie was forwarded upstream")
+        forwardedRanges += 1
+        const upstream = await fetch(upstreamUrl, { headers: upstreamHeaders, signal: AbortSignal.timeout(10_000) })
+        const body = Buffer.from(await upstream.arrayBuffer())
+        for (const name of ["content-type", "content-range", "accept-ranges"]) {
+          const value = upstream.headers.get(name)
+          if (value) reply.header(name, value)
+        }
+        return reply.code(upstream.status).header("cache-control", "no-store").send(body)
+      })
+
+      const privateOrigin = await privateEntry.listen({ port: 0, host: "127.0.0.1" })
+      const publicOrigin = await publicEntry.listen({ port: 0, host: "127.0.0.1" })
+      type LocalResponse = {
+        status: number
+        headers: Record<string, string | string[] | undefined>
+        body: Buffer
+      }
+      function localRequest(url: string, cookie?: string): Promise<LocalResponse> {
+        return new Promise((resolve, reject) => {
+          const request = httpsRequest(url, {
+            ca: privateCert,
+            headers: {
+              ...(cookie ? { cookie: `better-auth.session_token=${cookie}` } : {}),
+              range: "bytes=0-1023",
+            },
+          }, (response) => {
+            const chunks: Buffer[] = []
+            response.on("data", (chunk: Buffer | string) => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)))
+            response.on("end", () => resolve({
+              status: response.statusCode ?? 0,
+              headers: response.headers as LocalResponse["headers"],
+              body: Buffer.concat(chunks),
+            }))
+          })
+          request.on("error", reject)
+          request.end()
+        })
+      }
+      const apiProfilePath = `/v1/profiles/${profileOneId}/jellyfin/library`
+      const ownerLibrary = await localRequest(`${privateOrigin}${apiProfilePath}`, "synthetic-session-a")
+      if (ownerLibrary.status !== 200 || !ownerLibrary.body.toString().includes(movieA.name) ||
+          ownerLibrary.body.toString().includes(profileA.token) || ownerLibrary.headers["set-cookie"]) {
+        throw new Error("Production Jellyfin profile route did not safely accept the synthetic session cookie")
+      }
+      const foreignOwnedProfile = await localRequest(`${privateOrigin}/v1/profiles/${profileThreeId}/jellyfin/library`, "synthetic-session-a")
+      if (foreignOwnedProfile.status !== 403) throw new Error("Production profile ownership guard allowed a foreign profile")
+      const unlinkedProfile = await localRequest(`${privateOrigin}/v1/profiles/${profileThreeId}/jellyfin/library`, "synthetic-session-outsider")
+      if (unlinkedProfile.status !== 200 || !unlinkedProfile.body.toString().includes("profile-unlinked")) {
+        throw new Error("Production route did not safely return the unlinked state for an owned profile")
+      }
+      const publicBaseline = forwardedRanges
+      const publicAttempt = await localRequest(`${publicOrigin}/test-only/private-media/${profileOneId}/${encodeURIComponent(movieA.id)}`, "synthetic-session-a")
+      if (publicAttempt.status !== 404 || forwardedRanges !== publicBaseline) throw new Error("Public app entry forwarded a private Range request")
+
+      const firstProfileRangePath = `/test-only/private-media/${profileOneId}/${encodeURIComponent(movieA.id)}`
+      const firstProfileRange = await localRequest(`${privateOrigin}${firstProfileRangePath}`, "synthetic-session-a")
+      if (firstProfileRange.status !== 206 || !firstProfileRange.body.equals(directRangeBytes) ||
+          firstProfileRange.body.toString("latin1").includes(profileA.token)) {
+        throw new Error("Owned active profile did not receive the selected Jellyfin Range bytes safely")
+      }
+      const outsiderRange = await localRequest(`${privateOrigin}/test-only/private-media/${profileOneId}/${encodeURIComponent(movieA.id)}`, "synthetic-session-outsider")
+      if (outsiderRange.status !== 403 || forwardedRanges !== publicBaseline + 1) throw new Error("Production profile ownership guard allowed a foreign Range request")
+
+      activeProfileBySession.set(sessionA.id, profileTwoId)
+      const staleAfterSwitch = await localRequest(`${privateOrigin}${firstProfileRangePath}`, "synthetic-session-a")
+      if (staleAfterSwitch.status !== 403 || forwardedRanges !== publicBaseline + 1) {
+        throw new Error("A stale profile-A Range request survived the active-profile switch")
+      }
+      const secondProfilePath = `/test-only/private-media/${profileTwoId}/${encodeURIComponent(movieA.id)}`
+      const secondProfileRange = await localRequest(`${privateOrigin}${secondProfilePath}`, "synthetic-session-a")
+      if (secondProfileRange.status !== 206 || !secondProfileRange.body.equals(directRangeBytes) ||
+          secondProfileRange.body.toString("latin1").includes(secondOwnerGrant.token)) {
+        throw new Error("Switched profile B did not receive its own authorized Range bytes")
+      }
+      console.log("PASS: production auth/profile guards accepted the cookie-backed owner, checked real Postgres profile ownership, and denied a foreign account; test-only active-profile binding rejected stale Range after switch.")
+
+      const logoutPath = `/test-only/private-media/${profileTwoId}/${encodeURIComponent(movieA.id)}`
+      const beforeLogout = await localRequest(`${privateOrigin}${logoutPath}`, "synthetic-session-logout")
+      if (beforeLogout.status !== 206) throw new Error("A separate authenticated profile-B session could not read its fixture")
+      sessions.delete("synthetic-session-logout")
+      const afterLogout = await localRequest(`${privateOrigin}${logoutPath}`, "synthetic-session-logout")
+      if (afterLogout.status !== 401 || forwardedRanges !== publicBaseline + 3) {
+        throw new Error("A later Range request was forwarded after logout")
+      }
+
+      const beforeRevocation = await localRequest(`${privateOrigin}${logoutPath}`, "synthetic-session-revocation")
+      if (beforeRevocation.status !== 206) throw new Error("The revocation fixture session could not read its profile")
+      profileGrants.delete(profileTwoId)
+      const afterRevocation = await localRequest(`${privateOrigin}${logoutPath}`, "synthetic-session-revocation")
+      if (afterRevocation.status !== 401 || forwardedRanges !== publicBaseline + 4) {
+        throw new Error("A later Range request was forwarded after profile-grant revocation")
+      }
+      console.log("PASS: logout and profile-grant revocation denied subsequent Range requests without another Jellyfin call.")
+    } finally {
+      await privateEntry.close().catch(() => undefined)
+      await publicEntry.close().catch(() => undefined)
+    }
   }
 
   if (process.env.STREAMSPACE_JELLYFIN_BROWSER_SMOKE === "1") {

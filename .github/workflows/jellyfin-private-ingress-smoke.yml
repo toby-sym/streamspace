@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/jellyfin-private-ingress-smoke
+      - feature/private-ingress-session-smoke
 
 permissions:
   contents: read
@@ -14,7 +15,7 @@ concurrency:
 
 jobs:
   disposable-private-ingress:
-    if: github.repository == 'toby-sym/streamspace' && github.ref == 'refs/heads/feature/jellyfin-private-ingress-smoke'
+    if: github.repository == 'toby-sym/streamspace' && (github.ref == 'refs/heads/feature/jellyfin-private-ingress-smoke' || github.ref == 'refs/heads/feature/private-ingress-session-smoke')
     runs-on: ubuntu-22.04
     timeout-minutes: 35
     steps:
@@ -47,4 +48,5 @@ jobs:
         env:
           STREAMSPACE_JELLYFIN_BROWSER_SMOKE: "0"
           STREAMSPACE_PRIVATE_INGRESS_SMOKE: "1"
+          STREAMSPACE_AUTH_INGRESS_SMOKE: "1"
         run: pnpm --filter @conduit/server exec tsx scripts/jellyfin-disposable-smoke.ts
