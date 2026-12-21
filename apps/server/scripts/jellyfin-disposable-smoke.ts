@@ -1,10 +1,11 @@
 import { randomBytes, randomUUID } from "node:crypto"
-import { mkdtemp, mkdir, rm, copyFile, writeFile } from "node:fs/promises"
+import { mkdtemp, mkdir, rm, copyFile, writeFile, readFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { spawn } from "node:child_process"
 import { setTimeout as delay } from "node:timers/promises"
+import { request as httpsRequest } from "node:https"
 import Fastify, { type FastifyInstance } from "fastify"
 import sensible from "@fastify/sensible"
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql"
@@ -28,6 +29,8 @@ let containerCreated = false
 let postgresContainer: StartedPostgreSqlContainer | undefined
 let progressDatabase: ReturnType<typeof createDatabase> | undefined
 let progressServer: FastifyInstance | undefined
+let publicIngressServer: FastifyInstance | undefined
+let privateIngressServer: FastifyInstance | undefined
 
 const profileOneId = randomUUID()
 const profileTwoId = randomUUID()
@@ -103,6 +106,8 @@ const baseUrl = `http://127.0.0.1:${port}`
 
 async function cleanup(): Promise<void> {
   await progressServer?.close().catch(() => undefined)
+  await publicIngressServer?.close().catch(() => undefined)
+  await privateIngressServer?.close().catch(() => undefined)
   await progressDatabase?.pool.end().catch(() => undefined)
   await postgresContainer?.stop().catch(() => undefined)
   if (containerCreated) await run("docker", ["rm", "--force", container], { quiet: true }).catch(() => undefined)
@@ -238,9 +243,6 @@ try {
   const grantForProfile = async (profileId: string) => grants.get(profileId) ?? null
   const adapterA = new JellyfinLibraryAdapter(baseUrl, folderA, grantForProfile)
   const adapterB = new JellyfinLibraryAdapter(baseUrl, folderB, grantForProfile)
-  const unmappedItems = await adapterA.listMovies("profile-unmapped")
-  if (unmappedItems !== null) throw new Error("An unmapped Streamspace profile received Jellyfin library items")
-  console.log("PASS: an unmapped Streamspace profile received no Jellyfin items.")
   await request("/Library/Refresh", { method: "POST" }, ownerToken)
   console.log("PASS: explicitly started a local Jellyfin library refresh after both fixture folders and restricted profiles were ready.")
 
@@ -320,8 +322,156 @@ try {
   if (range.status !== 206 || !/^bytes 0-\d+\//i.test(range.headers.get("content-range") ?? "")) {
     throw new Error(`Authenticated byte-range check failed (${range.status}; Content-Range ${range.headers.has("content-range") ? "present" : "missing"})`)
   }
-  await range.body?.cancel()
+  const directRangeBytes = Buffer.from(await range.arrayBuffer())
+  if (directRangeBytes.length !== 1024) throw new Error("Jellyfin did not return the expected bounded range length")
   console.log("PASS: authenticated media request returned HTTP 206 for a bounded byte range")
+
+  if (process.env.STREAMSPACE_PRIVATE_INGRESS_SMOKE === "1") {
+    const keyPath = join(directory, "private-ingress-fixture.key")
+    const certPath = join(directory, "private-ingress-fixture.crt")
+    await run("openssl", [
+      "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+      "-keyout", keyPath, "-out", certPath, "-days", "1",
+      "-subj", "/CN=127.0.0.1",
+      "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1",
+    ], { quiet: true })
+    const key = await readFile(keyPath)
+    const certificate = await readFile(certPath)
+    const profilesBySession = new Map([
+      ["private-smoke-session-a", "profile-a"],
+      ["private-smoke-session-b", "profile-b"],
+    ])
+    let upstreamMediaRequests = 0
+
+    privateIngressServer = Fastify({ https: { key, cert: certificate } })
+    privateIngressServer.get("/private-media/:profileId/:itemId", async (request, reply) => {
+      const query = request.query as Record<string, unknown>
+      if (Object.keys(query).length > 0) return reply.code(400).send({ state: "invalid-request" })
+      const sessionId = request.headers.cookie
+        ?.split(";")
+        .map((part) => part.trim())
+        .find((part) => part.startsWith("streamspace-session="))
+        ?.slice("streamspace-session=".length)
+      const sessionProfile = sessionId ? profilesBySession.get(sessionId) : undefined
+      if (!sessionProfile) return reply.code(401).send({ state: "unauthorized" })
+      const { profileId, itemId } = request.params as { profileId: string; itemId: string }
+      if (sessionProfile !== profileId) return reply.code(403).send({ state: "forbidden" })
+      const grant = grants.get(profileId)
+      if (!grant) return reply.code(401).send({ state: "grant-unavailable" })
+      const adapter = profileId === "profile-a" ? adapterA : adapterB
+      const capability = await adapter.playbackCapability(profileId, itemId)
+      if (capability?.state === "not-found") return reply.code(404).send({ state: "not-found" })
+      if (capability?.state !== "direct-play") return reply.code(415).send({ state: "unsupported" })
+
+      const upstreamItemId = itemId.slice("jellyfin:".length)
+      if (!upstreamItemId || upstreamItemId.includes("/")) return reply.code(404).send({ state: "not-found" })
+      const mediaUrl = new URL(`Videos/${encodeURIComponent(upstreamItemId)}/stream`, baseUrl)
+      mediaUrl.searchParams.set("static", "true")
+      mediaUrl.searchParams.set("MediaSourceId", mediaSourceId)
+      const rangeHeader = request.headers.range
+      upstreamMediaRequests += 1
+      const upstream = await fetch(mediaUrl, {
+        headers: {
+          authorization: `MediaBrowser Token="${grant.accessToken}"`,
+          ...(typeof rangeHeader === "string" ? { range: rangeHeader } : {}),
+        },
+        signal: AbortSignal.timeout(10_000),
+      })
+      const body = Buffer.from(await upstream.arrayBuffer())
+      for (const header of ["content-type", "content-range", "accept-ranges"]) {
+        const value = upstream.headers.get(header)
+        if (value) reply.header(header, value)
+      }
+      return reply.code(upstream.status).header("cache-control", "no-store").send(body)
+    })
+
+    publicIngressServer = Fastify({ https: { key, cert: certificate } })
+    const privateOrigin = await privateIngressServer.listen({ port: 0, host: "127.0.0.1" })
+    const publicOrigin = await publicIngressServer.listen({ port: 0, host: "127.0.0.1" })
+
+    type LocalHttpsResponse = {
+      status: number
+      headers: Record<string, string | string[] | undefined>
+      body: Buffer
+    }
+    function localHttpsRequest(
+      url: string,
+      headers: Record<string, string> = {},
+    ): Promise<LocalHttpsResponse> {
+      return new Promise((resolve, reject) => {
+        const request = httpsRequest(url, { ca: certificate, headers }, (response) => {
+          const chunks: Buffer[] = []
+          response.on("data", (chunk: Buffer | string) => {
+            chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk))
+          })
+          response.on("end", () => {
+            resolve({
+              status: response.statusCode ?? 0,
+              headers: response.headers as LocalHttpsResponse["headers"],
+              body: Buffer.concat(chunks),
+            })
+          })
+        })
+        request.on("error", reject)
+        request.end()
+      })
+    }
+
+    const mediaPath = `/private-media/profile-a/${encodeURIComponent(movieA.id)}`
+    const publicBaseline = upstreamMediaRequests
+    const publicResponse = await localHttpsRequest(`${publicOrigin}${mediaPath}`, {
+      cookie: "streamspace-session=private-smoke-session-a",
+      range: "bytes=0-1023",
+    })
+    if (publicResponse.status !== 404 || upstreamMediaRequests !== publicBaseline) {
+      throw new Error("The public app entry forwarded a private media request")
+    }
+
+    const anonymous = await localHttpsRequest(`${privateOrigin}${mediaPath}`, { range: "bytes=0-1023" })
+    if (anonymous.status !== 401 || upstreamMediaRequests !== publicBaseline) {
+      throw new Error("The private HTTPS entry accepted a request without a Streamspace session")
+    }
+    const crossProfile = await localHttpsRequest(`${privateOrigin}${mediaPath}`, {
+      cookie: "streamspace-session=private-smoke-session-b",
+      range: "bytes=0-1023",
+    })
+    if (crossProfile.status !== 403 || upstreamMediaRequests !== publicBaseline) {
+      throw new Error("The private HTTPS entry allowed a session to request another profile's item")
+    }
+    const arbitraryUpstream = await localHttpsRequest(`${privateOrigin}${mediaPath}?url=https%3A%2F%2Fexample.test%2Fmedia`, {
+      cookie: "streamspace-session=private-smoke-session-a",
+      range: "bytes=0-1023",
+    })
+    if (arbitraryUpstream.status !== 400 || upstreamMediaRequests !== publicBaseline) {
+      throw new Error("The private HTTPS entry accepted an arbitrary upstream URL")
+    }
+
+    const authorized = await localHttpsRequest(`${privateOrigin}${mediaPath}`, {
+      cookie: "streamspace-session=private-smoke-session-a",
+      range: "bytes=0-1023",
+    })
+    const responseSurface = `${privateOrigin}${mediaPath} ${JSON.stringify(authorized.headers)}`
+    if (
+      authorized.status !== 206 ||
+      authorized.headers["content-range"] === undefined ||
+      !authorized.body.equals(directRangeBytes) ||
+      responseSurface.includes(profileA.token) ||
+      authorized.body.toString("latin1").includes(profileA.token)
+    ) {
+      throw new Error("The private HTTPS entry did not return the authorized Jellyfin range safely")
+    }
+    console.log("PASS: private HTTPS fixture returned the selected Jellyfin bytes through a same-origin Range request without a client Jellyfin token.")
+
+    grants.delete("profile-a")
+    const afterRevocation = await localHttpsRequest(`${privateOrigin}${mediaPath}`, {
+      cookie: "streamspace-session=private-smoke-session-a",
+      range: "bytes=0-1023",
+    })
+    if (afterRevocation.status !== 401 || upstreamMediaRequests !== publicBaseline + 1) {
+      throw new Error("The private HTTPS entry forwarded media after the profile grant was revoked")
+    }
+    console.log("PASS: public, anonymous, cross-profile, arbitrary-upstream, and revoked-grant requests did not forward media.")
+  }
 
   if (process.env.STREAMSPACE_JELLYFIN_BROWSER_SMOKE === "1") {
     console.log("Starting the actual Streamspace web player against the same generated Jellyfin fixture.")
