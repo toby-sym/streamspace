@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto"
 import { mkdtemp, mkdir, rm, copyFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { fileURLToPath } from "node:url"
 import { spawn } from "node:child_process"
 import { setTimeout as delay } from "node:timers/promises"
 import { JellyfinLibraryAdapter } from "../src/jellyfin/library.js"
@@ -244,7 +245,7 @@ try {
     console.log("Starting the actual Streamspace web player against the same generated Jellyfin fixture.")
     await runWithInheritedOutput(
       process.execPath,
-      ["apps/web/scripts/playback-browser-smoke.mjs"],
+      [fileURLToPath(new URL("../../web/scripts/playback-browser-smoke.mjs", import.meta.url))],
       {
         ...process.env,
         STREAMSPACE_PLAYBACK_SMOKE_JELLYFIN_BRIDGE: "1",
