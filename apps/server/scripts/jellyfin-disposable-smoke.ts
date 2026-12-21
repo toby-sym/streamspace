@@ -39,7 +39,6 @@ let progressServer: FastifyInstance | undefined
 let publicIngressServer: FastifyInstance | undefined
 let privateIngressServer: FastifyInstance | undefined
 let actualAuthEntry: FastifyInstance | undefined
-let privateUiServer: ReturnType<typeof spawn> | undefined
 
 const profileOneId = randomUUID()
 const profileTwoId = randomUUID()
@@ -126,12 +125,6 @@ if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error("Inv
 const baseUrl = `http://127.0.0.1:${port}`
 
 async function cleanup(): Promise<void> {
-  if (privateUiServer?.pid) {
-    try {
-      if (process.platform !== "win32") process.kill(-privateUiServer.pid, "SIGTERM")
-      else privateUiServer.kill("SIGTERM")
-    } catch {}
-  }
   await progressServer?.close().catch(() => undefined)
   await publicIngressServer?.close().catch(() => undefined)
   await privateIngressServer?.close().catch(() => undefined)
@@ -738,10 +731,7 @@ try {
       // profile-ownership guards on a test-only fixed-item Range route.
       const authPort = await reserveLoopbackPort()
       const authOrigin = `https://127.0.0.1:${authPort}`
-      const privateUiPort = process.env.STREAMSPACE_PRIVATE_JELLYFIN_UI_SMOKE === "1"
-        ? await reserveLoopbackPort()
-        : undefined
-      const privateUiOrigin = privateUiPort ? `https://127.0.0.1:${privateUiPort}` : authOrigin
+      const privateUiOrigin = authOrigin
       const actualAuthConfig: Config = {
         databaseUrl: postgresContainer!.getConnectionUri(),
         authSecret: randomBytes(32).toString("base64url"),
@@ -860,39 +850,55 @@ try {
         playback: privatePlayback,
       })
       const actualAuthOrigin = await actualAuthEntry.listen({ port: authPort, host: "127.0.0.1" })
-      if (privateUiPort) {
-        await run("pnpm", ["--filter", "@conduit/updates", "build"])
-        privateUiServer = spawn(
-          "pnpm",
-          ["--filter", "@conduit/web", "dev", "--host", "127.0.0.1", "--port", String(privateUiPort), "--strictPort"],
-          {
-            detached: process.platform !== "win32",
-            stdio: "inherit",
-            env: {
-              ...process.env,
-              STREAMSPACE_PRIVATE_JELLYFIN_UI_SMOKE: "1",
-              STREAMSPACE_PRIVATE_JELLYFIN_API_TARGET: actualAuthOrigin,
-              STREAMSPACE_PLAYBACK_SMOKE_TLS_KEY: privateKeyPath,
-              STREAMSPACE_PLAYBACK_SMOKE_TLS_CERT: privateCertPath,
-            },
-          },
-        )
-        let ready = false
-        for (let attempt = 0; attempt < 60; attempt += 1) {
-          if (privateUiServer.exitCode !== null) throw new Error("The test-only Library UI server exited before ready.")
-          const status = await run("curl", [
-            "--silent", "--show-error", "--max-time", "2", "--cacert", privateCertPath,
-            "--output", "/dev/null", "--write-out", "%{http_code}",
-            `${privateUiOrigin}/dev/private-jellyfin-library-smoke.html?profileId=${profileOneId}`,
-          ], { quiet: true }).catch(() => "")
-          if (status === "200") {
-            ready = true
-            break
-          }
-          await delay(500)
+      if (process.env.STREAMSPACE_PRIVATE_JELLYFIN_UI_SMOKE === "1") {
+        const distDirectory = join(process.cwd(), "apps/web/dist")
+        const pagePath = join(distDirectory, "dev/private-jellyfin-library-smoke.html")
+        let pageHtml: Buffer
+        try {
+          pageHtml = await readFile(pagePath)
+        } catch {
+          throw new Error("The production-built private Library page is missing; run the opted-in web asset build first.")
         }
-        if (!ready) throw new Error("The isolated Library UI did not become available on its loopback HTTPS entry.")
+        actualAuthEntry.get("/dev/private-jellyfin-library-smoke.html", async (_request, reply) =>
+          reply.header("cache-control", "no-store").type("text/html").send(pageHtml),
+        )
+        actualAuthEntry.get("/assets/*", async (request, reply) => {
+          const asset = (request.params as { "*": string })["*"]
+          if (!asset || !/^[A-Za-z0-9._/-]+$/.test(asset) || asset.split("/").includes("..")) {
+            return reply.notFound()
+          }
+          let body: Buffer
+          try {
+            body = await readFile(join(distDirectory, "assets", asset))
+          } catch {
+            return reply.notFound()
+          }
+          const contentType = asset.endsWith(".js")
+            ? "text/javascript; charset=utf-8"
+            : asset.endsWith(".css")
+              ? "text/css; charset=utf-8"
+              : asset.endsWith(".svg")
+                ? "image/svg+xml"
+                : asset.endsWith(".woff2")
+                  ? "font/woff2"
+                  : "application/octet-stream"
+          return reply.header("cache-control", "no-store").type(contentType).send(body)
+        })
       }
+      let ready = false
+      for (let attempt = 0; attempt < 60; attempt += 1) {
+        const status = await run("curl", [
+          "--silent", "--show-error", "--max-time", "2", "--cacert", privateCertPath,
+          "--output", "/dev/null", "--write-out", "%{http_code}",
+          `${privateUiOrigin}/dev/private-jellyfin-library-smoke.html?profileId=${profileOneId}`,
+        ], { quiet: true }).catch(() => "")
+        if (status === "200") {
+          ready = true
+          break
+        }
+        await delay(500)
+      }
+      if (!ready) throw new Error("The isolated private Library entry did not become available over loopback HTTPS.")
 
       function actualAuthRequest(
         path: string,
