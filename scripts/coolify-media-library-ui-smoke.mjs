@@ -61,20 +61,12 @@ async function waitFor(label, check, attempts = 90) {
   throw new Error(label + " did not become ready")
 }
 async function jf(path, options = {}) {
-  const token = options.token
-  const response = await fetch("http://127.0.0.1:18096" + path, {
-    method: options.method || "GET",
-    headers: {
-      authorization: token ? 'MediaBrowser Token="' + token + '"' : 'MediaBrowser Client="Streamspace smoke", Device="CI", DeviceId="library-ui", Version="1"',
-      ...(options.body !== undefined ? { "content-type": "application/json" } : {}),
-    },
-    ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
-    signal: AbortSignal.timeout(5000),
-  })
-  if (!response.ok) throw new Error("Disposable Jellyfin request failed (" + response.status + ")")
-  if (response.status === 204) return null
-  const text = await response.text()
-  return text ? JSON.parse(text) : null
+  const bridge = 'let raw="";for await(const chunk of process.stdin)raw+=chunk;const q=JSON.parse(raw);const headers={accept:"application/json",authorization:q.token?\'MediaBrowser Token="\'+q.token+\'"\':\'MediaBrowser Client="Streamspace smoke", Device="CI", DeviceId="library-ui", Version="1"\'};if(q.body!==undefined)headers["content-type"]="application/json";const r=await fetch("http://jellyfin:8096"+q.path,{method:q.method,headers,body:q.body===undefined?undefined:JSON.stringify(q.body),signal:AbortSignal.timeout(5000)});process.stdout.write(JSON.stringify({status:r.status,text:await r.text()}))'
+  const response = JSON.parse(execFileSync("docker", [...composeBase, "exec", "-T", "server", "node", "-e", bridge], {
+    encoding: "utf8", input: JSON.stringify({ path, method: options.method || "GET", token: options.token, body: options.body }),
+  }))
+  if (response.status < 200 || response.status >= 300) throw new Error("Disposable Jellyfin request failed (" + response.status + ")")
+  return response.text ? JSON.parse(response.text) : null
 }
 function writeEnv(values) {
   return writeFile(envFile, Object.entries(values).map(([key, value]) => key + "=" + value).join("\n") + "\n", { mode: 0o600 })
@@ -93,12 +85,6 @@ await mkdir(mediaDir, { recursive: true, mode: 0o755 })
 await writeEnv(env)
 await writeFile(overrideFile, [
   "services:",
-  "  web:",
-  "    ports:",
-  "      - 127.0.0.1:18080:8080",
-  "  jellyfin:",
-  "    ports:",
-  "      - 127.0.0.1:18096:8096",
   "networks:",
   "  default:",
   "    internal: true",
@@ -125,9 +111,9 @@ async function healthy(service) {
 await waitFor("PostgreSQL", () => healthy("postgres"))
 await waitFor("Streamspace API", () => healthy("server"))
 try {
-  await waitFor("Jellyfin on the private Compose network", () => {
-    execFileSync("docker", [...composeBase, "exec", "-T", "server", "node", "-e", 'fetch("http://jellyfin:8096/System/Info/Public").then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))'], { stdio: "ignore" })
-    return true
+  await waitFor("Jellyfin on the private Compose network", async () => {
+    const info = await jf("/System/Info/Public")
+    return Boolean(info?.Version)
   })
 } catch (error) {
   const id = compose(["ps", "-q", "jellyfin"]).trim()
@@ -195,8 +181,11 @@ await waitFor("Jellyfin-enabled Streamspace API", () => healthy("server"))
 const keyPath = join(runtime, "tls.key"), certPath = join(runtime, "tls.crt")
 const cert = spawnSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", keyPath, "-out", certPath, "-days", "1", "-subj", "/CN=streamspace.test", "-addext", "subjectAltName=DNS:streamspace.test"], { stdio: "ignore" })
 if (cert.status !== 0) throw new Error("Could not create disposable local TLS certificate")
+const webContainer = compose(["ps", "-q", "web"]).trim()
+const webAddress = execFileSync("docker", ["inspect", "--format", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", webContainer], { encoding: "utf8" }).trim()
+if (!webAddress) throw new Error("The Compose web service has no private network address")
 proxy = createHttpsServer({ key: await readFile(keyPath), cert: await readFile(certPath) }, (request, response) => {
-  const upstream = httpRequest({ hostname: "127.0.0.1", port: 18080, path: request.url, method: request.method, headers: { ...request.headers, host: "streamspace.test:18443", "x-forwarded-proto": "https" } }, (res) => {
+  const upstream = httpRequest({ hostname: webAddress, port: 8080, path: request.url, method: request.method, headers: { ...request.headers, host: "streamspace.test:18443", "x-forwarded-proto": "https" } }, (res) => {
     response.writeHead(res.statusCode || 502, res.headers)
     res.pipe(response)
   })
