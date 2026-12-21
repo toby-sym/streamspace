@@ -21,7 +21,7 @@ if (privateJellyfinUiSmoke) {
 export default defineConfig({
   optimizeDeps: { include: ["@conduit/updates"] },
   build: {
-    commonjsOptions: { include: [/node_modules/, /packages\\/updates\\/dist/] },
+    commonjsOptions: { include: [/node_modules/, /packages\/updates\/dist/] },
     ...(privateJellyfinUiBuild
       ? {
           rollupOptions: {
