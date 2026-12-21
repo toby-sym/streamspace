@@ -375,6 +375,11 @@ function validGrant(value: JellyfinProfileGrant | null): value is JellyfinProfil
   )
 }
 
+function isSupportedMp4Container(value: unknown): boolean {
+  if (typeof value !== "string") return false
+  return value.toLowerCase().split(",").some((part) => ["mp4", "m4v"].includes(part.trim()))
+}
+
 function findSupportedSource(value: unknown, listedItem: JellyfinListedItem): JellyfinMediaSource | undefined {
   if (!Array.isArray(value)) return undefined
   return value.find((entry): entry is JellyfinMediaSource => {
@@ -382,7 +387,7 @@ function findSupportedSource(value: unknown, listedItem: JellyfinListedItem): Je
     const source = entry as JellyfinMediaSource
     if (source.SupportsDirectPlay !== true) return false
     const container = typeof source.Container === "string" ? source.Container : listedItem.Container
-    if (typeof container !== "string" || !["mp4", "m4v"].includes(container.toLowerCase())) return false
+    if (!isSupportedMp4Container(container)) return false
     const sourceStreams = Array.isArray(source.MediaStreams) ? source.MediaStreams : []
     const listedStreams = Array.isArray(listedItem.MediaStreams) ? listedItem.MediaStreams : []
     const candidates = sourceStreams.length > 0 ? sourceStreams : listedStreams
