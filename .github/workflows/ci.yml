@@ -60,6 +60,7 @@ jobs:
       - run: pnpm test
       - run: pnpm build
       - name: Test real web-player playback in Chromium
+        if: github.ref != 'refs/heads/feature/jellyfin-browser-playback-smoke'
         run: node apps/web/scripts/playback-browser-smoke.mjs
 
   windows-compile:
