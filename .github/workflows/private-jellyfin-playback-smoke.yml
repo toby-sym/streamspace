@@ -55,6 +55,14 @@ jobs:
         run: |
           pnpm core:build
           pnpm --filter @conduit/web build
+      - name: Install temporary pinned Playwright WebKit
+        run: |
+          set -eu
+          playwright_dir="$RUNNER_TEMP/streamspace-playwright"
+          mkdir -p "$playwright_dir"
+          npm install --prefix "$playwright_dir" --no-save playwright@1.58.0
+          echo "NODE_PATH=$playwright_dir/node_modules" >> "$GITHUB_ENV"
+          "$playwright_dir/node_modules/.bin/playwright" install --with-deps webkit
       - name: Run the disposable private-ingress mode with actual Chromium login and playback
         env:
           STREAMSPACE_JELLYFIN_BROWSER_SMOKE: "0"
