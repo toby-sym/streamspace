@@ -264,7 +264,7 @@ function parseJellyfinBaseUrl(value: string, allowPrivateComposeHttp: boolean): 
         candidate.search ||
         candidate.hash
       ) {
-        throw new Error("Jellyfin URL must be the exact private Compose service URL without credentials or extra path data")
+        throw new Error("Jellyfin URL must not contain credentials, a path, or query data, and must use the exact private Compose service URL")
       }
       return candidate
     }
