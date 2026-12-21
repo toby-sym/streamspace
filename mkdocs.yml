@@ -58,6 +58,7 @@ nav:
       - Start here: contributing.md
       - Development: development.md
       - Jellyfin and Seerr development: jellyfin-seerr-development.md
+      - Jellyfin browser delivery readiness: jellyfin-browser-delivery-readiness.md
       - Local Streamspace smoke: local-smoke.md
       - Streamspace Seerr API slice: seerr-development.md
       - Large catalog grid checks: large-catalog-grid.md
