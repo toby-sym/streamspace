@@ -3,7 +3,6 @@
 import json
 import os
 import subprocess
-import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -50,9 +49,9 @@ def main():
         "STREAMSPACE_JELLYFIN_ALLOW_PRIVATE_COMPOSE_HTTP",
     ):
         assert key in enabled["services"]["server"]["environment"]
-        assert key not in enabled["services"]["web"]["environment"]
-        assert key not in enabled["services"]["jellyfin"]["environment"]
-        assert key not in enabled["services"]["postgres"]["environment"]
+        assert key not in enabled["services"]["web"].get("environment", {})
+        assert key not in enabled["services"]["jellyfin"].get("environment", {})
+        assert key not in enabled["services"]["postgres"].get("environment", {})
     assert enabled["services"]["server"]["environment"]["STREAMSPACE_JELLYFIN_PROFILE_GRANTS_JSON"] == fake_grants
     assert "ports" not in enabled["services"]["jellyfin"]
     assert enabled["services"]["web"]["expose"] == ["8080"]
