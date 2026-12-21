@@ -655,7 +655,7 @@ try {
         throw new Error("Production Jellyfin profile route did not safely accept the synthetic session cookie")
       }
       const foreignOwnedProfile = await localRequest(`${privateOrigin}/v1/profiles/${profileThreeId}/jellyfin/library`, "synthetic-session-a")
-      if (foreignOwnedProfile.status !== 403) throw new Error("Production profile ownership guard allowed a foreign profile")
+      if (foreignOwnedProfile.status !== 403) throw new Error(`Unexpected cross-household profile status ${foreignOwnedProfile.status}`)
       const unlinkedProfile = await localRequest(`${privateOrigin}/v1/profiles/${profileThreeId}/jellyfin/library`, "synthetic-session-outsider")
       if (unlinkedProfile.status !== 200 || !unlinkedProfile.body.toString().includes("profile-unlinked")) {
         throw new Error("Production route did not safely return the unlinked state for an owned profile")
