@@ -1,0 +1,94 @@
+name: Compose volume handoff smoke
+
+on:
+  push:
+    branches:
+      - feature/jellyfin-delivery-volume-readiness
+
+permissions:
+  contents: read
+
+jobs:
+  postgres-volume-handoff:
+    if: github.repository == 'toby-sym/streamspace' && github.ref == 'refs/heads/feature/jellyfin-delivery-volume-readiness'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out the exact topic revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Verify Postgres data across Compose definitions
+        shell: bash
+        run: |
+          set -euo pipefail
+          project="streamspace-handoff-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          export POSTGRES_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')"
+          export BETTER_AUTH_SECRET="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+          export ADDON_ENCRYPTION_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+          export CONDUIT_URL="https://compose-handoff.example.invalid"
+          export CONDUIT_BOOTSTRAP_MODE="manual"
+          export STREAMSPACE_MEDIA_ROOT="$RUNNER_TEMP/unused-media"
+          export STREAMSPACE_MEDIA_UID=1000
+          export STREAMSPACE_MEDIA_GID=1000
+
+          compose() {
+            local file="$1"
+            shift
+            docker compose --project-name "$project" --env-file /dev/null -f "$file" "$@"
+          }
+          cleanup() {
+            compose compose.coolify.yaml down --volumes --remove-orphans >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+
+          wait_for_postgres() {
+            local file="$1"
+            for _ in $(seq 1 60); do
+              if compose "$file" exec -T postgres pg_isready -U conduit -d conduit >/dev/null 2>&1; then
+                return
+              fi
+              sleep 1
+            done
+            echo "Postgres did not become ready under the selected Compose file."
+            return 1
+          }
+          volume_name() {
+            local file="$1"
+            local id
+            id="$(compose "$file" ps -q postgres)"
+            test -n "$id"
+            docker inspect -f '{{range .Mounts}}{{if and (eq .Destination "/var/lib/postgresql/data") (eq .Type "volume")}}{{.Name}}{{end}}{{end}}' "$id"
+          }
+          sql() {
+            local file="$1"
+            local statement="$2"
+            compose "$file" exec -T postgres psql -U conduit -d conduit -v ON_ERROR_STOP=1 -tAc "$statement"
+          }
+
+          baseline="compose.coolify.yaml"
+          media="compose.coolify.media-trial.yaml"
+          marker="synthetic-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+
+          compose "$baseline" up -d postgres
+          wait_for_postgres "$baseline"
+          baseline_volume="$(volume_name "$baseline")"
+          test -n "$baseline_volume"
+          sql "$baseline" "CREATE TABLE handoff_probe (marker text primary key)"
+          sql "$baseline" "INSERT INTO handoff_probe (marker) VALUES ('$marker')"
+
+          compose "$baseline" stop postgres
+          compose "$media" up -d postgres
+          wait_for_postgres "$media"
+          media_volume="$(volume_name "$media")"
+          test "$media_volume" = "$baseline_volume"
+          test "$(sql "$media" "SELECT marker FROM handoff_probe")" = "$marker"
+
+          compose "$media" stop postgres
+          compose "$baseline" up -d postgres
+          wait_for_postgres "$baseline"
+          returned_volume="$(volume_name "$baseline")"
+          test "$returned_volume" = "$baseline_volume"
+          test "$(sql "$baseline" "SELECT marker FROM handoff_probe")" = "$marker"
+          echo "PASS: synthetic Postgres marker survived baseline → media trial → baseline on the same disposable project volume."
