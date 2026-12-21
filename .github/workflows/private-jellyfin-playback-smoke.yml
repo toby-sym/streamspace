@@ -2,7 +2,7 @@ name: Private Jellyfin playback smoke
 
 on:
   push:
-    branches: [feature/private-jellyfin-playback, feature/private-jellyfin-library-ui]
+    branches: [feature/private-jellyfin-playback, feature/private-jellyfin-library-ui, feature/private-jellyfin-built-assets]
 
 permissions:
   contents: read
@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   chromium-cookie-jar:
-    if: github.repository == 'toby-sym/streamspace' && (github.ref == 'refs/heads/feature/private-jellyfin-playback' || github.ref == 'refs/heads/feature/private-jellyfin-library-ui')
+    if: github.repository == 'toby-sym/streamspace' && (github.ref == 'refs/heads/feature/private-jellyfin-playback' || github.ref == 'refs/heads/feature/private-jellyfin-library-ui' || github.ref == 'refs/heads/feature/private-jellyfin-built-assets')
     runs-on: ubuntu-22.04
     timeout-minutes: 35
     steps:
@@ -29,6 +29,14 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
+      - name: Set up Rust for the web asset build
+        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Install wasm-pack
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
+        with:
+          tool: wasm-pack
       - name: Confirm storage headroom before image pull
         run: |
           set -eu
@@ -42,6 +50,12 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Install fixture generator
         run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Build real web assets and the isolated Library test entry
+        env:
+          STREAMSPACE_PRIVATE_JELLYFIN_UI_BUILD: "1"
+        run: |
+          pnpm core:build
+          pnpm --filter @conduit/web build
       - name: Run the disposable private-ingress mode with actual Chromium login and playback
         env:
           STREAMSPACE_JELLYFIN_BROWSER_SMOKE: "0"
