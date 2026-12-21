@@ -142,15 +142,14 @@ describe("private Jellyfin playback adapter", () => {
   it("denies an inactive or unowned profile before any media request", async () => {
     const app = Fastify()
     await app.register(sensible)
-    const databaseFor = (owned: boolean) => {
-      const query = {
-        from() { return this },
-        innerJoin() { return this },
-        where() { return this },
-        limit: async () => owned ? [{ id: profileA }] : [],
-      }
-      return { select: () => query }
+    let membershipChecks = 0
+    const query = {
+      from() { return this },
+      innerJoin() { return this },
+      where() { return this },
+      limit: async () => ++membershipChecks === 1 ? [{ id: profileA }] : [],
     }
+    const database = { select: () => query }
     const auth = {
       api: {
         getSession: async () => ({
@@ -167,7 +166,7 @@ describe("private Jellyfin playback adapter", () => {
     const playback = adapter(fetchImpl, undefined, (_sessionId, activeId) => activeId === profileB)
     registerPrivateJellyfinPlaybackRoutes(app, {
       auth: auth as never,
-      db: databaseFor(true) as never,
+      db: database as never,
       playback,
     })
     await app.ready()
