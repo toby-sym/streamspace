@@ -71,6 +71,7 @@ class DevToolsPage {
   pending = new Map()
   requestUrls = []
   requestEvents = []
+  responseEvents = []
 
   constructor(socket) {
     this.socket = socket
@@ -79,6 +80,13 @@ class DevToolsPage {
       if (message.method === "Network.requestWillBeSent") {
         this.requestUrls.push(message.params.request.url)
         this.requestEvents.push({ method: message.params.request.method, url: message.params.request.url })
+      }
+      if (message.method === "Network.responseReceived") {
+        this.responseEvents.push({
+          status: message.params.response.status,
+          url: message.params.response.url,
+          headers: message.params.response.headers,
+        })
       }
       if (message.id === undefined) return
       const pending = this.pending.get(message.id)
@@ -201,6 +209,67 @@ async function testPlayableSource(port) {
       throw new Error("The player seek did not move the media to the requested position.")
     }
     console.log(`PASS Chromium Streamspace player: direct HTTPS decode, playback, seek (${beforeSeek.toFixed(1)}s → ${afterSeek.toFixed(1)}s).`)
+  } finally {
+    await page.close()
+  }
+}
+
+async function testJellyfinBackedSource(port) {
+  const page = await openPage(port)
+  try {
+    await searchForFixture(page)
+    const eventStart = page.requestEvents.length
+    await selectSource(page, "Synthetic Jellyfin H.264/AAC via local test bridge")
+    await page.waitFor(
+      `(() => { const video = document.querySelector('video'); return video && video.readyState >= 2 && !video.paused && video.videoWidth > 0 && video.currentTime > 0.4 })()`,
+      "generated Jellyfin H.264/AAC media to decode in Streamspace's web player",
+      30_000,
+    )
+    const sourceUrl = await page.evaluate("document.querySelector('video').currentSrc")
+    const parsedSource = new URL(sourceUrl)
+    if (parsedSource.origin !== origin || parsedSource.pathname !== "/__fixture/jellyfin/fixture.mp4" || parsedSource.search) {
+      throw new Error("The selected Jellyfin fixture did not resolve to the fixed local bridge URL.")
+    }
+    if (page.requestUrls.some((value) => {
+      const url = new URL(value)
+      return url.hostname === "127.0.0.1" && url.pathname.startsWith("/Videos/")
+    })) {
+      throw new Error("The browser attempted to contact Jellyfin directly instead of using the credential-holding test bridge.")
+    }
+
+    const beforeSeek = await page.evaluate("document.querySelector('video').currentTime")
+    await page.evaluate(`(() => {
+      const seek = document.querySelector('input[aria-label="Seek"]')
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+      setter.call(seek, '4')
+      seek.dispatchEvent(new Event('input', { bubbles: true }))
+      seek.dispatchEvent(new Event('change', { bubbles: true }))
+    })()`)
+    await page.waitFor("document.querySelector('video').currentTime >= 3.5", "Jellyfin-backed media seek", 10_000)
+    const afterSeek = await page.evaluate("document.querySelector('video').currentTime")
+    if (afterSeek < 3.5 || afterSeek <= beforeSeek + 1) {
+      throw new Error("The Jellyfin-backed source did not seek to the selected position.")
+    }
+
+    const requests = page.requestEvents.slice(eventStart).map((event) => new URL(event.url))
+    const bridgeRequested = requests.some(
+      (url) => url.origin === origin && url.pathname === "/__fixture/jellyfin/fixture.mp4" && !url.search,
+    )
+    const rangeReceived = page.responseEvents.some((event) => {
+      const url = new URL(event.url)
+      const headers = new Map(Object.entries(event.headers).map(([name, value]) => [name.toLowerCase(), value]))
+      return url.origin === origin &&
+        url.pathname === "/__fixture/jellyfin/fixture.mp4" &&
+        event.status === 206 &&
+        Boolean(headers.get("content-range")) &&
+        headers.get("x-playback-smoke-upstream") === "disposable-jellyfin"
+    })
+    if (!bridgeRequested || !rangeReceived) {
+      throw new Error("The browser did not receive a ranged HTTP 206 from the fixed Jellyfin test bridge.")
+    }
+    console.log(
+      `PASS Chromium Streamspace player: decoded and sought generated Jellyfin H.264/AAC media (${beforeSeek.toFixed(1)}s → ${afterSeek.toFixed(1)}s); browser received HTTP 206 with Content-Range from the fixed test bridge. This is not direct browser-to-Jellyfin delivery.`,
+    )
   } finally {
     await page.close()
   }
@@ -584,13 +653,28 @@ try {
     STREAMSPACE_PLAYBACK_SMOKE_TLS_CERT: tlsCert,
     STREAMSPACE_PLAYBACK_SMOKE_NAMED_HOSTS: "1",
   }
+  const browserSafeEnv = { ...env }
+  for (const key of [
+    "STREAMSPACE_PLAYBACK_SMOKE_JELLYFIN_BASE_URL",
+    "STREAMSPACE_PLAYBACK_SMOKE_JELLYFIN_ITEM_ID",
+    "STREAMSPACE_PLAYBACK_SMOKE_JELLYFIN_MEDIA_SOURCE_ID",
+    "STREAMSPACE_PLAYBACK_SMOKE_JELLYFIN_ACCESS_TOKEN",
+  ]) {
+    delete browserSafeEnv[key]
+  }
   const fixtures = run("node", ["scripts/playback-smoke-servers.mjs"], { cwd: appDir, env })
   children.push(fixtures)
-  await Promise.all([waitForPort(3001, fixtures, "Media fixture"), waitForPort(3002, fixtures, "Add-on fixture"), waitForPort(3003, fixtures, "API fixture"), waitForPort(3004, fixtures, "HTTP media fixture")])
+  await Promise.all([
+    waitForPort(3001, fixtures, "Media fixture"),
+    waitForPort(3002, fixtures, "Add-on fixture"),
+    waitForPort(3003, fixtures, "API fixture"),
+    waitForPort(3004, fixtures, "HTTP media fixture"),
+    ...(env.STREAMSPACE_PLAYBACK_SMOKE_JELLYFIN_BRIDGE === "1" ? [waitForPort(3005, fixtures, "Loopback Jellyfin test bridge")] : []),
+  ])
 
   // Run the installed workspace CLI directly so this smoke doesn't trigger
   // pnpm's auto-install/store setup while starting an already-installed app.
-  const vite = run(join(appDir, "../../node_modules/.bin/vp"), ["dev", "--host", "127.0.0.1", "--port", "3000", "--strictPort"], { cwd: appDir, env })
+  const vite = run(join(appDir, "../../node_modules/.bin/vp"), ["dev", "--host", "127.0.0.1", "--port", "3000", "--strictPort"], { cwd: appDir, env: browserSafeEnv })
   children.push(vite)
   await waitForPort(3000, vite, "Vite dev server")
 
@@ -599,17 +683,21 @@ try {
     "--ignore-certificate-errors", "--no-proxy-server", "--remote-allow-origins=*", "--remote-debugging-port=9222", `--user-data-dir=${browserProfile}`,
     "--host-resolver-rules=MAP streamspace.test 127.0.0.1,MAP api.streamspace.test 127.0.0.1,MAP addon.streamspace.test 127.0.0.1,MAP media.streamspace.test 127.0.0.1,MAP insecure-media.streamspace.test 127.0.0.1",
     "about:blank",
-  ], { detached: process.platform !== "win32" })
+  ], { detached: process.platform !== "win32", env: browserSafeEnv })
   children.push(chrome)
   await waitForDevTools(9222, chrome)
-  await testPlayableSource(9222)
-  await testProfileScopedPlaybackResume(9222)
-  await testPlayableHlsSource(9222)
-  await testMixedContentGuidance(9222)
-  await testPrimaryDestinations(9222)
-  await testJellyfinProfileLibrary(9222)
-  await testSeerrProfileRequests(9222)
-  console.log("The unsupported-format message remains covered by playback-compatibility and player component tests; this smoke does not infer codec support from a URL.")
+  if (env.STREAMSPACE_PLAYBACK_SMOKE_JELLYFIN_BRIDGE === "1") {
+    await testJellyfinBackedSource(9222)
+  } else {
+    await testPlayableSource(9222)
+    await testProfileScopedPlaybackResume(9222)
+    await testPlayableHlsSource(9222)
+    await testMixedContentGuidance(9222)
+    await testPrimaryDestinations(9222)
+    await testJellyfinProfileLibrary(9222)
+    await testSeerrProfileRequests(9222)
+    console.log("The unsupported-format message remains covered by playback-compatibility and player component tests; this smoke does not infer codec support from a URL.")
+  }
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error))
   process.exitCode = 1

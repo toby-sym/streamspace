@@ -29,6 +29,17 @@ function run(command: string, args: string[], options: { quiet?: boolean } = {})
   })
 }
 
+function runWithInheritedOutput(command: string, args: string[], env: NodeJS.ProcessEnv): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { stdio: "inherit", env })
+    child.once("error", reject)
+    child.once("close", (code) => {
+      if (code === 0) resolve()
+      else reject(new Error("The isolated Streamspace browser playback smoke failed"))
+    })
+  })
+}
+
 async function request(path: string, init: RequestInit = {}, token?: string): Promise<Response> {
   const response = await fetch(`${baseUrl}${path}`, {
     ...init,
@@ -228,6 +239,22 @@ try {
   }
   await range.body?.cancel()
   console.log("PASS: authenticated media request returned HTTP 206 for a bounded byte range")
+
+  if (process.env.STREAMSPACE_JELLYFIN_BROWSER_SMOKE === "1") {
+    console.log("Starting the actual Streamspace web player against the same generated Jellyfin fixture.")
+    await runWithInheritedOutput(
+      process.execPath,
+      ["apps/web/scripts/playback-browser-smoke.mjs"],
+      {
+        ...process.env,
+        STREAMSPACE_PLAYBACK_SMOKE_JELLYFIN_BRIDGE: "1",
+        STREAMSPACE_PLAYBACK_SMOKE_JELLYFIN_BASE_URL: baseUrl,
+        STREAMSPACE_PLAYBACK_SMOKE_JELLYFIN_ITEM_ID: movieA.id.slice("jellyfin:".length),
+        STREAMSPACE_PLAYBACK_SMOKE_JELLYFIN_MEDIA_SOURCE_ID: mediaSourceId,
+        STREAMSPACE_PLAYBACK_SMOKE_JELLYFIN_ACCESS_TOKEN: profileA.token,
+      },
+    )
+  }
 } finally {
   await cleanup()
 }

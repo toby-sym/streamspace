@@ -14,6 +14,15 @@ export default defineConfig({
     ...(process.env.STREAMSPACE_PLAYBACK_SMOKE_NAMED_HOSTS === "1"
       ? { allowedHosts: ["streamspace.test"] }
       : {}),
+    ...(process.env.STREAMSPACE_PLAYBACK_SMOKE_JELLYFIN_BRIDGE === "1"
+      ? {
+          // Test-only same-origin route. The target binds to runner loopback;
+          // this proxy is never part of a production build or app server.
+          proxy: {
+            "/__fixture/jellyfin/fixture.mp4": "http://127.0.0.1:3005",
+          },
+        }
+      : {}),
     ...(process.env.STREAMSPACE_PLAYBACK_SMOKE_TLS_KEY &&
     process.env.STREAMSPACE_PLAYBACK_SMOKE_TLS_CERT
       ? {
