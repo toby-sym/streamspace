@@ -55,6 +55,7 @@ nav:
       - Deployment: deployment.md
       - Streamspace Coolify runbook: streamspace-deployment.md
       - Jellyfin browse trial: jellyfin-browse-trial.md
+      - Private HTTPS ingress smoke: jellyfin-private-ingress-smoke.md
   - Contribute:
       - Start here: contributing.md
       - Development: development.md
