@@ -124,7 +124,21 @@ async function healthy(service) {
 }
 await waitFor("PostgreSQL", () => healthy("postgres"))
 await waitFor("Streamspace API", () => healthy("server"))
-await waitFor("Jellyfin", async () => (await fetch("http://127.0.0.1:18096/System/Info/Public").catch(() => undefined))?.ok)
+try {
+  await waitFor("Jellyfin on the private Compose network", () => {
+    execFileSync("docker", [...composeBase, "exec", "-T", "server", "node", "-e", 'fetch("http://jellyfin:8096/System/Info/Public").then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))'], { stdio: "ignore" })
+    return true
+  })
+} catch (error) {
+  const id = compose(["ps", "-q", "jellyfin"]).trim()
+  const state = id ? execFileSync("docker", ["inspect", "--format", "state={{.State.Status}} exit={{.State.ExitCode}}", id], { encoding: "utf8" }).trim() : "container unavailable"
+  const logs = compose(["logs", "--no-color", "--tail=40", "jellyfin"])
+    .replace(/(authorization|password|token|api[_-]?key)\\s*[:=]\\s*\\S+/gi, "$1=[redacted]")
+    .replace(/(https?:\\/\\/[^\\s?]+)\\?[^\\s]*/g, "$1?[redacted]")
+  console.error("Sanitized Jellyfin startup state: " + state)
+  console.error("Sanitized Jellyfin startup log tail:\\n" + logs)
+  throw error
+}
 
 const profileSetup = [
   'const base="http://web:8080", origin="https://streamspace.test:18443"',
@@ -202,7 +216,8 @@ ws.addEventListener("message", (event) => {
   const message = JSON.parse(event.data)
   if (message.id && pending.has(message.id)) {
     const item = pending.get(message.id); pending.delete(message.id)
-    message.error ? item.reject(new Error("Chromium command failed: " + item.method)) : item.resolve(message.result)
+    if (message.error) item.reject(new Error("Chromium command failed: " + item.method))
+    else item.resolve(message.result)
   } else if (message.method === "Network.requestWillBeSent") browserRequests.push(message.params.request.url)
   else if (message.method === "Runtime.consoleAPICalled" || message.method === "Runtime.exceptionThrown") browserLogs.push(JSON.stringify(message.params))
 })
