@@ -860,9 +860,9 @@ try {
       if (
         signIn.status !== 200 ||
         !cookiePair ||
-        !/;\\s*HttpOnly/i.test(sessionCookie ?? "") ||
-        !/;\\s*Secure/i.test(sessionCookie ?? "") ||
-        !/;\\s*SameSite=Lax/i.test(sessionCookie ?? "")
+        !/;\s*HttpOnly/i.test(sessionCookie ?? "") ||
+        !/;\s*Secure/i.test(sessionCookie ?? "") ||
+        !/;\s*SameSite=Lax/i.test(sessionCookie ?? "")
       ) {
         const flags = ["HttpOnly", "Secure", "SameSite=Lax"].filter((flag) => (sessionCookie ?? "").toLowerCase().includes(flag.toLowerCase())).join(",")
         throw new Error(`Better Auth sign-in cookie check failed (HTTP ${signIn.status}, cookies ${setCookies.length}, flags ${flags || "none"})`)
