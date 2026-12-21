@@ -10,10 +10,14 @@ const email = process.env.STREAMSPACE_AUTH_BROWSER_EMAIL
 const password = process.env.STREAMSPACE_AUTH_BROWSER_PASSWORD
 const profileId = process.env.STREAMSPACE_AUTH_BROWSER_PROFILE_ID
 const itemId = process.env.STREAMSPACE_AUTH_BROWSER_ITEM_ID
+const useLibraryUi = process.env.STREAMSPACE_AUTH_BROWSER_USE_LIBRARY_UI === "1"
 if (![origin, email, password, profileId, itemId].every(Boolean)) {
   throw new Error("Authenticated browser smoke inputs are incomplete.")
 }
 const mediaPath = `/private/jellyfin/${encodeURIComponent(profileId)}/${encodeURIComponent(itemId)}`
+const startPath = useLibraryUi
+  ? `/dev/private-jellyfin-library-smoke.html?profileId=${encodeURIComponent(profileId)}`
+  : "/test-only/browser-session"
 const browserProfile = mkdtempSync(join(tmpdir(), "streamspace-auth-browser-"))
 
 function findBrowser() {
@@ -153,16 +157,33 @@ try {
   })()`)
   if (profileStatus !== 204) throw new Error(`Browser session could not select its synthetic profile (HTTP ${profileStatus}).`)
 
-  await page.evaluate(`(() => {
-    const video = document.querySelector('video')
-    video.src = ${JSON.stringify(mediaPath)}
-    return video.play()
-  })()`)
+  if (useLibraryUi) {
+    await page.waitFor(
+      `[...document.querySelectorAll('button')].some((button) => button.textContent.includes('Play'))`,
+      "the real React Library Play control",
+    )
+    const clicked = await page.evaluate(`(() => {
+      const button = [...document.querySelectorAll('button')].find((candidate) => candidate.textContent.includes('Play'))
+      if (!button) return false
+      button.click()
+      return true
+    })()`)
+    if (!clicked) throw new Error("Chromium could not click the Library Play control.")
+  } else {
+    await page.evaluate(`(() => {
+      const video = document.querySelector('video')
+      video.src = ${JSON.stringify(mediaPath)}
+      return video.play()
+    })()`)
+  }
   await page.waitFor(
     `(() => { const video = document.querySelector('video'); return video && video.readyState >= 2 && !video.paused && video.videoWidth > 0 && video.currentTime > 0.5 })()`,
-    "Chromium decode and playback from the authenticated Jellyfin fixture",
+    useLibraryUi ? "Chromium decode and playback after clicking the React Library control" : "Chromium decode and playback from the authenticated Jellyfin fixture",
     30_000,
   )
+  if (useLibraryUi && !await page.evaluate(`document.body.innerText.includes('Playing ') && document.body.innerText.includes('private Jellyfin trial')`)) {
+    throw new Error("The React Library did not show its private-trial playback state.")
+  }
   const beforeSeek = await page.evaluate("document.querySelector('video').currentTime")
   await page.evaluate("document.querySelector('video').currentTime = 10")
   await page.waitFor("document.querySelector('video').currentTime >= 9.5", "authenticated media seek", 10_000)
@@ -194,7 +215,7 @@ try {
   if (rangeAfterSignOut !== 401 || !page.mediaResponses.includes(401) || page.mediaResponses.filter((status) => status === 200 || status === 206).length < 1) {
     throw new Error("Chromium's post-sign-out media request was not denied.")
   }
-  console.log(`PASS Chromium cookie jar: Better Auth login, decoded Jellyfin fixture, seek (${beforeSeek.toFixed(1)}s → ${afterSeek.toFixed(1)}s), sign-out, and denied subsequent Range.`)
+  console.log(`PASS Chromium cookie jar: Better Auth login, ${useLibraryUi ? 'React Library Play click, ' : ''}decoded Jellyfin fixture, seek (${beforeSeek.toFixed(1)}s → ${afterSeek.toFixed(1)}s), sign-out, and denied subsequent Range.`)
 } finally {
   try { await page?.socket.close() } catch {}
   if (chrome.pid) {
