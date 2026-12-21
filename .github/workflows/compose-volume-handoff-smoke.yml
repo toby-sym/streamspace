@@ -71,7 +71,7 @@ jobs:
           media="compose.coolify.media-trial.yaml"
           marker="synthetic-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
 
-          compose "$baseline" up -d postgres
+          compose "$baseline" up -d --wait --wait-timeout 60 postgres
           wait_for_postgres "$baseline"
           baseline_volume="$(volume_name "$baseline")"
           test -n "$baseline_volume"
@@ -79,7 +79,7 @@ jobs:
           sql "$baseline" "INSERT INTO handoff_probe (marker) VALUES ('$marker')"
 
           compose "$baseline" stop postgres
-          compose "$media" up -d postgres
+          compose "$media" up -d --wait --wait-timeout 60 postgres
           wait_for_postgres "$media"
           media_volume="$(volume_name "$media")"
           test "$media_volume" = "$baseline_volume"
