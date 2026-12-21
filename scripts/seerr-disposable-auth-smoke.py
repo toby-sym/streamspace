@@ -889,8 +889,18 @@ def main() -> None:
             bindings = docker(
                 "inspect", "--format", "{{json .HostConfig.PortBindings}}", container
             )
-            if bindings not in ("null", "{}"):
-                raise RuntimeError("Disposable Seerr or its probe unexpectedly has host port bindings")
+            if container == seerr:
+                mapped = json.loads(bindings)
+                expected = mapped.get(f"{SEERR_PORT}/tcp", []) if isinstance(mapped, dict) else []
+                if (
+                    len(expected) != 1
+                    or expected[0].get("HostIp") != "127.0.0.1"
+                    or expected[0].get("HostPort") != str(seerr_host_port)
+                    or len(mapped) != 1
+                ):
+                    raise RuntimeError("Disposable Seerr is not restricted to its runner-loopback test binding")
+            elif bindings not in ("null", "{}"):
+                raise RuntimeError("Disposable Seerr route probe unexpectedly has host port bindings")
 
         docker("stop", seerr)
         try:
