@@ -97,6 +97,36 @@ describe("LibraryView", () => {
     expect(onManageAddons).toHaveBeenCalledOnce()
   })
 
+  it("keeps Jellyfin playback browse-only unless a private trial composition opts in", async () => {
+    mocks.api.mockImplementation(async (path) => {
+      if (path.endsWith("/jellyfin/library")) {
+        return {
+          state: "ready",
+          items: [{ id: "jellyfin:fixture-item", type: "movie", name: "Private Fixture Movie" }],
+        }
+      }
+      return { items: [] }
+    })
+    await render(
+      <LibraryView
+        profileId="profile-one"
+        addons={[]}
+        onSelect={() => undefined}
+        privateJellyfinPlayback
+      />,
+    )
+    const play = [...host.querySelectorAll("button")].find((button) => button.textContent?.includes("Play"))
+    expect(play).toBeTruthy()
+    expect(host.textContent).toContain("Private direct MP4 playback trial")
+    const video = host.querySelector<HTMLVideoElement>("video")!
+    vi.spyOn(video, "load").mockImplementation(() => {})
+    const playSpy = vi.spyOn(video, "play").mockResolvedValue()
+    await act(async () => play?.click())
+    expect(video.getAttribute("src")).toBe("/private/jellyfin/profile-one/jellyfin%3Afixture-item")
+    expect(playSpy).toHaveBeenCalledOnce()
+    expect(host.textContent).toContain("Playing Private Fixture Movie from this private Jellyfin trial.")
+  })
+
   it("returns a long Library to the top when its filters change", async () => {
     const items = [
       ...Array.from({ length: 48 }, (_, index) => ({
