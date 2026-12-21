@@ -257,6 +257,13 @@ try {
       const names = Array.isArray(direct?.Items) ? direct.Items.slice(0, 8).map((item: any) => item?.Name).filter((name: unknown) => typeof name === "string") : []
       const mountedFiles = await run("docker", ["exec", container, "find", mediaPath, "-maxdepth", "3", "-type", "f", "-printf", "%P\\n"], { quiet: true }).catch(() => "unavailable")
       const mountedFileStat = await run("docker", ["exec", container, "stat", "-c", "%a:%s:%u:%g", join(mediaPath, `${title} (2024)`, `${title} (2024).mp4`)], { quiet: true }).catch(() => "unavailable")
+      const rawLogs = await run("docker", ["logs", "--tail", "200", container], { quiet: true }).catch(() => "")
+      const safeLogLines = rawLogs.split(/\r?\n/)
+        .filter((line) => /scan|library|media|file|error|warn|path/i.test(line))
+        .filter((line) => !/password|secret|token|authorization|api[_-]?key/i.test(line))
+        .slice(-20)
+        .map((line) => line.replace(/https?:\/\/[^\s)]+/gi, "[URL redacted]"))
+      console.log(`Jellyfin safe scan diagnostics: ${safeLogLines.join(" | ") || "no matching safe log lines"}`)
       console.log(`Jellyfin fixture diagnostic: version=${String(info.Version ?? "unknown")}; folder exists=${folderExists}; profile folder allowed=${profileFolderAllowed}; profile item count=${String(direct?.TotalRecordCount ?? names.length)}; owner item count=${String(ownerItems?.TotalRecordCount ?? ownerNames.length)}; owner has expected title=${ownerNames.includes(title)}; profile names=${names.join("|") || "none"}; mounted files=${mountedFiles.replace(/\n/g, "|") || "none"}; mounted file stat=${mountedFileStat}`)
       throw error
     }
