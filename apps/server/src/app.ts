@@ -8,6 +8,7 @@ import { canCreateFirstAccount, hasValidBootstrapToken } from "./bootstrap.js"
 import type { Database } from "./db/index.js"
 import { users } from "./db/schema.js"
 import { createIntegrationSync } from "./integrations/service.js"
+import { JellyfinLibraryAdapter } from "./jellyfin/library.js"
 import { loadRuntimeAuthSettings } from "./instance-auth.js"
 import { registerRoutes } from "./routes.js"
 
@@ -86,10 +87,26 @@ export async function buildApp(config: Config, db: Database) {
   })
 
   const integrations = createIntegrationSync(db, config, app.log)
+  const jellyfin = config.jellyfin
+    ? new JellyfinLibraryAdapter(
+        config.jellyfin.url,
+        config.jellyfin.libraryId,
+        async (profileId) => config.jellyfin?.profileGrants[profileId] ?? null,
+        fetch,
+        config.jellyfin.allowPrivateComposeHttp,
+      )
+    : undefined
   // Background pulls only run in a listening server, not in injected tests.
   app.addHook("onListen", async () => integrations.start())
   app.addHook("onClose", async () => integrations.stop())
 
-  await registerRoutes(app, { auth, authSettings, config, db, integrations })
+  await registerRoutes(app, {
+    auth,
+    authSettings,
+    config,
+    db,
+    integrations,
+    ...(jellyfin ? { jellyfin } : {}),
+  })
   return app
 }
