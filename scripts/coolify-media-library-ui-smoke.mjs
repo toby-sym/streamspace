@@ -84,7 +84,7 @@ function expectStatus(actual, expected, label) {
 await mkdir(mediaDir, { recursive: true, mode: 0o755 })
 await writeEnv(env)
 await writeFile(overrideFile, [
-  "services:",
+  "services: {}",
   "networks:",
   "  default:",
   "    internal: true",
