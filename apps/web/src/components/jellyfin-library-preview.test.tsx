@@ -67,6 +67,8 @@ describe("Jellyfin library preview", () => {
     expect(host.textContent).toContain("Profile One Fixture")
     expect(host.textContent).not.toContain("Profile Two Fixture")
     expect(host.textContent).toContain("Browse only · playback not connected")
+    expect(host.querySelector("button")).toBeNull()
+    expect(host.querySelector("video")).toBeNull()
 
     await renderProfile(profileTwo)
     expect(host.textContent).toContain("Profile Two Fixture")
@@ -75,6 +77,31 @@ describe("Jellyfin library preview", () => {
       `/v1/profiles/${profileOne}/jellyfin/library`,
       `/v1/profiles/${profileTwo}/jellyfin/library`,
     ])
+  })
+
+  it("enables direct MP4 playback only when the private composition opts in", async () => {
+    mocks.api.mockResolvedValue({
+      state: "ready",
+      items: [{ id: "jellyfin:fixture-item", type: "movie", name: "Private Fixture Movie" }],
+    })
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={client}>
+          <JellyfinLibraryPreview profileId={profileOne} privatePlaybackEnabled />
+        </QueryClientProvider>,
+      )
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    })
+    const play = host.querySelector<HTMLButtonElement>("button")
+    expect(play?.textContent).toContain("Play")
+    expect(host.textContent).toContain("Private direct MP4 trial")
+    const video = host.querySelector<HTMLVideoElement>("video")!
+    const playSpy = vi.spyOn(video, "play").mockResolvedValue()
+    await act(async () => play?.click())
+    expect(video.getAttribute("src")).toBe("/private/jellyfin/profile-one/jellyfin%3Afixture-item")
+    expect(playSpy).toHaveBeenCalledOnce()
+    expect(host.textContent).toContain("Playing Private Fixture Movie from this private Jellyfin trial.")
+    expect(host.textContent).not.toContain("fixture-item")
   })
 
   it("explains that Jellyfin is unconfigured when the opt-in route is disabled", async () => {
