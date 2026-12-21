@@ -312,6 +312,7 @@ async function testProfileScopedPlaybackResume(port) {
 async function testPlayableHlsSource(port) {
   const page = await openPage(port)
   try {
+    await page.evaluate("fetch('https://api.streamspace.test:3003/__fixture/reset-progress', { method: 'POST' }).then((response) => { if (!response.ok) throw new Error('Could not reset disposable progress fixture.') })")
     await searchForFixture(page)
     const requestStart = page.requestUrls.length
     await selectSource(page, "Generated H.264/AAC HLS HTTPS fixture")
