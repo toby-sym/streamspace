@@ -41,12 +41,35 @@ describe("configuration", () => {
   })
 
 
-  it("keeps Jellyfin disabled unless the server supplies an explicit complete profile mapping", () => {
+  it("keeps Jellyfin disabled for partial optional settings without stopping Streamspace startup", () => {
     expect(loadConfig(valid).jellyfin).toBeUndefined()
-    expect(() => loadConfig({
+    const partial = loadConfig({
       ...valid,
       STREAMSPACE_JELLYFIN_URL: "https://jellyfin.example.test",
-    })).toThrow("Jellyfin opt-in requires URL, library ID, and profile grants")
+    })
+    expect(partial.jellyfin).toBeUndefined()
+    expect(partial.jellyfinSetupIssue).toBe("incomplete")
+    expect(partial.bootstrapMode).toBe("first-user")
+    expect(partial.authUrl).toBe("http://localhost:3000")
+  })
+
+  it("disables invalid optional Jellyfin settings with a safe category and no raw value", () => {
+    const malformedJson = loadConfig({
+      ...valid,
+      STREAMSPACE_JELLYFIN_URL: "https://jellyfin.example.test",
+      STREAMSPACE_JELLYFIN_LIBRARY_ID: "fixture-library",
+      STREAMSPACE_JELLYFIN_PROFILE_GRANTS_JSON: "{not-json",
+    })
+    expect(malformedJson.jellyfin).toBeUndefined()
+    expect(malformedJson.jellyfinSetupIssue).toBe("invalid")
+
+    const malformedBoolean = loadConfig({
+      ...valid,
+      STREAMSPACE_JELLYFIN_ALLOW_PRIVATE_COMPOSE_HTTP: "tru",
+    })
+    expect(malformedBoolean.jellyfin).toBeUndefined()
+    expect(malformedBoolean.jellyfinSetupIssue).toBe("invalid")
+    expect(JSON.stringify(malformedBoolean)).not.toContain("{not-json")
   })
 
   it("validates distinct server-side profile grants without exposing them through config summaries", () => {
