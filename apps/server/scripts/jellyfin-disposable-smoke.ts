@@ -238,6 +238,9 @@ try {
   const grantForProfile = async (profileId: string) => grants.get(profileId) ?? null
   const adapterA = new JellyfinLibraryAdapter(baseUrl, folderA, grantForProfile)
   const adapterB = new JellyfinLibraryAdapter(baseUrl, folderB, grantForProfile)
+  const unmappedItems = await adapterA.listMovies("profile-unmapped")
+  if (unmappedItems !== null) throw new Error("An unmapped Streamspace profile received Jellyfin library items")
+  console.log("PASS: an unmapped Streamspace profile received no Jellyfin items.")
   await request("/Library/Refresh", { method: "POST" }, ownerToken)
   console.log("PASS: explicitly started a local Jellyfin library refresh after both fixture folders and restricted profiles were ready.")
 
