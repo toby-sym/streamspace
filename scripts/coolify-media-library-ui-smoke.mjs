@@ -132,9 +132,9 @@ try {
 } catch (error) {
   const id = compose(["ps", "-q", "jellyfin"]).trim()
   const state = id ? execFileSync("docker", ["inspect", "--format", "state={{.State.Status}} exit={{.State.ExitCode}}", id], { encoding: "utf8" }).trim() : "container unavailable"
-  const logs = compose(["logs", "--no-color", "--tail=40", "jellyfin"])
-    .replace(/(authorization|password|token|api[_-]?key)\\s*[:=]\\s*\\S+/gi, "$1=[redacted]")
-    .replace(/(https?:\\/\\/[^\\s?]+)\\?[^\\s]*/g, "$1?[redacted]")
+  const logs = compose(["logs", "--no-color", "--tail=40", "jellyfin"]).split("\n")
+    .filter((line) => !line.includes("?") && !/token|password|authorization|api[_-]?key/i.test(line))
+    .slice(-40).join("\n")
   console.error("Sanitized Jellyfin startup state: " + state)
   console.error("Sanitized Jellyfin startup log tail:\\n" + logs)
   throw error
