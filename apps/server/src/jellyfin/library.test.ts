@@ -79,6 +79,35 @@ describe("Jellyfin library adapter", () => {
     expect(fetchImpl).not.toHaveBeenCalled()
   })
 
+  it("rechecks the profile grant and stops upstream requests after revocation", async () => {
+    let revoked = false
+    let upstreamCalls = 0
+    const fetchImpl = vi.fn(async () => {
+      upstreamCalls += 1
+      return new Response(
+        JSON.stringify({
+          Items: [{ Id: "fixture-movie", Name: "Fixture Movie", Type: "Movie" }],
+        }),
+        { status: 200 },
+      )
+    })
+    const adapter = new JellyfinLibraryAdapter(
+      "https://jellyfin.example.test",
+      "configured-library",
+      async () => revoked ? null : { userId: "fixture-user", accessToken: "fixture-token" },
+      fetchImpl,
+    )
+
+    const beforeRevocation = await adapter.listMovies("profile-a")
+    expect(beforeRevocation?.map((item) => item.id)).toEqual(["jellyfin:fixture-movie"])
+    expect(upstreamCalls).toBe(1)
+
+    revoked = true
+    await expect(adapter.listMovies("profile-a")).resolves.toBeNull()
+    await expect(adapter.playbackCapability("profile-a", "jellyfin:fixture-movie")).resolves.toBeNull()
+    expect(upstreamCalls).toBe(1)
+  })
+
   it("continues through pages for the configured library", async () => {
     const requests: URL[] = []
     const fetchImpl = vi.fn(async (input: URL | RequestInfo) => {
