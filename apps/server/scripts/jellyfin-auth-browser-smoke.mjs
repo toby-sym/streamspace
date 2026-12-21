@@ -58,7 +58,7 @@ class DevToolsPage {
     this.socket = socket
     socket.addEventListener("message", (event) => {
       const message = JSON.parse(event.data)
-      if (message.method === "Network.responseReceived" && message.params.response.url.includes("/test-only/auth-media/")) {
+      if (message.method === "Network.responseReceived" && message.params.response.url.includes("/private/jellyfin/")) {
         this.mediaResponses.push(message.params.response.status)
       }
       if (message.id === undefined) return
