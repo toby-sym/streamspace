@@ -40,6 +40,53 @@ describe("configuration", () => {
     )
   })
 
+
+  it("keeps Jellyfin disabled unless the server supplies an explicit complete profile mapping", () => {
+    expect(loadConfig(valid).jellyfin).toBeUndefined()
+    expect(() => loadConfig({
+      ...valid,
+      STREAMSPACE_JELLYFIN_URL: "https://jellyfin.example.test",
+    })).toThrow("Jellyfin opt-in requires URL, library ID, and profile grants")
+  })
+
+  it("validates distinct server-side profile grants without exposing them through config summaries", () => {
+    const profileId = "00000000-0000-4000-8000-000000000001"
+    const configured = loadConfig({
+      ...valid,
+      STREAMSPACE_JELLYFIN_URL: "https://jellyfin.example.test",
+      STREAMSPACE_JELLYFIN_LIBRARY_ID: "authorized-library",
+      STREAMSPACE_JELLYFIN_PROFILE_GRANTS_JSON: JSON.stringify({
+        [profileId]: { userId: "jf-user-one", accessToken: "synthetic-token-value-12345" },
+      }),
+    })
+    expect(configured.jellyfin?.profileGrants[profileId]?.userId).toBe("jf-user-one")
+    expect(configured.jellyfin?.url).toBe("https://jellyfin.example.test")
+    expect(() => loadConfig({
+      ...valid,
+      STREAMSPACE_JELLYFIN_URL: "https://jellyfin.example.test",
+      STREAMSPACE_JELLYFIN_LIBRARY_ID: "authorized-library",
+      STREAMSPACE_JELLYFIN_PROFILE_GRANTS_JSON: JSON.stringify({
+        [profileId]: { userId: "jf-user-one", accessToken: "synthetic-token-value-12345" },
+        "00000000-0000-4000-8000-000000000002": { userId: "jf-user-one", accessToken: "synthetic-token-value-67890" },
+      }),
+    })).toThrow("Each Streamspace profile must map to a distinct Jellyfin user")
+  })
+
+  it("allows only the named private Compose HTTP service when separately opted in", () => {
+    const validPrivate = {
+      ...valid,
+      STREAMSPACE_JELLYFIN_URL: "http://jellyfin:8096",
+      STREAMSPACE_JELLYFIN_LIBRARY_ID: "authorized-library",
+      STREAMSPACE_JELLYFIN_PROFILE_GRANTS_JSON: JSON.stringify({
+        "00000000-0000-4000-8000-000000000001": { userId: "jf-user-one", accessToken: "synthetic-token-value-12345" },
+      }),
+      STREAMSPACE_JELLYFIN_ALLOW_PRIVATE_COMPOSE_HTTP: "true",
+    }
+    expect(loadConfig(validPrivate).jellyfin?.allowPrivateComposeHttp).toBe(true)
+    expect(() => loadConfig({ ...validPrivate, STREAMSPACE_JELLYFIN_URL: "http://example.test:8096" }))
+      .toThrow("Jellyfin URL must use HTTP or HTTPS")
+  })
+
   it("rejects public HTTP origins in production", () => {
     expect(() =>
       loadConfig({
