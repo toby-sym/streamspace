@@ -21,6 +21,7 @@ interface GrantInput {
 interface Input {
   baseUrl: string
   container: string
+  probeContainer: string
   grants: GrantInput[]
 }
 
@@ -34,6 +35,8 @@ async function readInput(): Promise<Input> {
     !/^http:\/\/127\.0\.0\.1:\d{2,5}$/.test(input.baseUrl) ||
     typeof input.container !== "string" ||
     !/^streamspace-seerr-[a-f0-9]{8}$/.test(input.container) ||
+    typeof input.probeContainer !== "string" ||
+    !/^streamspace-seerr-probe-[a-f0-9]{8}$/.test(input.probeContainer) ||
     !Array.isArray(input.grants) ||
     input.grants.length !== 4
   ) {
@@ -127,10 +130,31 @@ try {
   const upstreamFetch: typeof fetch = async (request, init) => {
     const url = new URL(String(request))
     const cookie = new Headers(init?.headers).get("cookie")
+    if (init?.method !== "GET") throw new Error("Disposable route smoke permits GET only")
     try {
-      const response = await fetch(request, init)
-      routeFetches.push({ path: url.pathname, cookie, status: response.status })
-      return response
+      const raw = execFileSync(
+        "docker",
+        [
+          "exec",
+          "-i",
+          input.probeContainer,
+          "node",
+          "-e",
+          "let text='';for await(const part of process.stdin)text+=part;const input=JSON.parse(text);fetch(new URL(input.path,'http://seerr:5055'),{headers:{accept:'application/json',...(input.cookie?{cookie:input.cookie}:{})},redirect:'error',signal:AbortSignal.timeout(8000)}).then(async response=>{const body=await response.text();if(body.length>1048576)throw new Error('response too large');process.stdout.write(JSON.stringify({status:response.status,body}))}).catch(()=>{process.stdout.write(JSON.stringify({transportError:true}));process.exitCode=2})",
+        ],
+        {
+          input: JSON.stringify({ path: url.pathname + url.search, cookie }),
+          encoding: "utf8",
+          timeout: 12_000,
+          stdio: ["pipe", "pipe", "ignore"],
+        },
+      )
+      const result = JSON.parse(raw) as { status?: number; body?: string; transportError?: boolean }
+      if (result.transportError || typeof result.status !== "number" || typeof result.body !== "string") {
+        throw new Error("Disposable Seerr network probe failed")
+      }
+      routeFetches.push({ path: url.pathname, cookie, status: result.status })
+      return new Response(result.body, { status: result.status, headers: { "content-type": "application/json" } })
     } catch {
       routeFetches.push({ path: url.pathname, cookie, status: null })
       throw new Error("Disposable Seerr upstream request failed")
