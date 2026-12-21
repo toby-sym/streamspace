@@ -486,7 +486,7 @@ try {
     const now = new Date()
     await progressDatabase.db.insert(users).values([
       { id: ownerId, name: "Private Ingress Owner", email: "private-ingress-owner@example.test", role: "owner" },
-      { id: outsiderId, name: "Private Ingress Outsider", email: "private-ingress-outsider@example.test", role: "owner" },
+      { id: outsiderId, name: "Private Ingress Outsider", email: "private-ingress-outsider@example.test", role: "member" },
     ])
     await progressDatabase.db.insert(households).values([
       { id: ownerHouseholdId, name: "Private Ingress Owner Household" },
