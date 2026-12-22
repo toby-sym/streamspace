@@ -690,7 +690,7 @@ Before any future owner-authorized trial:
 2. Identify the currently running server's Compose project from labels,
    then require exactly one Postgres container in that project. Inspect only
    mount metadata, never container environment values:
-   ```sh
+   ```bash
    PROJECT="$(docker inspect --format '{{ index .Config.Labels "com.docker.compose.project" }}' "$SERVER_CONTAINER_ID")"
    mapfile -t postgres_ids < <(docker ps --all --quiet \
      --filter "label=com.docker.compose.project=$PROJECT" \
