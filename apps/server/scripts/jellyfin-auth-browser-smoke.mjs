@@ -11,9 +11,11 @@ const password = process.env.STREAMSPACE_AUTH_BROWSER_PASSWORD
 const profileId = process.env.STREAMSPACE_AUTH_BROWSER_PROFILE_ID
 const itemId = process.env.STREAMSPACE_AUTH_BROWSER_ITEM_ID
 const useLibraryUi = process.env.STREAMSPACE_AUTH_BROWSER_USE_LIBRARY_UI === "1"
+const secondProfileId = process.env.STREAMSPACE_AUTH_BROWSER_SECOND_PROFILE_ID
 if (![origin, email, password, profileId, itemId].every(Boolean)) {
   throw new Error("Authenticated browser smoke inputs are incomplete.")
 }
+if (useLibraryUi && !secondProfileId) throw new Error("The private Library resume smoke needs a second disposable profile.")
 const mediaPath = `/private/jellyfin/${encodeURIComponent(profileId)}/${encodeURIComponent(itemId)}`
 const startPath = useLibraryUi
   ? `/dev/private-jellyfin-library-smoke.html?profileId=${encodeURIComponent(profileId)}`
@@ -216,6 +218,96 @@ try {
   await page.waitFor("document.querySelector('video').currentTime >= 9.5", "authenticated media seek", 10_000)
   const afterSeek = await page.evaluate("document.querySelector('video').currentTime")
   if (afterSeek < 9.5 || afterSeek <= beforeSeek + 2) throw new Error("Chromium did not seek the authenticated fixture video.")
+  if (useLibraryUi) {
+    await page.evaluate("document.querySelector('video').pause()")
+    const progressUrl = (id) => `/private/jellyfin/${encodeURIComponent(id)}/${encodeURIComponent(itemId)}/progress`
+    const savedA = await page.waitFor(`(async () => {
+      const response = await fetch(${JSON.stringify(progressUrl(profileId))}, { credentials: 'include' })
+      const data = await response.json().catch(() => ({}))
+      return response.ok && data.item && data.item.positionMs >= 9500 ? data.item.positionMs : 0
+    })()`, "profile A's saved Jellyfin progress", 10_000)
+    const unauthorizedB = await page.evaluate(`(async () => {
+      const response = await fetch(${JSON.stringify(progressUrl(secondProfileId))}, {
+        method: 'PUT', credentials: 'include', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Synthetic Resume Fixture', positionMs: 25000, durationMs: 30000,
+          checkpointSessionId: 'foreign-profile-attempt', checkpointSequence: 1,
+          checkpointUpdatedAt: new Date().toISOString()
+        })
+      })
+      return response.status
+    })()`)
+    if (unauthorizedB !== 403) throw new Error("An active profile could write progress for a different Streamspace profile.")
+
+    const reloadLibrary = async (id) => {
+      const path = `/dev/private-jellyfin-library-smoke.html?profileId=${encodeURIComponent(id)}`
+      const navigation = await page.send("Page.navigate", { url: new URL(path, origin).toString() })
+      if (navigation.errorText) throw new Error("Chromium could not reload the private Library smoke page.")
+      await page.waitFor(`location.pathname === '/dev/private-jellyfin-library-smoke.html' && typeof window.startPrivateJellyfinLibrarySmoke === 'function'`, "the reloaded private Library page")
+      const active = await page.evaluate(`(async () => {
+        const response = await fetch('/test-only/active-profile/${id}', { method: 'POST', credentials: 'include' })
+        return response.status
+      })()`)
+      if (active !== 204) throw new Error("The disposable session could not switch its active profile.")
+      await page.evaluate("window.startPrivateJellyfinLibrarySmoke()")
+      await page.waitFor("[...document.querySelectorAll('button')].some((button) => button.textContent.includes('Play'))", "the profile's real Library Play control")
+      const progress = await page.evaluate(`(async () => {
+        const response = await fetch(${JSON.stringify(progressUrl(id))}, { credentials: 'include' })
+        const data = await response.json().catch(() => ({}))
+        return response.ok ? data.item : { state: 'denied' }
+      })()`)
+      return progress
+    }
+    const savedAAfterReload = await reloadLibrary(profileId)
+    if (!savedAAfterReload || savedAAfterReload.positionMs < 9500) throw new Error("Profile A's saved position did not survive reload.")
+    const clickPlay = async () => {
+      const clickedAgain = await page.evaluate(`() => {
+        const button = [...document.querySelectorAll('button')].find((candidate) => candidate.textContent.includes('Play'))
+        if (!button) return false
+        button.click()
+        return true
+      }`)
+      if (!clickedAgain) throw new Error("Chromium could not click the Library Play control after reload.")
+      await page.waitFor("(() => { const video = document.querySelector('video'); return video && video.readyState >= 2 && video.videoWidth > 0 })()", "the reloaded profile's Jellyfin video")
+    }
+    await clickPlay()
+    await page.waitFor("document.querySelector('video').currentTime >= 9.2", "profile A resume after reload")
+    const resumedA = await page.evaluate("document.querySelector('video').currentTime")
+    if (resumedA < 9.2 || resumedA > 15) throw new Error("Profile A did not resume near its own saved position.")
+
+    const initialB = await reloadLibrary(secondProfileId)
+    if (initialB !== null) throw new Error("Profile B inherited Profile A's Jellyfin watch progress.")
+    await clickPlay()
+    await page.evaluate("document.querySelector('video').currentTime = 20")
+    await page.waitFor("document.querySelector('video').currentTime >= 19.5", "profile B's distinct seek")
+    await page.evaluate("document.querySelector('video').pause()")
+    const savedB = await page.waitFor(`(async () => {
+      const response = await fetch(${JSON.stringify(progressUrl(secondProfileId))}, { credentials: 'include' })
+      const data = await response.json().catch(() => ({}))
+      return response.ok && data.item && data.item.positionMs >= 19500 ? data.item.positionMs : 0
+    })()`, "profile B's distinct saved progress", 10_000)
+    const resumedARecord = await reloadLibrary(profileId)
+    if (!resumedARecord || resumedARecord.positionMs < 9500 || resumedARecord.positionMs > 15_000) {
+      throw new Error("Profile A's progress changed when Profile B watched the same item.")
+    }
+    await clickPlay()
+    await page.waitFor("document.querySelector('video').currentTime >= 9.2", "profile A's independent resume after Profile B")
+    const finalA = await page.evaluate("document.querySelector('video').currentTime")
+    if (finalA < 9.2 || finalA > 15) throw new Error("Profile A did not keep its own resume point after Profile B playback.")
+    const staleStatus = await page.evaluate(`(async () => {
+      const response = await fetch(${JSON.stringify(progressUrl(profileId))}, {
+        method: 'PUT', credentials: 'include', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Synthetic Resume Fixture', positionMs: 1000, durationMs: 30000,
+          checkpointSessionId: 'stale-checkpoint', checkpointSequence: 1,
+          checkpointUpdatedAt: new Date(Date.now() - 120000).toISOString()
+        })
+      })
+      return response.status
+    })()`)
+    if (staleStatus !== 409) throw new Error("A stale Jellyfin progress update was not rejected.")
+    console.log(`PASS profile-scoped Jellyfin resume: profile A saved/resumed at ${Math.round(resumedA)}s, profile B independently saved at ${Math.round(savedB / 1000)}s, A remained at ${Math.round(finalA)}s; foreign-profile write returned 403 and stale checkpoint returned 409.`)
+  }
   if (!page.mediaResponses.some((status) => status === 200 || status === 206)) {
     throw new Error("Chromium did not receive the synthetic media response.")
   }

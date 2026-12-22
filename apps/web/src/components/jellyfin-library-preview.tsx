@@ -15,11 +15,17 @@ export function JellyfinLibraryPreview({
 }) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const previousProfileId = useRef(profileId)
+  const currentProfileId = useRef(profileId)
+  const activeItemId = useRef<string | null>(null)
+  const progressSession = useRef<{ profileId: string; itemId: string; sessionId: string; sequence: number; lastSavedAt: number } | null>(null)
+  currentProfileId.current = profileId
   const [playingItem, setPlayingItem] = useState<JellyfinLibraryItem | null>(null)
   const [playbackError, setPlaybackError] = useState<string | null>(null)
   useEffect(() => {
     if (previousProfileId.current === profileId) return
     previousProfileId.current = profileId
+    activeItemId.current = null
+    progressSession.current = null
     setPlayingItem(null)
     setPlaybackError(null)
     if (videoRef.current) {
@@ -33,12 +39,79 @@ export function JellyfinLibraryPreview({
     const video = videoRef.current
     if (!privatePlaybackEnabled || !video) return
     setPlayingItem(item)
+    activeItemId.current = item.id
+    progressSession.current = { profileId, itemId: item.id, sessionId: crypto.randomUUID(), sequence: 0, lastSavedAt: 0 }
     setPlaybackError(null)
     video.src = `/private/jellyfin/${encodeURIComponent(profileId)}/${encodeURIComponent(item.id)}`
     video.load()
+    // Start playback within the user's click activation. Resume metadata loads
+    // alongside playback so Safari does not lose the gesture before play().
     void video.play().catch(() => {
       setPlaybackError("Playback did not start. Use the video controls to try again.")
     })
+    void api<{ item: { positionMs: number; durationMs: number } | null }>(
+      `/private/jellyfin/${encodeURIComponent(profileId)}/${encodeURIComponent(item.id)}/progress`,
+    ).then(async ({ item: progress }) => {
+      if (
+        !progress ||
+        progress.positionMs < 1000 ||
+        progress.positionMs >= progress.durationMs ||
+        currentProfileId.current !== profileId ||
+        activeItemId.current !== item.id ||
+        videoRef.current !== video
+      ) return
+      if (video.readyState < 1) {
+        await new Promise<void>((resolve) => {
+          const timer = window.setTimeout(resolve, 5000)
+          video.addEventListener("loadedmetadata", () => {
+            window.clearTimeout(timer)
+            resolve()
+          }, { once: true })
+        })
+      }
+      if (
+        currentProfileId.current === profileId &&
+        activeItemId.current === item.id &&
+        videoRef.current === video &&
+        Number.isFinite(video.duration) &&
+        progress.positionMs < video.duration * 1000
+      ) video.currentTime = progress.positionMs / 1000
+    }).catch(() => undefined)
+  }
+
+  function saveProgress(item: JellyfinLibraryItem, force = false) {
+    const video = videoRef.current
+    const checkpoint = progressSession.current
+    if (
+      !privatePlaybackEnabled ||
+      !video ||
+      !checkpoint ||
+      checkpoint.profileId !== profileId ||
+      checkpoint.itemId !== item.id ||
+      currentProfileId.current !== profileId ||
+      activeItemId.current !== item.id ||
+      !Number.isFinite(video.duration) ||
+      video.duration <= 0
+    ) return
+    const now = Date.now()
+    if (!force && now - checkpoint.lastSavedAt < 5000) return
+    checkpoint.lastSavedAt = now
+    checkpoint.sequence += 1
+    void api(
+      `/private/jellyfin/${encodeURIComponent(profileId)}/${encodeURIComponent(item.id)}/progress`,
+      {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          name: item.name,
+          positionMs: Math.floor(video.currentTime * 1000),
+          durationMs: Math.floor(video.duration * 1000),
+          checkpointSessionId: checkpoint.sessionId,
+          checkpointSequence: checkpoint.sequence,
+          checkpointUpdatedAt: new Date(now).toISOString(),
+        }),
+      },
+    ).catch(() => undefined)
   }
 
   const library = useQuery({
@@ -157,6 +230,9 @@ export function JellyfinLibraryPreview({
                   playsInline
                   preload="none"
                   aria-label={playingItem ? `Jellyfin playback: ${playingItem.name}` : "Jellyfin playback"}
+                  onTimeUpdate={() => playingItem && saveProgress(playingItem)}
+                  onPause={() => playingItem && saveProgress(playingItem, true)}
+                  onEnded={() => playingItem && saveProgress(playingItem, true)}
                   onError={() => setPlaybackError("This direct MP4 could not be played by the browser.")}
                 />
               </div>

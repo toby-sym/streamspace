@@ -1035,6 +1035,22 @@ try {
       if (revokedGrantRange.status !== 401 || actualAuthForwarded !== 1) {
         throw new Error("The new private route forwarded a Range after the profile grant was revoked")
       }
+      const revokedProgress = await actualAuthRequest(
+        `/private/jellyfin/${profileOneId}/${encodeURIComponent(movieA.id)}/progress`,
+        "PUT",
+        {
+          name: movieA.name,
+          positionMs: 8_000,
+          durationMs: 30_000,
+          checkpointSessionId: "revoked-grant-check",
+          checkpointSequence: 1,
+          checkpointUpdatedAt: new Date().toISOString(),
+        },
+        cookiePair,
+      )
+      if (revokedProgress.status !== 401 || actualAuthForwarded !== 1) {
+        throw new Error("The private progress route accepted a write after the profile grant was revoked")
+      }
       if (restoredGrant) profileGrants.set(profileOneId, restoredGrant)
       console.log("PASS: the component denied an unselected profile and a revoked grant before forwarding media.")
 
@@ -1081,6 +1097,7 @@ try {
           STREAMSPACE_AUTH_BROWSER_PASSWORD: loginPassword,
           STREAMSPACE_AUTH_BROWSER_PROFILE_ID: profileOneId,
           STREAMSPACE_AUTH_BROWSER_ITEM_ID: movieA.id,
+          STREAMSPACE_AUTH_BROWSER_SECOND_PROFILE_ID: profileTwoId,
         },
       )
       if (actualAuthForwarded <= browserForwardedBaseline || actualAuthRangeRequests <= browserRangeBaseline) {
