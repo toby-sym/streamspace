@@ -259,8 +259,28 @@ try {
     .map((value) => value.split(";", 1)[0])
     .join("; ")
   const hasSessionCookie = /better-auth\.session_token=/i.test(streamspaceCookie)
+  const signInBody = (() => {
+    try {
+      return JSON.parse(signIn.body) as { code?: unknown; message?: unknown; error?: unknown }
+    } catch {
+      return {}
+    }
+  })()
+  const errorText = [signInBody.code, signInBody.message, signInBody.error]
+    .filter((value): value is string => typeof value === "string")
+    .join(" ")
+    .toLowerCase()
+  const errorCategory = /database|postgres|drizzle|query|constraint/.test(errorText)
+    ? "database"
+    : /origin|csrf|trusted/.test(errorText)
+      ? "origin"
+      : /session|cookie|crypto/.test(errorText)
+        ? "session"
+        : /password|credential|invalid|user/.test(errorText)
+          ? "validation"
+          : "unclassified"
   if (signIn.statusCode !== 200 || !hasSessionCookie) {
-    stage = `Better Auth sign-in HTTP ${signIn.statusCode}; expected session cookie name present: ${hasSessionCookie}`
+    stage = `Better Auth sign-in HTTP ${signIn.statusCode}; expected session cookie name present: ${hasSessionCookie}; error category: ${errorCategory}`
     throw new Error("Disposable Better Auth sign-in did not create a browser session cookie")
   }
 
