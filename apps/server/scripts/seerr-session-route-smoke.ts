@@ -245,9 +245,13 @@ try {
           ? request.body
           : JSON.stringify(request.body)
       : undefined
+    const authHeaders = fromNodeHeaders(request.headers)
+    // The disposable API listener uses a random internal port behind Vite;
+    // mirror the fixed public test origin that Better Auth validates.
+    authHeaders.set("host", new URL(authOrigin).host)
     const response = await auth.handler(new Request(new URL(request.url, authOrigin), {
       method: request.method,
-      headers: fromNodeHeaders(request.headers),
+      headers: authHeaders,
       body,
     }))
     reply.code(response.status)
