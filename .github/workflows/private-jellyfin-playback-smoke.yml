@@ -1,0 +1,72 @@
+name: Private Jellyfin playback smoke
+
+on:
+  push:
+    branches: [feature/jellyfin-private-playback-review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: private-jellyfin-playback-smoke
+  cancel-in-progress: true
+
+jobs:
+  chromium-cookie-jar:
+    if: github.repository == 'toby-sym/streamspace' && github.ref == 'refs/heads/feature/jellyfin-private-playback-review'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 35
+    steps:
+      - name: Check out the exact topic revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 10.14.0
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: Set up Rust for the web asset build
+        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Install wasm-pack
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
+        with:
+          tool: wasm-pack
+      - name: Confirm storage headroom before image pull
+        run: |
+          set -eu
+          root="$(docker info --format '{{.DockerRootDir}}')"
+          available_kib="$(sudo df -Pk "$root" | awk 'END { print $4 }')"
+          required_kib=$((8 * 1024 * 1024))
+          printf 'Docker storage available: %s GiB; required: 8 GiB\n' "$(awk -v k="$available_kib" 'BEGIN { printf "%.1f", k / 1024 / 1024 }')"
+          test "$available_kib" -ge "$required_kib" || { echo 'Insufficient headroom; no Jellyfin image pull attempted.'; exit 1; }
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Install fixture generator
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Build real web assets and the isolated Library test entry
+        env:
+          STREAMSPACE_PRIVATE_JELLYFIN_UI_BUILD: "1"
+        run: |
+          pnpm core:build
+          pnpm --filter @conduit/web build
+      - name: Install temporary pinned Playwright WebKit
+        run: |
+          set -eu
+          playwright_dir="$RUNNER_TEMP/streamspace-playwright"
+          mkdir -p "$playwright_dir"
+          npm install --prefix "$playwright_dir" --no-save playwright@1.58.0
+          echo "NODE_PATH=$playwright_dir/node_modules" >> "$GITHUB_ENV"
+          "$playwright_dir/node_modules/.bin/playwright" install --with-deps webkit
+      - name: Run the disposable private-ingress mode with actual Chromium login and playback
+        env:
+          STREAMSPACE_JELLYFIN_BROWSER_SMOKE: "0"
+          STREAMSPACE_PRIVATE_INGRESS_SMOKE: "1"
+          STREAMSPACE_AUTH_INGRESS_SMOKE: "1"
+          STREAMSPACE_PRIVATE_JELLYFIN_UI_SMOKE: "1"
+        run: pnpm --filter @conduit/server exec tsx scripts/jellyfin-disposable-smoke.ts

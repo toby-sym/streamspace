@@ -44,6 +44,7 @@ export function LibraryView({
   onMigrate,
   onBrowse,
   onManageAddons,
+  privateJellyfinPlayback = false,
 }: {
   profileId: string
   profileName?: string
@@ -54,6 +55,8 @@ export function LibraryView({
   onBrowse?: () => void
   /** Opens add-on setup directly from the empty library. */
   onManageAddons?: () => void
+  /** Explicitly enabled only by a private trial app composition. */
+  privateJellyfinPlayback?: boolean
 }) {
   const [filter, setFilter] = useState<Filter>("all")
   const [sort, setSort] = useState<LibrarySort>("last-watched")
@@ -173,7 +176,10 @@ export function LibraryView({
         description={profileName ? `Saved movies and series for ${profileName}.` : "Movies and series saved to this profile."}
       />
 
-      <JellyfinLibraryPreview profileId={profileId} />
+      <JellyfinLibraryPreview
+        profileId={profileId}
+        privatePlaybackEnabled={privateJellyfinPlayback}
+      />
 
       <div ref={libraryControlsRef} className="flex flex-wrap gap-3">
         <Select

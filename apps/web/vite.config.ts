@@ -4,18 +4,18 @@ import tailwindcss from "@tailwindcss/vite"
 import react from "@vitejs/plugin-react"
 import { defineConfig } from "vite"
 
-const jellyfinBrowseSmokeBuild = process.env.STREAMSPACE_JELLYFIN_BROWSE_SMOKE_BUILD === "1"
+const privateJellyfinUiBuild = process.env.STREAMSPACE_PRIVATE_JELLYFIN_UI_BUILD === "1"
 
 export default defineConfig({
   optimizeDeps: { include: ["@conduit/updates"] },
   build: {
     commonjsOptions: { include: [/node_modules/, /packages\/updates\/dist/] },
-    ...(jellyfinBrowseSmokeBuild
+    ...(privateJellyfinUiBuild
       ? {
           rollupOptions: {
             input: {
               app: path.resolve(__dirname, "index.html"),
-              jellyfinBrowseLibrary: path.resolve(__dirname, "dev/jellyfin-browse-library-smoke.html"),
+              privateJellyfinLibrary: path.resolve(__dirname, "dev/private-jellyfin-library-smoke.html"),
             },
           },
         }
@@ -27,6 +27,15 @@ export default defineConfig({
     port: 5173,
     ...(process.env.STREAMSPACE_PLAYBACK_SMOKE_NAMED_HOSTS === "1"
       ? { allowedHosts: ["streamspace.test"] }
+      : {}),
+    ...(process.env.STREAMSPACE_PLAYBACK_SMOKE_JELLYFIN_BRIDGE === "1"
+      ? {
+          // Test-only same-origin route. The target binds to runner loopback;
+          // this proxy is never part of a production build or app server.
+          proxy: {
+            "/__fixture/jellyfin/fixture.mp4": "http://127.0.0.1:3005",
+          },
+        }
       : {}),
     ...(process.env.STREAMSPACE_PLAYBACK_SMOKE_TLS_KEY &&
     process.env.STREAMSPACE_PLAYBACK_SMOKE_TLS_CERT
