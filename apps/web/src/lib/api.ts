@@ -160,6 +160,10 @@ export type SeerrRequestPreview =
       submissionMode?: "mock"
     }
 
+export type SeerrOwnRequestList =
+  | { state: "ready-for-read"; requests: Array<{ type: "movie" | "series" | "unknown"; title?: string; availability: "unknown" | "pending" | "processing" | "partially-available" | "available" | "deleted"; requestStatus: "not-requested" | "pending-approval" | "approved" | "declined" | "unknown" }>; hasMore: boolean; syntheticFixture?: true }
+  | { state: "profile-unlinked" | "session-expired" | "session-unavailable" | "no-request-permission"; requests: [] }
+
 export interface SeerrConnectionReadiness {
   state:
     | "profile-unlinked"
