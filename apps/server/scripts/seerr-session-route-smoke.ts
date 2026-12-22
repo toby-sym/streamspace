@@ -7,7 +7,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { eq } from "drizzle-orm"
 import Fastify from "fastify"
-import { hashPassword } from "better-auth/crypto"
+import { hashPassword, verifyPassword } from "better-auth/crypto"
 import { fromNodeHeaders } from "better-auth/node"
 import sensible from "@fastify/sensible"
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql"
@@ -285,7 +285,12 @@ try {
   )
   if (directSignIn.status !== 200 || !directCookiePresent) {
     const persistedSessions = await database.db.select().from(sessions)
-    stage = `Direct Better Auth sign-in HTTP ${directSignIn.status}; cookie name present: ${directCookiePresent}; session rows created: ${persistedSessions.length}`
+    const seededUser = await database.db.select().from(users).where(eq(users.id, ownerId))
+    const seededAccounts = await database.db.select().from(accounts).where(eq(accounts.userId, ownerId))
+    const credentialValid = seededAccounts[0]?.password
+      ? await verifyPassword({ password: authPassword, hash: seededAccounts[0].password })
+      : false
+    stage = `Direct Better Auth sign-in HTTP ${directSignIn.status}; cookie name present: ${directCookiePresent}; user row: ${seededUser.length === 1}; credential row: ${seededAccounts.length === 1}; password hash valid: ${credentialValid}; session rows created: ${persistedSessions.length}`
     throw new Error("Disposable direct Better Auth sign-in failed")
   }
 
