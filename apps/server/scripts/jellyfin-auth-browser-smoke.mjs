@@ -322,7 +322,7 @@ try {
       const data = await response.json().catch(() => ({}))
       return response.ok ? data.item : null
     })()`)
-    if (!aStillSaved || aStillSaved.positionMs < 9500 || aStillSaved.positionMs > 15_000) {
+    if (!aStillSaved || aStillSaved.positionMs < 9500 || aStillSaved.positionMs < savedA - 500 || aStillSaved.positionMs > 15_000) {
       throw new Error("Profile A's saved position changed when Profile B watched the same item.")
     }
     const staleStatus = await page.evaluate(`(async () => {
