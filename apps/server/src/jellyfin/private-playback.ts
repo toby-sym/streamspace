@@ -1,10 +1,12 @@
 import { Type } from "@sinclair/typebox"
 import type { FastifyInstance } from "fastify"
+import { and, eq, sql } from "drizzle-orm"
+import { watchProgress } from "../db/schema.js"
 import { parseTrustedHttpUrl } from "../url-security.js"
 import type { Auth } from "../auth.js"
 import type { Database } from "../db/index.js"
 import type { JellyfinProfileGrant } from "./library.js"
-import { canAccessProfile, requireUser } from "../route-modules/helpers.js"
+import { canAccessProfile, requireUser, toProgressItem } from "../route-modules/helpers.js"
 
 const MAX_RANGE_BYTES = 8 * 1024 * 1024
 const PAGE_SIZE = 100
@@ -176,6 +178,24 @@ export class PrivateJellyfinPlaybackAdapter {
     return { status: 206, body, contentRange }
   }
 
+  /** Confirm an item is still listed for this profile without requesting media bytes. */
+  async authorizeItem(profileId: string, itemId: string): Promise<PlaybackFailure | "ready"> {
+    const itemUuid = parseItemId(itemId)
+    if (!itemUuid) return "not-found"
+    const grant = await this.options.grantForProfile(profileId).catch(() => null)
+    if (!validGrant(grant)) return "revoked"
+    const listed = await this.itemInConfiguredLibrary(grant, itemUuid)
+    if (listed === "unavailable") return "unavailable"
+    if (!listed) return "not-found"
+    const currentGrant = await this.options.grantForProfile(profileId).catch(() => null)
+    if (
+      !validGrant(currentGrant) ||
+      currentGrant.userId !== grant.userId ||
+      currentGrant.accessToken !== grant.accessToken
+    ) return "revoked"
+    return "ready"
+  }
+
   private async itemInConfiguredLibrary(
     grant: JellyfinProfileGrant,
     itemUuid: string,
@@ -257,6 +277,153 @@ export function registerPrivateJellyfinPlaybackRoutes(
   privateEntry: FastifyInstance,
   context: PrivateJellyfinPlaybackContext,
 ): void {
+  const privateProgressPath = "/private/jellyfin/:profileId/:itemId/progress"
+  const progressParams = Type.Object({
+    profileId: Type.String({ format: "uuid" }),
+    itemId: Type.String({ minLength: 1, maxLength: 140 }),
+  })
+  privateEntry.get(
+    privateProgressPath,
+    { schema: { params: progressParams } },
+    async (request, reply) => {
+      if (request.headers.authorization || Object.keys(request.query as Record<string, unknown>).length > 0) {
+        return reply.badRequest("Use the signed-in session cookie without query parameters")
+      }
+      const user = await requireUser(request, reply, context.auth)
+      if (!user) return
+      const { profileId, itemId } = request.params as { profileId: string; itemId: string }
+      if (!(await canAccessProfile(context.db, user.id, profileId))) return reply.forbidden()
+      if (!user.sessionId || !(await context.playback.isActiveProfile(user.sessionId, profileId))) {
+        return reply.forbidden()
+      }
+      const access = await context.playback.authorizeItem(profileId, itemId)
+      if (access !== "ready") {
+        if (access === "revoked") return reply.unauthorized("Jellyfin access is no longer available")
+        if (access === "unavailable") return reply.badGateway("Private Jellyfin library is unavailable")
+        return reply.notFound("Jellyfin item not found")
+      }
+      if (
+        !(await canAccessProfile(context.db, user.id, profileId)) ||
+        !user.sessionId ||
+        !(await context.playback.isActiveProfile(user.sessionId, profileId))
+      ) return reply.forbidden()
+      const videoId = `jellyfin:${itemId}`
+      const [item] = await context.db
+        .select()
+        .from(watchProgress)
+        .where(and(eq(watchProgress.profileId, profileId), eq(watchProgress.videoId, videoId)))
+        .limit(1)
+      return { item: item ? toProgressItem(item) : null }
+    },
+  )
+  privateEntry.put(
+    privateProgressPath,
+    {
+      schema: {
+        params: progressParams,
+        body: Type.Object({
+          name: Type.String({ minLength: 1, maxLength: 500 }),
+          positionMs: Type.Integer({ minimum: 0, maximum: 2_147_483_647 }),
+          durationMs: Type.Integer({ minimum: 1, maximum: 2_147_483_647 }),
+          checkpointSessionId: Type.String({ minLength: 1, maxLength: 200 }),
+          checkpointSequence: Type.Integer({ minimum: 1 }),
+          checkpointUpdatedAt: Type.String({ format: "date-time" }),
+        }, { additionalProperties: false }),
+      },
+    },
+    async (request, reply) => {
+      if (request.headers.authorization || Object.keys(request.query as Record<string, unknown>).length > 0) {
+        return reply.badRequest("Use the signed-in session cookie without query parameters")
+      }
+      const user = await requireUser(request, reply, context.auth)
+      if (!user) return
+      const { profileId, itemId } = request.params as { profileId: string; itemId: string }
+      if (!(await canAccessProfile(context.db, user.id, profileId))) return reply.forbidden()
+      if (!user.sessionId || !(await context.playback.isActiveProfile(user.sessionId, profileId))) {
+        return reply.forbidden()
+      }
+      const access = await context.playback.authorizeItem(profileId, itemId)
+      if (access !== "ready") {
+        if (access === "revoked") return reply.unauthorized("Jellyfin access is no longer available")
+        if (access === "unavailable") return reply.badGateway("Private Jellyfin library is unavailable")
+        return reply.notFound("Jellyfin item not found")
+      }
+
+      const body = request.body as {
+        name: string
+        positionMs: number
+        durationMs: number
+        checkpointSessionId: string
+        checkpointSequence: number
+        checkpointUpdatedAt: string
+      }
+      const timestamp = Date.parse(body.checkpointUpdatedAt)
+      if (!Number.isFinite(timestamp) || timestamp > Date.now() + 60_000) {
+        return reply.code(400).send({ state: "invalid-checkpoint" })
+      }
+      const videoId = `jellyfin:${itemId}`
+      const [existing] = await context.db
+        .select()
+        .from(watchProgress)
+        .where(and(eq(watchProgress.profileId, profileId), eq(watchProgress.videoId, videoId)))
+        .limit(1)
+      if (existing && (
+        (existing.checkpointUpdatedAt && timestamp < existing.checkpointUpdatedAt.getTime()) ||
+        (existing.checkpointSessionId === body.checkpointSessionId &&
+          existing.checkpointSequence !== null &&
+          body.checkpointSequence <= existing.checkpointSequence)
+      )) return reply.code(409).send({ state: "stale-progress" })
+
+      if (
+        !(await canAccessProfile(context.db, user.id, profileId)) ||
+        !user.sessionId ||
+        !(await context.playback.isActiveProfile(user.sessionId, profileId)) ||
+        (await context.playback.authorizeItem(profileId, itemId)) !== "ready"
+      ) return reply.forbidden()
+
+      const watched = body.positionMs / body.durationMs >= 0.9
+      const continueWatching = watched || body.positionMs >= 1000 || existing?.continueWatching === true
+      const values = {
+        profileId,
+        videoId,
+        mediaType: "movie",
+        mediaId: itemId,
+        name: body.name.trim(),
+        positionMs: watched ? body.durationMs : body.positionMs,
+        durationMs: body.durationMs,
+        watched,
+        dismissed: existing?.dismissed ?? false,
+        continueWatching,
+        checkpointSessionId: body.checkpointSessionId,
+        checkpointSequence: body.checkpointSequence,
+        checkpointUpdatedAt: new Date(timestamp),
+        updatedAt: new Date(),
+      }
+      const [item] = await context.db
+        .insert(watchProgress)
+        .values(values)
+        .onConflictDoUpdate({
+          target: [watchProgress.profileId, watchProgress.videoId],
+          set: values,
+          setWhere: sql`
+            ${watchProgress.checkpointUpdatedAt} IS NULL
+            OR excluded.checkpoint_updated_at > ${watchProgress.checkpointUpdatedAt}
+            OR (
+              excluded.checkpoint_updated_at = ${watchProgress.checkpointUpdatedAt}
+              AND (
+                ${watchProgress.checkpointSessionId} IS DISTINCT FROM excluded.checkpoint_session_id
+                OR ${watchProgress.checkpointSequence} IS NULL
+                OR excluded.checkpoint_sequence > ${watchProgress.checkpointSequence}
+              )
+            )
+          `,
+        })
+        .returning()
+      if (!item) return reply.code(409).send({ state: "stale-progress" })
+      return { item: toProgressItem(item) }
+    },
+  )
+
   privateEntry.get(
     "/private/jellyfin/:profileId/:itemId",
     {
