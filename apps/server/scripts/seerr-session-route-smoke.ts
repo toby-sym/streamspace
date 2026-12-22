@@ -271,8 +271,22 @@ try {
   apps.push(app)
 
   const apiOrigin = await app.listen({ host: "127.0.0.1", port: 4174 })
-  stage = "disposable Better Auth browser session"
   const signInBodyBytes = Buffer.from(JSON.stringify({ email: authEmail, password: authPassword }))
+  stage = "direct Better Auth sign-in comparison"
+  const directSignIn = await auth.handler(new Request(new URL("/api/auth/sign-in/email", authUrl), {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: webOrigin },
+    body: signInBodyBytes.toString("utf8"),
+  }))
+  const directCookiePresent = directSignIn.headers.getSetCookie().some((value) =>
+    /better-auth\.session_token=/i.test(value),
+  )
+  if (directSignIn.status !== 200 || !directCookiePresent) {
+    stage = `Direct Better Auth sign-in HTTP ${directSignIn.status}; cookie name present: ${directCookiePresent}`
+    throw new Error("Disposable direct Better Auth sign-in failed")
+  }
+
+  stage = "HTTPS Fastify Better Auth sign-in comparison"
   const signIn = await new Promise<{
     statusCode: number
     headers: Record<string, string | string[] | undefined>
