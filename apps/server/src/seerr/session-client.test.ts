@@ -41,7 +41,7 @@ describe("Seerr per-profile session read client", () => {
     const result = await client.listOwnRequests("profile-a")
 
     expect(result).toEqual({
-      state: "ready",
+      state: "ready-for-read",
       hasMore: false,
       requests: [{
         type: "movie",
@@ -67,14 +67,14 @@ describe("Seerr per-profile session read client", () => {
       async (input) => {
         const url = new URL(String(input))
         if (url.pathname.endsWith("/auth/me")) {
-          return new Response(JSON.stringify({ id: 42 }))
+          return new Response(JSON.stringify({ id: 42, permissions: 32 }))
         }
         return new Response(JSON.stringify({ pageInfo: { pages: 1 }, results: [] }))
       },
     )
 
     await expect(client.listOwnRequests("profile-a")).resolves.toEqual({
-      state: "ready",
+      state: "ready-for-read",
       hasMore: false,
       requests: [],
     })
@@ -116,9 +116,39 @@ describe("Seerr per-profile session read client", () => {
       async () => new Response("{}", { status: 401 }),
     )
     await expect(expired.listOwnRequests("profile-a")).resolves.toEqual({
-      state: "session-unavailable",
+      state: "session-expired",
       requests: [],
     })
+  })
+
+  it("distinguishes a linked user without request permission from a read-ready user", async () => {
+    const fetchImpl = vi.fn(async (input: URL | RequestInfo) => {
+      const url = new URL(String(input))
+      if (url.pathname.endsWith("/auth/me")) {
+        return new Response(JSON.stringify({ id: userId, permissions: 0 }))
+      }
+      return new Response(JSON.stringify({ results: [] }))
+    })
+    const resolver = Object.assign(async () => ({ userId, sessionCookie: cookie }), {
+      unlinkProfile: vi.fn(async () => {}),
+    })
+    const client = new SeerrSessionReadClient("https://seerr.example.test", resolver, fetchImpl)
+
+    await expect(client.getReadiness("profile-a")).resolves.toEqual({
+      state: "no-request-permission",
+      canUnlink: true,
+    })
+    await expect(client.listOwnRequests("profile-a")).resolves.toEqual({
+      state: "no-request-permission",
+      requests: [],
+    })
+    expect(fetchImpl).toHaveBeenCalledTimes(2)
+    expect(
+      [...fetchImpl.mock.calls].every(([input]) => new URL(String(input)).pathname.endsWith("/auth/me")),
+    ).toBe(true)
+
+    expect(await client.unlinkProfile("profile-a")).toBe(true)
+    expect(resolver.unlinkProfile).toHaveBeenCalledExactlyOnceWith("profile-a")
   })
 
   it("normalizes upstream and resolver errors without exposing session material", async () => {

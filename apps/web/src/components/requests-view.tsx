@@ -1,7 +1,13 @@
 import { useState, type FormEvent } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { AlertCircle, LoaderCircle, Search } from "lucide-react"
-import { ApiError, api, type SeerrMockRequestResult, type SeerrRequestPreview } from "../lib/api"
+import {
+  ApiError,
+  api,
+  type SeerrConnectionReadiness,
+  type SeerrMockRequestResult,
+  type SeerrRequestPreview,
+} from "../lib/api"
 import { Button } from "./ui/button"
 import { Input } from "./ui/input"
 import { PageHeader, pageClassName } from "./ui/page"
@@ -15,6 +21,28 @@ export function RequestsView({ profileId, profileName }: { profileId: string; pr
   const [submittedQuery, setSubmittedQuery] = useState("")
   const [selectedSeasons, setSelectedSeasons] = useState<Record<number, number[]>>({})
   const queryClient = useQueryClient()
+  const connectionKey = ["seerr-connection", profileId]
+  const connection = useQuery({
+    queryKey: connectionKey,
+    queryFn: () =>
+      api<SeerrConnectionReadiness>(
+        `/v1/profiles/${encodeURIComponent(profileId)}/seerr/connection`,
+      ),
+    retry: false,
+  })
+  const unlink = useMutation({
+    mutationFn: () =>
+      api<{ state: "profile-unlinked"; canUnlink: false }>(
+        `/v1/profiles/${encodeURIComponent(profileId)}/seerr/connection`,
+        { method: "DELETE" },
+      ),
+    retry: false,
+    onSuccess: () => {
+      queryClient.setQueryData(connectionKey, { state: "profile-unlinked", canUnlink: false })
+      queryClient.removeQueries({ queryKey: ["seerr-search", profileId] })
+      setSubmittedQuery("")
+    },
+  })
   const queryKey = ["seerr-search", profileId, submittedQuery]
   const search = useQuery({
     queryKey,
@@ -62,6 +90,75 @@ export function RequestsView({ profileId, profileName }: { profileId: string; pr
           ? `Search titles and simulate profile requests for ${profileName}. This local mock does not contact Seerr.`
           : `Search Seerr titles and view request status for ${profileName}. Live request submission is disabled.`}
       />
+
+      <section
+        aria-labelledby="seerr-connection-heading"
+        className="mb-5 max-w-2xl rounded-2xl border border-zinc-800 bg-zinc-900/50 p-4"
+        aria-live="polite"
+        aria-busy={connection.isFetching || unlink.isPending}
+      >
+        <h2 id="seerr-connection-heading" className="text-sm font-semibold text-zinc-100">
+          Seerr connection
+        </h2>
+        {connection.isLoading && (
+          <p className="mt-2 text-sm text-zinc-400" role="status">Checking this profile’s Seerr connection…</p>
+        )}
+        {connection.isError && connection.error instanceof ApiError && connection.error.status === 404 && (
+          <p className="mt-2 text-sm text-zinc-400" role="status">
+            Profile linking is not configured on this server. Requests remain preview-only; no live submission is available.
+          </p>
+        )}
+        {connection.isError && !(connection.error instanceof ApiError && connection.error.status === 404) && (
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-3" role="alert">
+            <p className="text-sm text-amber-200">Connection status is unavailable. Requests remain preview-only.</p>
+            <Button type="button" variant="secondary" size="sm" onClick={() => void connection.refetch()}>
+              Retry status
+            </Button>
+          </div>
+        )}
+        {connection.data?.state === "profile-unlinked" && (
+          <p className="mt-2 text-sm text-zinc-400" role="status">
+            {profileName} is not linked to a Seerr account. A server-side profile link is required.
+          </p>
+        )}
+        {connection.data?.state === "session-expired" && (
+          <p className="mt-2 text-sm text-amber-200" role="status">
+            The linked Seerr session expired. Reconnect this profile; live submissions remain disabled.
+          </p>
+        )}
+        {connection.data?.state === "session-unavailable" && (
+          <p className="mt-2 text-sm text-amber-200" role="status">
+            The linked Seerr session could not be verified. Check the server-side connection for this profile.
+          </p>
+        )}
+        {connection.data?.state === "no-request-permission" && (
+          <p className="mt-2 text-sm text-amber-200" role="status">
+            Linked for this profile, but the Seerr account has no request permission. Request actions remain preview-only.
+          </p>
+        )}
+        {connection.data?.state === "ready-for-read" && (
+          <p className="mt-2 text-sm text-emerald-200" role="status">
+            Ready to read this profile’s request status. Live request submission is disabled; available actions are preview-only.
+          </p>
+        )}
+        {unlink.isError && (
+          <p className="mt-2 text-sm text-amber-200" role="alert">
+            Could not unlink this profile’s Seerr session. No other profile was changed.
+          </p>
+        )}
+        {connection.data?.canUnlink && (
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            className="mt-3"
+            disabled={unlink.isPending}
+            onClick={() => unlink.mutate()}
+          >
+            {unlink.isPending ? "Unlinking…" : `Unlink ${profileName} from Seerr`}
+          </Button>
+        )}
+      </section>
 
       <form className="mb-6 flex w-full max-w-2xl flex-col gap-2 sm:flex-row" onSubmit={submit}>
         <label className="sr-only" htmlFor="seerr-title-search">Search movies and seasons to add to the library</label>

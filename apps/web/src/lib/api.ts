@@ -160,6 +160,16 @@ export type SeerrRequestPreview =
       submissionMode?: "mock"
     }
 
+export interface SeerrConnectionReadiness {
+  state:
+    | "profile-unlinked"
+    | "session-expired"
+    | "session-unavailable"
+    | "no-request-permission"
+    | "ready-for-read"
+  canUnlink: boolean
+}
+
 export interface SeerrMockRequestResult {
   state: "queued"
   mediaId: number

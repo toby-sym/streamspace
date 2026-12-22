@@ -39,7 +39,9 @@ describe("experimental Seerr session request route", () => {
       async (input) => {
         const url = new URL(String(input))
         upstreamCalls.push(url)
-        if (url.pathname.endsWith("/auth/me")) return new Response(JSON.stringify({ id: mappedSeerrUserId }))
+        if (url.pathname.endsWith("/auth/me")) {
+          return new Response(JSON.stringify({ id: mappedSeerrUserId, permissions: 32 }))
+        }
         return new Response(JSON.stringify({ results: [{
           id: 321,
           type: "movie",
@@ -68,7 +70,7 @@ describe("experimental Seerr session request route", () => {
 
     expect(response.statusCode).toBe(200)
     expect(response.json()).toEqual({
-      state: "ready",
+      state: "ready-for-read",
       hasMore: false,
       requests: [{
         type: "movie",
@@ -94,13 +96,77 @@ describe("experimental Seerr session request route", () => {
     expect(upstreamCalls).toHaveLength(2)
   })
 
+  it("reports per-profile readiness and unlinks only the selected profile", async () => {
+    const secondUserId = "mapped-seerr-user-92"
+    const secondCookie = "connect.sid=private-fixture-cookie-two"
+    const grants = new Map([
+      [profileId, { userId: mappedSeerrUserId, sessionCookie }],
+      [secondProfileId, { userId: secondUserId, sessionCookie: secondCookie }],
+    ])
+    const unlinkProfile = vi.fn(async (id: string) => {
+      grants.delete(id)
+    })
+    const resolver = Object.assign(
+      async (id: string) => grants.get(id) ?? null,
+      { unlinkProfile },
+    )
+    const fetchImpl = async (_input: URL | RequestInfo, init?: RequestInit) => {
+      const cookie = new Headers(init?.headers).get("cookie")
+      const userId = cookie === secondCookie ? secondUserId : mappedSeerrUserId
+      return new Response(JSON.stringify({
+        id: userId,
+        permissions: userId === secondUserId ? 0 : 32,
+      }))
+    }
+    const app = Fastify()
+    await app.register(sensible)
+    const client = new SeerrSessionReadClient("https://seerr.example.test", resolver, fetchImpl)
+    registerSeerrSessionRoutes(app, {
+      auth: {} as Auth,
+      db: {} as Database,
+      seerrSessionRead: client,
+    } as RouteContext)
+    apps.push(app)
+
+    const statusA = await app.inject({ url: `/v1/profiles/${profileId}/seerr/connection` })
+    const statusB = await app.inject({ url: `/v1/profiles/${secondProfileId}/seerr/connection` })
+    expect(statusA.json()).toEqual({ state: "ready-for-read", canUnlink: true })
+    expect(statusB.json()).toEqual({ state: "no-request-permission", canUnlink: true })
+    expect(statusA.body).not.toContain(sessionCookie)
+    expect(statusA.body).not.toContain(mappedSeerrUserId)
+
+    const unlinkedA = await app.inject({
+      method: "DELETE",
+      url: `/v1/profiles/${profileId}/seerr/connection`,
+    })
+    expect(unlinkedA.statusCode).toBe(200)
+    expect(unlinkedA.json()).toEqual({ state: "profile-unlinked", canUnlink: false })
+    expect(unlinkProfile).toHaveBeenCalledExactlyOnceWith(profileId)
+
+    const statusAfterUnlinkA = await app.inject({ url: `/v1/profiles/${profileId}/seerr/connection` })
+    const statusAfterUnlinkB = await app.inject({ url: `/v1/profiles/${secondProfileId}/seerr/connection` })
+    expect(statusAfterUnlinkA.json()).toEqual({ state: "profile-unlinked", canUnlink: false })
+    expect(statusAfterUnlinkB.json()).toEqual({ state: "no-request-permission", canUnlink: true })
+
+    allowed.mockResolvedValueOnce(false)
+    const deniedUnlinkB = await app.inject({
+      method: "DELETE",
+      url: `/v1/profiles/${secondProfileId}/seerr/connection`,
+    })
+    expect(deniedUnlinkB.statusCode).toBe(403)
+    expect(unlinkProfile).toHaveBeenCalledOnce()
+    expect(unlinkProfile).toHaveBeenCalledWith(profileId)
+  })
+
   it("keeps the experimental route absent unless a server-side reader is injected", async () => {
     const app = Fastify()
     await app.register(sensible)
     registerSeerrSessionRoutes(app, { auth: {} as Auth, db: {} as Database } as RouteContext)
     apps.push(app)
     const response = await app.inject({ url: `/v1/profiles/${profileId}/seerr/requests` })
+    const connection = await app.inject({ url: `/v1/profiles/${profileId}/seerr/connection` })
     expect(response.statusCode).toBe(404)
+    expect(connection.statusCode).toBe(404)
   })
 
   it("hides a mismatched upstream session behind an unavailable state", async () => {
