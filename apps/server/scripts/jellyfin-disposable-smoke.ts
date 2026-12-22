@@ -623,8 +623,11 @@ try {
 
     const actualOrigin = await browseAuthServer.listen({ port: authPort, host: "127.0.0.1" })
     const rootResponse = await fetch(`${actualOrigin}/`, { signal: AbortSignal.timeout(5_000) }).catch(() => undefined)
-    if (!rootResponse?.ok || !(await rootResponse.text()).includes("<div id=\"root\">")) {
-      throw new Error("The ordinary production-built Streamspace web entry did not load alongside the test page.")
+    const rootHtml = rootResponse ? await rootResponse.text() : ""
+    if (!rootResponse?.ok || !rootHtml.includes('id="root"')) {
+      throw new Error(
+        `The ordinary production-built Streamspace web entry did not load (HTTP ${rootResponse?.status ?? "no response"}; ${rootHtml.length} HTML bytes; mount ${rootHtml.includes('id="root"') ? "present" : "missing"}).`,
+      )
     }
     await runWithInheritedOutput(
       process.execPath,
