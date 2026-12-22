@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   backup-restore:
-    if: \${{ github.repository == 'toby-sym/streamspace' && github.ref == 'refs/heads/feature/postgres-backup-restore-review' }}
+    if: ${{ github.repository == 'toby-sym/streamspace' && github.ref == 'refs/heads/feature/postgres-backup-restore-review' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
