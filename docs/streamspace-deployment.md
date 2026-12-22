@@ -572,6 +572,87 @@ import coverage; it is not an end-to-end UI export/import test.
   and integrate into `main` after review. Never merge upstream automation or
   publish to upstream-owned targets.
 
+
+## Read-only Compose/PostgreSQL handoff preflight
+
+This review branch is based on release `aba90655a309b26f1c4a9cddff3a39f8ab8dd30a`.
+Its root `compose.yaml` is byte-identical to that release baseline. The
+candidate adds only this preflight, its tests, this runbook section, and a
+branch-scoped disposable check. It does not change Compose, application
+services, Streaming behavior, Fire TV workflows, or live configuration.
+
+Before any separately approved Compose change, use this ordered checklist:
+
+1. In Coolify, read the resource details and record the exact repository
+   `toby-sym/streamspace`, branch `release`, base directory `/`, and Compose
+   Location `/compose.yaml`. Confirm the current deployment is still based on
+   that release and identify its running server container. This record is not
+   an independent verification of the live Coolify settings; stop if the
+   resource differs or cannot be identified.
+2. Back up the database and secret-store values using the existing
+   [backup procedure](#backups-and-restore). Keep the dump encrypted and
+   off-host. Verify it in a distinct disposable database volume; listing the
+   archive alone does not prove it can be restored. Never test a restore over
+   the running volume.
+3. From the running server container, identify the single Postgres container
+   in the same Compose project and inspect only labels, state, and mounts:
+   ```bash
+   SERVER_CONTAINER_ID="<server-container-id>"
+   PROJECT="$(docker inspect --format '{{ index .Config.Labels "com.docker.compose.project" }}' "$SERVER_CONTAINER_ID")"
+   mapfile -t postgres_ids < <(docker ps --all --quiet \
+     --filter "label=com.docker.compose.project=$PROJECT" \
+     --filter "label=com.docker.compose.service=postgres")
+   test "${#postgres_ids[@]}" -eq 1
+   POSTGRES_CONTAINER_ID="${postgres_ids[0]}"
+   docker inspect --format '{{.State.Status}} {{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Type}} {{.Name}} {{.Source}}{{end}}{{end}}' "$POSTGRES_CONTAINER_ID"
+   ```
+   Require a running Postgres service and exactly one named volume mounted at
+   `/var/lib/postgresql/data`. Do not inspect or print container environment.
+   Confirm the reported volume's backing filesystem with `findmnt -T` and
+   `stat`, using the mount source printed above. Compare it to the expected
+   host storage. If the server or Postgres container is ambiguous, stopped, or
+   uses an unexpected bind/anonymous mount, stop.
+4. Run the read-only guard from this review checkout, with the candidate at the
+   exact root Compose path `compose.yaml`. If Compose interpolation needs the
+   resource's private environment file, provide its path without printing its
+   contents:
+   ```bash
+   python3 scripts/preflight_coolify_volume_handoff.py \
+     --current-container "$POSTGRES_CONTAINER_ID" \
+     --candidate compose.yaml \
+     --env-file "$COOLIFY_COMPOSE_ENV_FILE"
+   ```
+   The guard reads Docker labels and mount metadata, resolves Compose config,
+   and inspects whether the resolved named volume already exists. It does not
+   create, stop, or change containers or volumes. Proceed only on its explicit
+   pass. It refuses new or different volumes, wrong-project volume mappings,
+   bind/anonymous mounts, stopped Postgres, and ambiguous container selection.
+   A refusal means stop; do not try guessed volume names or another project.
+5. On a separately authorized disposable candidate, verify the marker round
+   trip before considering any real handoff: write a synthetic marker to the
+   disposable Postgres, switch between baseline and candidate definitions
+   under the same Compose project, and confirm the same marker is readable
+   after each switch. Then verify that an existing volume from a second
+   disposable project is refused. The branch workflow runs this against the
+   release root `compose.yaml`; it is not a check of Toby's host or live
+   volume.
+
+For rollback, do not delete volumes. Stop app writes, restore Coolify to the
+last known-good release commit with base directory `/` and Compose Location
+`/compose.yaml`, then verify Postgres is attached to the same named volume
+and the web route and API are healthy. Keep existing secrets. If the new
+application revision ran an incompatible migration, first preserve the failed
+state, then restore the matching verified database backup as an explicit
+recovery operation before reopening the app. Do not roll back binaries alone
+across an irreversible migration.
+
+The hosted review check proves the script's matching/mismatch safeguards and
+that a synthetic Postgres marker survives a same-project baseline→candidate→
+baseline round trip on GitHub's disposable runner. It does not prove the
+Coolify resource's current branch/path, live container identity, host volume
+name, backing disk or permissions, backup restorability, or a deployment.
+Nothing in this review branch changes release or deploys.
+
 ## References
 
 - [Coolify Compose applications](https://coolify.io/docs/applications/builds/docker-compose)
