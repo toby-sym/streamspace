@@ -576,19 +576,26 @@ import coverage; it is not an end-to-end UI export/import test.
 ## Read-only Compose/PostgreSQL handoff preflight
 
 This review branch is based on release `aba90655a309b26f1c4a9cddff3a39f8ab8dd30a`.
-Its root `compose.yaml` is byte-identical to that release baseline. The
-candidate adds only this preflight, its tests, this runbook section, and a
-branch-scoped disposable check. It does not change Compose, application
-services, Streaming behavior, Fire TV workflows, or live configuration.
+Its root `compose.yaml` is byte-identical to the release baseline. The only
+trial definition is `compose.coolify.jellyfin-trial.yaml`, and it is an
+operator-controlled candidate path on this review branch only. Coolify's
+current release path remains branch `release`, base directory `/`, Compose
+Location `/compose.yaml`. Pushing or checking this branch does not select the
+trial file or change Coolify.
 
-Before any separately approved Compose change, use this ordered checklist:
+The mapped Jellyfin Library is browse-only. It has no player route or media URL,
+and Seerr writes remain disabled. The root release Compose and Fire TV
+publication workflows are unchanged. Do not switch the live resource to this
+candidate as part of review or CI.
+
+Before any separately authorized Compose change, use this ordered checklist:
 
 1. In Coolify, read the resource details and record the exact repository
    `toby-sym/streamspace`, branch `release`, base directory `/`, and Compose
    Location `/compose.yaml`. Confirm the current deployment is still based on
    that release and identify its running server container. This record is not
-   an independent verification of the live Coolify settings; stop if the
-   resource differs or cannot be identified.
+   an independent verification of live settings; stop if the resource differs
+   or cannot be identified.
 2. Back up the database and secret-store values using the existing
    [backup procedure](#backups-and-restore). Keep the dump encrypted and
    off-host. Verify it in a distinct disposable database volume; listing the
@@ -609,49 +616,52 @@ Before any separately approved Compose change, use this ordered checklist:
    Require a running Postgres service and exactly one named volume mounted at
    `/var/lib/postgresql/data`. Do not inspect or print container environment.
    Confirm the reported volume's backing filesystem with `findmnt -T` and
-   `stat`, using the mount source printed above. Compare it to the expected
-   host storage. If the server or Postgres container is ambiguous, stopped, or
-   uses an unexpected bind/anonymous mount, stop.
-4. Run the read-only guard from this review checkout, with the candidate at the
-   exact root Compose path `compose.yaml`. If Compose interpolation needs the
-   resource's private environment file, provide its path without printing its
-   contents:
+   `stat`, using the mount source printed above. Compare it to expected host
+   storage. If the server or Postgres container is ambiguous, stopped, or uses
+   an unexpected bind/anonymous mount, stop.
+4. Run the read-only guard from this review checkout against both files, using
+   the private environment file only for Compose interpolation. Do not print
+   that file:
    ```bash
    python3 scripts/preflight_coolify_volume_handoff.py \
      --current-container "$POSTGRES_CONTAINER_ID" \
      --candidate compose.yaml \
      --env-file "$COOLIFY_COMPOSE_ENV_FILE"
+   python3 scripts/preflight_coolify_volume_handoff.py \
+     --current-container "$POSTGRES_CONTAINER_ID" \
+     --candidate compose.coolify.jellyfin-trial.yaml \
+     --env-file "$COOLIFY_COMPOSE_ENV_FILE"
    ```
-   The guard reads Docker labels and mount metadata, resolves Compose config,
-   and inspects whether the resolved named volume already exists. It does not
-   create, stop, or change containers or volumes. Proceed only on its explicit
-   pass. It refuses new or different volumes, wrong-project volume mappings,
-   bind/anonymous mounts, stopped Postgres, and ambiguous container selection.
-   A refusal means stop; do not try guessed volume names or another project.
-5. On a separately authorized disposable candidate, verify the marker round
-   trip before considering any real handoff: write a synthetic marker to the
-   disposable Postgres, switch between baseline and candidate definitions
-   under the same Compose project, and confirm the same marker is readable
-   after each switch. Then verify that an existing volume from a second
-   disposable project is refused. The branch workflow runs this against the
-   release root `compose.yaml`; it is not a check of Toby's host or live
-   volume.
+   The second command also needs the candidate's `STREAMSPACE_MEDIA_ROOT`
+   interpolation value. It resolves Compose and inspects the existing named
+   volume without creating, stopping, or changing resources. Proceed only if
+   both commands pass against the same current Postgres container. A refusal
+   means stop; do not guess volume names or try another project.
+5. For the disposable marker check, use only a fresh isolated project. The
+   branch-only workflow starts the release baseline Postgres, runs the guard
+   against the actual `compose.coolify.jellyfin-trial.yaml`, writes a synthetic
+   marker, starts only the candidate's Postgres service under the same project,
+   and verifies the marker survives a return to baseline. It also creates a
+   separate disposable project's existing volume and confirms the guard
+   refuses that wrong-project volume. This does not start the candidate's web,
+   server, or Jellyfin services.
 
 For rollback, do not delete volumes. Stop app writes, restore Coolify to the
 last known-good release commit with base directory `/` and Compose Location
 `/compose.yaml`, then verify Postgres is attached to the same named volume
-and the web route and API are healthy. Keep existing secrets. If the new
-application revision ran an incompatible migration, first preserve the failed
-state, then restore the matching verified database backup as an explicit
-recovery operation before reopening the app. Do not roll back binaries alone
-across an irreversible migration.
+and the web route and API are healthy. Keep existing secrets. If a future
+candidate runs an incompatible migration, preserve the failed state and restore
+the matching verified database backup as an explicit recovery operation before
+reopening the app. Do not roll back binaries alone across an irreversible
+migration.
 
-The hosted review check proves the script's matching/mismatch safeguards and
-that a synthetic Postgres marker survives a same-project baseline→candidate→
-baseline round trip on GitHub's disposable runner. It does not prove the
-Coolify resource's current branch/path, live container identity, host volume
-name, backing disk or permissions, backup restorability, or a deployment.
-Nothing in this review branch changes release or deploys.
+The hosted checks prove the profile-authenticated mapped browse path and
+browse-only UI against disposable Jellyfin, the existing browser Streaming
+smoke against synthetic media, Compose volume-resolution and marker behavior
+on GitHub's disposable runner, and the preflight's match/refusal cases. They do
+not verify Coolify's current branch/path, live container identity, actual host
+volume or backing disk, media mount/permissions, backup restorability, or a
+production deployment. None of those live checks or actions is included here.
 
 ## References
 
