@@ -61,10 +61,12 @@ class DevToolsPage {
   pending = new Map()
   mediaResponses = []
   networkFailures = []
+  loadEventCount = 0
   constructor(socket) {
     this.socket = socket
     socket.addEventListener("message", (event) => {
       const message = JSON.parse(event.data)
+      if (message.method === "Page.loadEventFired") this.loadEventCount += 1
       if (message.method === "Network.responseReceived" && message.params.response.url.includes("/private/jellyfin/")) {
         this.mediaResponses.push(message.params.response.status)
       }
@@ -101,6 +103,14 @@ class DevToolsPage {
       await new Promise((resolve) => setTimeout(resolve, 200))
     }
     throw new Error(`Timed out waiting for ${label}.`)
+  }
+  async waitForLoadAfter(previousCount, label, timeout = 10_000) {
+    const deadline = Date.now() + timeout
+    while (Date.now() < deadline) {
+      if (this.loadEventCount > previousCount) return
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    throw new Error(`Timed out waiting for browser navigation to finish (${label}).`)
   }
 }
 
@@ -241,8 +251,10 @@ try {
 
     const reloadLibrary = async (id) => {
       const path = `/dev/private-jellyfin-library-smoke.html?profileId=${encodeURIComponent(id)}`
+      const priorLoadEvents = page.loadEventCount
       const navigation = await page.send("Page.navigate", { url: new URL(path, origin).toString() })
       if (navigation.errorText) throw new Error("Chromium could not reload the private Library smoke page.")
+      await page.waitForLoadAfter(priorLoadEvents, path)
       const expectedPage = new URL(path, origin).toString()
       await page.waitFor(`document.readyState === 'complete' && performance.getEntriesByType('navigation')[0]?.name === ${JSON.stringify(expectedPage)} && typeof window.startPrivateJellyfinLibrarySmoke === 'function'`, "the fully loaded profile-specific Library page")
       const active = await page.evaluate(`(async () => {
