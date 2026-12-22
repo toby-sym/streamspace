@@ -83,14 +83,14 @@ jobs:
             --candidate "$media"
           negative="$RUNNER_TEMP/compose-volume-handoff-new-volume.yaml"
           python3 - "$media" "$negative" <<'PY'
-import pathlib
-import sys
-source = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
-changed = source.replace("streamspace-postgres", "streamspace-postgres-preflight-negative")
-if changed == source or changed.count("streamspace-postgres-preflight-negative") < 2:
-    raise SystemExit("Could not prepare the disposable wrong-volume fixture.")
-pathlib.Path(sys.argv[2]).write_text(changed, encoding="utf-8")
-PY
+          import pathlib
+          import sys
+          source = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+          changed = source.replace("streamspace-postgres", "streamspace-postgres-preflight-negative")
+          if changed == source or changed.count("streamspace-postgres-preflight-negative") < 2:
+              raise SystemExit("Could not prepare the disposable wrong-volume fixture.")
+          pathlib.Path(sys.argv[2]).write_text(changed, encoding="utf-8")
+          PY
           refusal="$RUNNER_TEMP/volume-preflight-refusal.txt"
           if python3 scripts/preflight_coolify_volume_handoff.py \
             --current-container "$current_postgres" \
