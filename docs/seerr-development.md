@@ -41,22 +41,52 @@ server route and `SeerrClient` remain read-only and do not advertise mock mode,
 so the request controls are absent in ordinary Streamspace. This is not a real
 Seerr submission implementation.
 
-Do not add an external write call until identity and authorization are designed
-end to end. Official Seerr API docs say request creation requires `REQUEST`,
-and administrators or users with Auto-Approve can have requests approved
-automatically. The create request endpoint accepts a TV season list and can
-return `409` for a duplicate, `403` for permission/quota, or `202` when no
-eligible seasons remain. Its API-key middleware defaults API-key calls to the
-administrator identity; `X-API-User` can override that identity. Therefore a
-server-held administrator key is not a safe substitute for a mapped profile's
-authorized Seerr identity. A production design still needs an explicit,
-owner-authorized profile mapping, Seerr permission/quota enforcement under the
-correct user, duplicate and ambiguous-write handling, and no automatic retry
-after an unknown write outcome. Do not pass an API key, user ID, base URL, or
-request ownership from the browser.
+## Default-off request boundary
 
-References: [create request](https://docs.seerr.dev/api/create-new-request/),
+`SeerrSessionRequestBoundary` is an injectable server-side boundary for
+testing the authorization checks needed before a future request route. It is
+not registered in normal app startup, and its constructor defaults to disabled.
+When disabled, it returns `disabled` before resolving a profile or making a
+network call. The enabled path is tested with an injected fake transport only;
+these tests do not call a real Seerr service.
+
+The boundary requires a server-resolved profile grant with a Seerr user ID and
+that user's session cookie. Before a single POST, it calls the pinned Seerr
+`/api/v1/auth/me` using that cookie and verifies the returned identity matches
+the grant. It requires a non-admin session with a positive permission for the
+requested media kind: `REQUEST` or `REQUEST_MOVIE` for a movie, and
+`REQUEST` or `REQUEST_TV` for a series. Missing, expired, mismatched,
+malformed, or administrator identities fail closed. The request body is
+allowlisted to media type, media ID, and explicitly selected season numbers;
+it does not accept a Seerr user ID, API key, 4K mode, quota override, service,
+profile, root folder, or tags from the caller. The user's own Seerr session
+remains the authorization context, so Seerr still applies its quotas,
+duplicate check, auto-approval behavior, and downstream availability rules.
+
+A request is attempted once. A 409 is surfaced as a duplicate; any ambiguous
+transport or upstream result is reported as `outcome-unknown` and is never
+retried. This prevents duplicate submissions but does not provide a production
+idempotency guarantee. There is no UI, live route, account-link storage,
+session refresh, real submission, or production configuration. A real
+integration still requires a separate owner-approved profile linking and
+session lifecycle design, and an explicit decision about Seerr's
+auto-approval policy. Do not enable this boundary in production by merely
+changing its constructor flag.
+
+The pinned provider behavior was checked against Seerr v3.5.2 source. Its
+`/api/v1/auth/me` returns the user serialization, including `permissions`.
+The request endpoint executes with the authenticated session user and checks
+the relevant movie or TV request permission and quota. Seerr's generic
+permission helper treats ADMIN as an override, which is why this boundary
+rejects admin sessions rather than relying on that override. The API-key
+middleware instead defaults to administrator ID 1 and allows identity
+override via `X-API-User`; a shared server key is not used here.
+
+Official references: [create request](https://docs.seerr.dev/api/create-new-request/),
 [per-user quotas](https://docs.seerr.dev/api/get-quotas-for-a-specific-user/),
 [per-user requests and statuses](https://docs.seerr.dev/api/get-requests-for-a-specific-user/),
-[Seerr API authentication](https://docs.seerr.dev/api/seerr-api/), and the
-[official API-key middleware](https://github.com/seerr-team/seerr/blob/develop/server/middleware/auth.ts).
+[Seerr API authentication](https://docs.seerr.dev/api/seerr-api/),
+[Seerr v3.5.2 request route](https://github.com/seerr-team/seerr/blob/v3.5.2/server/routes/request.ts),
+[Seerr v3.5.2 auth route](https://github.com/seerr-team/seerr/blob/v3.5.2/server/routes/auth.ts),
+[Seerr v3.5.2 permission definitions](https://github.com/seerr-team/seerr/blob/v3.5.2/server/lib/permissions.ts),
+and the [official API-key middleware](https://github.com/seerr-team/seerr/blob/v3.5.2/server/middleware/auth.ts).
