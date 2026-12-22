@@ -724,6 +724,9 @@ try {
       if (afterRevocation.status !== 401 || forwardedRanges !== publicBaseline + 4) {
         throw new Error("A later Range request was forwarded after profile-grant revocation")
       }
+      // The authenticated browser resume phase reuses this disposable profile.
+      // Restore the test-only grant after proving revocation was enforced.
+      profileGrants.set(profileTwoId, { userId: secondOwnerGrant.id, accessToken: secondOwnerGrant.token })
 
       console.log("PASS: logout and profile-grant revocation denied subsequent Range requests without another Jellyfin call.")
 
