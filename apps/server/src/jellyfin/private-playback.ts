@@ -307,7 +307,7 @@ export function registerPrivateJellyfinPlaybackRoutes(
         !user.sessionId ||
         !(await context.playback.isActiveProfile(user.sessionId, profileId))
       ) return reply.forbidden()
-      const videoId = `jellyfin:${itemId}`
+      const videoId = itemId
       const [item] = await context.db
         .select()
         .from(watchProgress)
@@ -361,7 +361,7 @@ export function registerPrivateJellyfinPlaybackRoutes(
       if (!Number.isFinite(timestamp) || timestamp > Date.now() + 60_000) {
         return reply.code(400).send({ state: "invalid-checkpoint" })
       }
-      const videoId = `jellyfin:${itemId}`
+      const videoId = itemId
       const [existing] = await context.db
         .select()
         .from(watchProgress)
