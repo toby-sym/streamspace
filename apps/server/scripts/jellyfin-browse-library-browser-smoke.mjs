@@ -190,12 +190,16 @@ try {
   ) {
     throw new Error("Mapped Library API did not return safe title metadata without URL or credential fields.")
   }
+  const mappedApiHasExternalUrl = /https?:\\/\\//i.test(mappedApi.body)
   const mappedUi = await page.evaluate(`({
     text: document.body.innerText,
     hasVideo: Boolean(document.querySelector("video")),
     hasPlay: [...document.querySelectorAll("button")].some((button) => /play/i.test(button.innerText)),
-    /https?:\/\//i.test(mappedApi.body) ||
-    hasStreamRequest: performance.getEntriesByType("resource").some((entry) => /\\/(?:Videos|videos)\\/|\\/stream(?:\\?|$)/i.test(entry.name))
+    hasExternalUrl: ${mappedApiHasExternalUrl},
+    hasStreamRequest: performance.getEntriesByType("resource").some((entry) => {
+      const path = new URL(entry.name).pathname.toLowerCase()
+      return path.includes("/videos/") || path.includes("/stream")
+    })
   })`)
   if (mappedUi.hasVideo || mappedUi.hasPlay || mappedUi.hasExternalUrl || mappedUi.hasStreamRequest) {
     throw new Error("Browse-only Library rendered a playback control, media URL, video element, or media request.")
