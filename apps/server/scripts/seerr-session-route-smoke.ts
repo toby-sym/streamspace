@@ -122,16 +122,17 @@ try {
   const encryptionKey = randomBytes(32)
   const authEmail = `seerr-browser-${randomUUID()}@example.test`
   const authPassword = randomBytes(24).toString("base64url")
-  const authOrigin = "https://127.0.0.1:4173"
+  const authUrl = "https://127.0.0.1:4174"
+  const webOrigin = "https://127.0.0.1:4173"
   const auth = createAuth(
     database.db,
     {
       databaseUrl: postgres.getConnectionUri(),
       authSecret: randomBytes(32).toString("base64url"),
-      authUrl: authOrigin,
+      authUrl,
       addonEncryptionKey: encryptionKey,
-      webOrigin: authOrigin,
-      port: 4173,
+      webOrigin,
+      port: 4174,
       bootstrapMode: "manual",
       trustProxy: false,
     } as Config,
@@ -248,8 +249,8 @@ try {
     const authHeaders = fromNodeHeaders(request.headers)
     // The disposable API listener uses a random internal port behind Vite;
     // mirror the fixed public test origin that Better Auth validates.
-    authHeaders.set("host", new URL(authOrigin).host)
-    const response = await auth.handler(new Request(new URL(request.url, authOrigin), {
+    authHeaders.set("host", new URL(authUrl).host)
+    const response = await auth.handler(new Request(new URL(request.url, authUrl), {
       method: request.method,
       headers: authHeaders,
       body,
@@ -269,7 +270,7 @@ try {
   } as RouteContext)
   apps.push(app)
 
-  const apiOrigin = await app.listen({ host: "127.0.0.1", port: 0 })
+  const apiOrigin = await app.listen({ host: "127.0.0.1", port: 4174 })
   stage = "disposable Better Auth browser session"
   const signInBodyBytes = Buffer.from(JSON.stringify({ email: authEmail, password: authPassword }))
   const signIn = await new Promise<{
@@ -281,7 +282,7 @@ try {
       method: "POST",
       ca: tlsCert,
       headers: {
-        origin: authOrigin,
+        origin: webOrigin,
         "content-type": "application/json",
         "content-length": String(signInBodyBytes.length),
       },
