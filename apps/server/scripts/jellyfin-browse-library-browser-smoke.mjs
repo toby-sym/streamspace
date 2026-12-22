@@ -55,6 +55,8 @@ class DevToolsPage {
   nextId = 0
   pending = new Map()
   requestPaths = []
+  scriptResponses = []
+  scriptFailures = []
   constructor(socket) {
     this.socket = socket
     socket.addEventListener("message", (event) => {
@@ -63,6 +65,21 @@ class DevToolsPage {
         try {
           this.requestPaths.push(new URL(message.params.request.url).pathname)
         } catch {}
+      }
+      if (message.method === "Network.responseReceived" && message.params.type === "Script") {
+        try {
+          this.scriptResponses.push({
+            path: new URL(message.params.response.url).pathname,
+            status: message.params.response.status,
+            mime: message.params.response.mimeType,
+          })
+        } catch {}
+      }
+      if (message.method === "Network.loadingFailed" && message.params.type === "Script") {
+        this.scriptFailures.push({
+          path: this.requestPaths[message.params.requestId] ?? "script",
+          reason: message.params.errorText,
+        })
       }
       if (message.id === undefined) return
       const pending = this.pending.get(message.id)
@@ -147,7 +164,11 @@ try {
     window.showJellyfinBrowseProfile(${JSON.stringify(profileId)})
     return true
   })()`)
-  if (!await mount(mappedProfileId)) throw new Error("The production-built React Library fixture did not expose its test-only mount hook.")
+  if (!await mount(mappedProfileId)) {
+    throw new Error(
+      `The production-built React Library fixture did not expose its test-only mount hook (scripts ${[...document.querySelectorAll("script")].map((script) => new URL(script.src, location.href).pathname).join(",") || "none"}; loaded ${JSON.stringify(page.scriptResponses)}; failures ${JSON.stringify(page.scriptFailures)}).`,
+    )
+  }
   await page.waitFor(`document.body.innerText.includes("Profile A Fixture") && document.body.innerText.includes("Browse only")`, "the mapped Jellyfin title in the React Library")
   const mappedApi = await page.evaluate(`(async () => {
     const response = await fetch("/v1/profiles/${mappedProfileId}/jellyfin/library", { credentials: "include" })
