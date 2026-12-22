@@ -1,17 +1,22 @@
 import { randomBytes, randomUUID } from "node:crypto"
-import { mkdtemp, mkdir, rm, copyFile, writeFile } from "node:fs/promises"
+import { mkdtemp, mkdir, rm, copyFile, writeFile, readFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { spawn } from "node:child_process"
+import { createServer as createNetServer } from "node:net"
 import { setTimeout as delay } from "node:timers/promises"
 import Fastify, { type FastifyInstance } from "fastify"
 import sensible from "@fastify/sensible"
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql"
 import { migrate } from "drizzle-orm/node-postgres/migrator"
-import type { Auth } from "../src/auth.js"
+import { createAuth, type Auth } from "../src/auth.js"
+import { DEFAULT_AUTH_SETTINGS } from "../src/instance-auth.js"
 import { createDatabase } from "../src/db/index.js"
-import { householdMembers, households, profiles, users, watchProgress } from "../src/db/schema.js"
+import { accounts, householdMembers, households, profiles, users, watchProgress } from "../src/db/schema.js"
+import { hashPassword } from "better-auth/crypto"
+import { fromNodeHeaders } from "better-auth/node"
+import type { Config } from "../src/config.js"
 import type { RouteContext } from "../src/route-modules/context.js"
 import { registerProgressRoutes } from "../src/route-modules/progress-routes.js"
 import { registerProgressSyncRoutes } from "../src/route-modules/progress-sync-routes.js"
@@ -28,11 +33,24 @@ let containerCreated = false
 let postgresContainer: StartedPostgreSqlContainer | undefined
 let progressDatabase: ReturnType<typeof createDatabase> | undefined
 let progressServer: FastifyInstance | undefined
+let browseAuthServer: FastifyInstance | undefined
 
 const profileOneId = randomUUID()
 const profileTwoId = randomUUID()
 const profileThreeId = randomUUID()
 const progressApiToken = randomBytes(32).toString("base64url")
+
+async function reserveLoopbackPort(): Promise<number> {
+  const server = createNetServer()
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject)
+    server.listen(0, "127.0.0.1", () => resolve())
+  })
+  const address = server.address()
+  if (!address || typeof address === "string") throw new Error("Could not reserve a disposable auth port")
+  await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()))
+  return address.port
+}
 
 function run(command: string, args: string[], options: { quiet?: boolean } = {}): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -103,6 +121,7 @@ const baseUrl = `http://127.0.0.1:${port}`
 
 async function cleanup(): Promise<void> {
   await progressServer?.close().catch(() => undefined)
+  await browseAuthServer?.close().catch(() => undefined)
   await progressDatabase?.pool.end().catch(() => undefined)
   await postgresContainer?.stop().catch(() => undefined)
   if (containerCreated) await run("docker", ["rm", "--force", container], { quiet: true }).catch(() => undefined)
@@ -459,6 +478,170 @@ try {
     }
     console.log(`PASS PostgreSQL resume: two authorized fixture profiles retained separate checkpoints (${Math.round(firstProfilePosition / 1000)}s and ${Math.round(secondProfilePosition / 1000)}s) after browser reload.`)
   }
+
+  if (process.env.STREAMSPACE_JELLYFIN_REACT_LIBRARY_SMOKE === "1") {
+    console.log("Starting the production-built browse-only React Library with real Better Auth and the disposable Jellyfin service.")
+    postgresContainer = await new PostgreSqlContainer("postgres:16-alpine").start()
+    progressDatabase = createDatabase(postgresContainer.getConnectionUri())
+    await migrate(progressDatabase.db, { migrationsFolder: new URL("../drizzle", import.meta.url).pathname })
+
+    const ownerId = randomUUID()
+    const outsiderId = randomUUID()
+    const ownerHouseholdId = randomUUID()
+    const outsiderHouseholdId = randomUUID()
+    const ownerEmail = "browse-smoke-owner@example.test"
+    const outsiderEmail = "browse-smoke-outsider@example.test"
+    const ownerPassword = randomBytes(24).toString("base64url")
+    const outsiderPassword = randomBytes(24).toString("base64url")
+    await progressDatabase.db.insert(users).values([
+      { id: ownerId, name: "Browse Smoke Owner", email: ownerEmail, role: "owner" },
+      { id: outsiderId, name: "Browse Smoke Outsider", email: outsiderEmail, role: "member" },
+    ])
+    await progressDatabase.db.insert(households).values([
+      { id: ownerHouseholdId, name: "Browse Smoke Owner Household" },
+      { id: outsiderHouseholdId, name: "Browse Smoke Outsider Household" },
+    ])
+    await progressDatabase.db.insert(householdMembers).values([
+      { householdId: ownerHouseholdId, userId: ownerId, role: "owner" },
+      { householdId: outsiderHouseholdId, userId: outsiderId, role: "owner" },
+    ])
+    await progressDatabase.db.insert(profiles).values([
+      { id: profileOneId, householdId: ownerHouseholdId, name: "Mapped Fixture Profile" },
+      { id: profileThreeId, householdId: ownerHouseholdId, name: "Unlinked Fixture Profile" },
+      { id: profileTwoId, householdId: outsiderHouseholdId, name: "Foreign Fixture Profile" },
+    ])
+    await progressDatabase.db.insert(accounts).values([
+      {
+        id: randomUUID(),
+        accountId: ownerId,
+        providerId: "credential",
+        userId: ownerId,
+        password: await hashPassword(ownerPassword),
+      },
+      {
+        id: randomUUID(),
+        accountId: outsiderId,
+        providerId: "credential",
+        userId: outsiderId,
+        password: await hashPassword(outsiderPassword),
+      },
+    ])
+
+    const authPort = await reserveLoopbackPort()
+    const authOrigin = `https://127.0.0.1:${authPort}`
+    const authConfig: Config = {
+      databaseUrl: postgresContainer.getConnectionUri(),
+      authSecret: randomBytes(32).toString("base64url"),
+      authUrl: authOrigin,
+      addonEncryptionKey: randomBytes(32),
+      webOrigin: authOrigin,
+      port: authPort,
+      bootstrapMode: "manual",
+      trustProxy: false,
+    }
+    const auth = createAuth(progressDatabase.db, authConfig, DEFAULT_AUTH_SETTINGS, { hasExistingUsers: true })
+    const privateKeyPath = join(directory, "browse-auth.key")
+    const privateCertPath = join(directory, "browse-auth.crt")
+    await run("openssl", [
+      "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+      "-keyout", privateKeyPath, "-out", privateCertPath, "-days", "1",
+      "-subj", "/CN=127.0.0.1",
+      "-addext", "subjectAltName=IP:127.0.0.1,DNS:localhost",
+    ], { quiet: true })
+    const privateKey = await readFile(privateKeyPath)
+    const privateCert = await readFile(privateCertPath)
+
+    browseAuthServer = Fastify({ https: { key: privateKey, cert: privateCert } })
+    await browseAuthServer.register(sensible)
+    const profileAdapter = new JellyfinLibraryAdapter(
+      baseUrl,
+      folderA,
+      async (profileId) => profileId === profileOneId
+        ? { userId: profileA.id, accessToken: profileA.token }
+        : null,
+    )
+    registerJellyfinRoutes(browseAuthServer, {
+      auth,
+      db: progressDatabase.db,
+      jellyfin: profileAdapter,
+    } as RouteContext)
+
+    const distDirectory = join(fileURLToPath(new URL("../../web/dist/", import.meta.url)))
+    async function serveBuiltAsset(assetPath: string, reply: any) {
+      if (!assetPath || !/^[A-Za-z0-9._/-]+$/.test(assetPath) || assetPath.split("/").includes("..")) {
+        return reply.notFound()
+      }
+      let body: Buffer
+      try {
+        body = await readFile(join(distDirectory, assetPath))
+      } catch {
+        return reply.notFound()
+      }
+      const contentType = assetPath.endsWith(".js")
+        ? "text/javascript; charset=utf-8"
+        : assetPath.endsWith(".css")
+          ? "text/css; charset=utf-8"
+          : assetPath.endsWith(".html")
+            ? "text/html; charset=utf-8"
+            : assetPath.endsWith(".svg")
+              ? "image/svg+xml"
+              : assetPath.endsWith(".woff2")
+                ? "font/woff2"
+                : "application/octet-stream"
+      return reply.header("cache-control", "no-store").type(contentType).send(body)
+    }
+    const appHtml = await readFile(join(distDirectory, "index.html"))
+    const browseHtml = await readFile(join(distDirectory, "dev/jellyfin-browse-library-smoke.html"))
+    browseAuthServer.get("/", async (_request, reply) =>
+      reply.header("cache-control", "no-store").type("text/html").send(appHtml))
+    browseAuthServer.get("/dev/jellyfin-browse-library-smoke.html", async (_request, reply) =>
+      reply.header("cache-control", "no-store").type("text/html").send(browseHtml))
+    browseAuthServer.get("/assets/*", async (request, reply) =>
+      serveBuiltAsset((request.params as { "*": string })["*"], reply))
+
+    browseAuthServer.all("/api/auth/*", async (request, reply) => {
+      const headers = fromNodeHeaders(request.headers)
+      const hasBody = !["GET", "HEAD"].includes(request.method)
+      const body = hasBody
+        ? Buffer.isBuffer(request.body)
+          ? request.body.toString("utf8")
+          : typeof request.body === "string"
+            ? request.body
+            : JSON.stringify(request.body)
+        : undefined
+      const response = await auth.handler(
+        new Request(new URL(request.url, authOrigin), { method: request.method, headers, body }),
+      )
+      reply.code(response.status)
+      response.headers.forEach((value, name) => {
+        if (name !== "set-cookie") reply.header(name, value)
+      })
+      const cookies = response.headers.getSetCookie()
+      if (cookies.length > 0) reply.header("set-cookie", cookies)
+      return reply.send(Buffer.from(await response.arrayBuffer()))
+    })
+
+    const actualOrigin = await browseAuthServer.listen({ port: authPort, host: "127.0.0.1" })
+    const rootResponse = await fetch(`${actualOrigin}/`, { signal: AbortSignal.timeout(5_000) }).catch(() => undefined)
+    if (!rootResponse?.ok || !(await rootResponse.text()).includes("<div id=\"root\">")) {
+      throw new Error("The ordinary production-built Streamspace web entry did not load alongside the test page.")
+    }
+    await runWithInheritedOutput(
+      process.execPath,
+      [fileURLToPath(new URL("./jellyfin-browse-library-browser-smoke.mjs", import.meta.url))],
+      {
+        ...process.env,
+        STREAMSPACE_BROWSE_AUTH_ORIGIN: actualOrigin,
+        STREAMSPACE_BROWSE_AUTH_EMAIL: ownerEmail,
+        STREAMSPACE_BROWSE_AUTH_PASSWORD: ownerPassword,
+        STREAMSPACE_BROWSE_MAPPED_PROFILE_ID: profileOneId,
+        STREAMSPACE_BROWSE_UNLINKED_PROFILE_ID: profileThreeId,
+        STREAMSPACE_BROWSE_FOREIGN_PROFILE_ID: profileTwoId,
+      },
+    )
+    console.log("PASS: test-only real-cookie browser loaded the production-built browse-only React Library against the mapped Jellyfin service.")
+  }
+
 } finally {
   await cleanup()
 }
