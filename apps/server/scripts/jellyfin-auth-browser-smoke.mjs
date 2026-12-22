@@ -249,8 +249,9 @@ try {
     })()`)
     if (unauthorizedB !== 403) throw new Error("An active profile could write progress for a different Streamspace profile.")
 
+    let reloadSequence = 0
     const reloadLibrary = async (id) => {
-      const path = `/dev/private-jellyfin-library-smoke.html?profileId=${encodeURIComponent(id)}`
+      const path = `/dev/private-jellyfin-library-smoke.html?profileId=${encodeURIComponent(id)}&smokeReload=${++reloadSequence}`
       const priorLoadEvents = page.loadEventCount
       const navigation = await page.send("Page.navigate", { url: new URL(path, origin).toString() })
       if (navigation.errorText) throw new Error("Chromium could not reload the private Library smoke page.")
