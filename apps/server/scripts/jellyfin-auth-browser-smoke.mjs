@@ -1,0 +1,208 @@
+import { spawn, spawnSync } from "node:child_process"
+import net from "node:net"
+import { once } from "node:events"
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+
+const origin = process.env.STREAMSPACE_AUTH_BROWSER_ORIGIN
+const email = process.env.STREAMSPACE_AUTH_BROWSER_EMAIL
+const password = process.env.STREAMSPACE_AUTH_BROWSER_PASSWORD
+const profileId = process.env.STREAMSPACE_AUTH_BROWSER_PROFILE_ID
+const itemId = process.env.STREAMSPACE_AUTH_BROWSER_ITEM_ID
+if (![origin, email, password, profileId, itemId].every(Boolean)) {
+  throw new Error("Authenticated browser smoke inputs are incomplete.")
+}
+const mediaPath = `/private/jellyfin/${encodeURIComponent(profileId)}/${encodeURIComponent(itemId)}`
+const browserProfile = mkdtempSync(join(tmpdir(), "streamspace-auth-browser-"))
+
+function findBrowser() {
+  if (process.env.CHROME_BIN) return process.env.CHROME_BIN
+  for (const candidate of ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser"]) {
+    const result = spawnSync("which", [candidate], { encoding: "utf8" })
+    if (result.status === 0) return result.stdout.trim()
+  }
+  throw new Error("Chromium is required for the authenticated browser smoke.")
+}
+
+async function reservePort() {
+  const server = net.createServer()
+  await new Promise((resolve, reject) => {
+    server.once("error", reject)
+    server.listen(0, "127.0.0.1", resolve)
+  })
+  const address = server.address()
+  if (!address || typeof address === "string") throw new Error("Could not reserve a Chromium debugging port.")
+  await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()))
+  return address.port
+}
+
+async function waitForDevTools(port, child) {
+  const deadline = Date.now() + 30_000
+  while (Date.now() < deadline) {
+    if (child.exitCode !== null) throw new Error("Chromium exited before DevTools became ready.")
+    try {
+      const response = await fetch(`http://127.0.0.1:${port}/json/version`)
+      if (response.ok) return
+    } catch {}
+    await new Promise((resolve) => setTimeout(resolve, 200))
+  }
+  throw new Error("Chromium DevTools did not become ready.")
+}
+
+class DevToolsPage {
+  nextId = 0
+  pending = new Map()
+  mediaResponses = []
+  constructor(socket) {
+    this.socket = socket
+    socket.addEventListener("message", (event) => {
+      const message = JSON.parse(event.data)
+      if (message.method === "Network.responseReceived" && message.params.response.url.includes("/private/jellyfin/")) {
+        this.mediaResponses.push(message.params.response.status)
+      }
+      if (message.id === undefined) return
+      const pending = this.pending.get(message.id)
+      if (!pending) return
+      this.pending.delete(message.id)
+      if (message.error) pending.reject(new Error(message.error.message))
+      else pending.resolve(message.result)
+    })
+  }
+  async send(method, params = {}) {
+    const id = ++this.nextId
+    const result = new Promise((resolve, reject) => this.pending.set(id, { resolve, reject }))
+    this.socket.send(JSON.stringify({ id, method, params }))
+    return result
+  }
+  async evaluate(expression) {
+    const result = await this.send("Runtime.evaluate", {
+      expression,
+      awaitPromise: true,
+      returnByValue: true,
+      userGesture: true,
+    })
+    if (result.exceptionDetails) throw new Error("Browser smoke script failed in the page.")
+    return result.result?.value
+  }
+  async waitFor(expression, label, timeout = 20_000) {
+    const deadline = Date.now() + timeout
+    while (Date.now() < deadline) {
+      const ready = await this.evaluate(expression)
+      if (ready) return ready
+      await new Promise((resolve) => setTimeout(resolve, 200))
+    }
+    throw new Error(`Timed out waiting for ${label}.`)
+  }
+}
+
+const chrome = spawn(findBrowser(), [
+  "--headless=new",
+  "--no-sandbox",
+  "--disable-dev-shm-usage",
+  "--autoplay-policy=no-user-gesture-required",
+  "--ignore-certificate-errors",
+  "--no-proxy-server",
+  "--remote-allow-origins=*",
+  `--remote-debugging-port=${await reservePort()}`,
+  `--user-data-dir=${browserProfile}`,
+  "about:blank",
+], { detached: process.platform !== "win32", stdio: "ignore" })
+let page
+let devToolsPort
+try {
+  // The browser is launched with a fixed debug port through the environment-independent
+  // reservation above. Discover the one listener from Chromium's command line below.
+  const args = chrome.spawnargs
+  devToolsPort = Number(args.find((arg) => arg.startsWith("--remote-debugging-port="))?.split("=")[1])
+  if (!Number.isInteger(devToolsPort)) throw new Error("Chromium debugging port was not set.")
+  await waitForDevTools(devToolsPort, chrome)
+  const tabResponse = await fetch(
+    `http://127.0.0.1:${devToolsPort}/json/new?${encodeURIComponent(`${origin}/test-only/browser-session`)}`,
+    { method: "PUT" },
+  )
+  if (!tabResponse.ok) throw new Error("Chromium could not open the private HTTPS fixture page.")
+  const target = await tabResponse.json()
+  const socket = new WebSocket(target.webSocketDebuggerUrl)
+  await once(socket, "open")
+  page = new DevToolsPage(socket)
+  await page.send("Page.enable")
+  await page.send("Network.enable")
+  await page.send("Runtime.enable")
+  await page.waitFor("document.readyState === 'complete'", "the private HTTPS fixture page")
+
+  const signInStatus = await page.evaluate(`(async () => {
+    const response = await fetch('/api/auth/sign-in/email', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email: ${JSON.stringify(email)}, password: ${JSON.stringify(password)} })
+    })
+    if (!response.ok) return response.status
+    if (document.cookie.includes('session_token=')) throw new Error('Session cookie is script-readable')
+    return response.status
+  })()`)
+  if (signInStatus !== 200) throw new Error(`Chromium Better Auth sign-in failed with HTTP ${signInStatus}.`)
+
+  const profileStatus = await page.evaluate(`(async () => {
+    const response = await fetch('/test-only/active-profile/${profileId}', {
+      method: 'POST',
+      credentials: 'include'
+    })
+    return response.status
+  })()`)
+  if (profileStatus !== 204) throw new Error(`Browser session could not select its synthetic profile (HTTP ${profileStatus}).`)
+
+  await page.evaluate(`(() => {
+    const video = document.querySelector('video')
+    video.src = ${JSON.stringify(mediaPath)}
+    return video.play()
+  })()`)
+  await page.waitFor(
+    `(() => { const video = document.querySelector('video'); return video && video.readyState >= 2 && !video.paused && video.videoWidth > 0 && video.currentTime > 0.5 })()`,
+    "Chromium decode and playback from the authenticated Jellyfin fixture",
+    30_000,
+  )
+  const beforeSeek = await page.evaluate("document.querySelector('video').currentTime")
+  await page.evaluate("document.querySelector('video').currentTime = 10")
+  await page.waitFor("document.querySelector('video').currentTime >= 9.5", "authenticated media seek", 10_000)
+  const afterSeek = await page.evaluate("document.querySelector('video').currentTime")
+  if (afterSeek < 9.5 || afterSeek <= beforeSeek + 2) throw new Error("Chromium did not seek the authenticated fixture video.")
+  if (!page.mediaResponses.some((status) => status === 200 || status === 206)) {
+    throw new Error("Chromium did not receive the synthetic media response.")
+  }
+
+  const signOutStatus = await page.evaluate(`(async () => {
+    const response = await fetch('/api/auth/sign-out', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'content-type': 'application/json' },
+      body: '{}'
+    })
+    if (!response.ok) return response.status
+    if (document.cookie.includes('session_token=')) throw new Error('Session cookie remained script-readable after sign-out')
+    return response.status
+  })()`)
+  if (signOutStatus !== 200) throw new Error(`Chromium Better Auth sign-out failed with HTTP ${signOutStatus}.`)
+  const rangeAfterSignOut = await page.evaluate(`(async () => {
+    const response = await fetch(${JSON.stringify(mediaPath)}, {
+      credentials: 'include',
+      headers: { range: 'bytes=0-1023' }
+    })
+    return response.status
+  })()`)
+  if (rangeAfterSignOut !== 401 || !page.mediaResponses.includes(401) || page.mediaResponses.filter((status) => status === 200 || status === 206).length < 1) {
+    throw new Error("Chromium's post-sign-out media request was not denied.")
+  }
+  console.log(`PASS Chromium cookie jar: Better Auth login, decoded Jellyfin fixture, seek (${beforeSeek.toFixed(1)}s → ${afterSeek.toFixed(1)}s), sign-out, and denied subsequent Range.`)
+} finally {
+  try { await page?.socket.close() } catch {}
+  if (chrome.pid) {
+    try {
+      if (process.platform !== "win32") process.kill(-chrome.pid, "SIGTERM")
+      else chrome.kill("SIGTERM")
+    } catch {}
+  }
+  await Promise.race([once(chrome, "exit").catch(() => undefined), new Promise((resolve) => setTimeout(resolve, 5_000))])
+  rmSync(browserProfile, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
+}
