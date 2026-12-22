@@ -6,6 +6,7 @@ import {
   api,
   type SeerrConnectionReadiness,
   type SeerrMockRequestResult,
+  type SeerrOwnRequestList,
   type SeerrRequestPreview,
 } from "../lib/api"
 import { Button } from "./ui/button"
@@ -40,8 +41,18 @@ export function RequestsView({ profileId, profileName }: { profileId: string; pr
     onSuccess: () => {
       queryClient.setQueryData(connectionKey, { state: "profile-unlinked", canUnlink: false })
       queryClient.removeQueries({ queryKey: ["seerr-search", profileId] })
+      queryClient.removeQueries({ queryKey: ["seerr-requests", profileId] })
       setSubmittedQuery("")
     },
+  })
+  const ownRequests = useQuery({
+    queryKey: ["seerr-requests", profileId],
+    enabled: connection.data?.state === "ready-for-read" && !connection.isError,
+    queryFn: () =>
+      api<SeerrOwnRequestList>(
+        `/v1/profiles/${encodeURIComponent(profileId)}/seerr/requests`,
+      ),
+    retry: false,
   })
   const queryKey = ["seerr-search", profileId, submittedQuery]
   const search = useQuery({
@@ -159,6 +170,40 @@ export function RequestsView({ profileId, profileName }: { profileId: string; pr
           </Button>
         )}
       </section>
+
+      {connection.data?.state === "ready-for-read" && (
+        <section aria-labelledby="seerr-own-requests-heading" aria-live="polite" aria-busy={ownRequests.isFetching} className="mb-6 max-w-3xl">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h2 id="seerr-own-requests-heading" className="text-lg font-semibold text-white">Your Seerr requests</h2>
+            <Button type="button" variant="secondary" size="sm" disabled={ownRequests.isFetching} onClick={() => void ownRequests.refetch()}>
+              {ownRequests.isFetching ? "Refreshing…" : "Refresh requests"}
+            </Button>
+          </div>
+          {ownRequests.isLoading && <p role="status" className="text-sm text-zinc-400">Loading this profile’s request status…</p>}
+          {ownRequests.isError && <p role="alert" className="text-sm text-amber-200">This profile’s request status is temporarily unavailable. Try refreshing.</p>}
+          {ownRequests.data?.state === "ready-for-read" && ownRequests.data.syntheticFixture && <p className="mb-2 text-xs text-amber-200">Synthetic test fixture — not a real Seerr request.</p>}
+          {ownRequests.data?.state === "ready-for-read" && ownRequests.data.requests.length === 0 && (
+            <p role="status" className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-4 text-sm text-zinc-400">This Seerr account has no requests yet.</p>
+          )}
+          {ownRequests.data?.state === "ready-for-read" && ownRequests.data.requests.length > 0 && (
+            <ul className="grid gap-3 sm:grid-cols-2">
+              {ownRequests.data.requests.map((item, index) => (
+                <li key={`${item.type}:${item.title ?? index}:${index}`} className="min-w-0 rounded-xl border border-zinc-800 bg-zinc-900/40 p-4">
+                  <h3 className="break-words font-medium text-white">{item.title ?? "Untitled request"}</h3>
+                  <p className="mt-1 text-xs capitalize text-zinc-500">{item.type}</p>
+                  <dl className="mt-3 grid grid-cols-2 gap-3 border-t border-zinc-800 pt-3 text-xs">
+                    <div><dt className="text-zinc-500">Request status</dt><dd className="mt-1 text-zinc-200">{statusLabel(item.requestStatus)}</dd></div>
+                    <div><dt className="text-zinc-500">Availability</dt><dd className="mt-1 text-zinc-200">{statusLabel(item.availability)}</dd></div>
+                  </dl>
+                </li>
+              ))}
+            </ul>
+          )}
+          {ownRequests.data?.state === "session-expired" && <p role="status" className="text-sm text-amber-200">This profile’s Seerr session expired. Reconnect it to check request status.</p>}
+          {ownRequests.data?.state === "session-unavailable" && <p role="status" className="text-sm text-amber-200">This profile’s Seerr session could not be verified.</p>}
+          {ownRequests.data?.state === "no-request-permission" && <p role="status" className="text-sm text-zinc-400">This Seerr account cannot read request status.</p>}
+        </section>
+      )}
 
       <form className="mb-6 flex w-full max-w-2xl flex-col gap-2 sm:flex-row" onSubmit={submit}>
         <label className="sr-only" htmlFor="seerr-title-search">Search movies and seasons to add to the library</label>
