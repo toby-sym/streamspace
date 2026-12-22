@@ -55,6 +55,7 @@ class DevToolsPage {
   nextId = 0
   pending = new Map()
   requestPaths = []
+  requestPathsById = new Map()
   scriptResponses = []
   scriptFailures = []
   constructor(socket) {
@@ -63,7 +64,9 @@ class DevToolsPage {
       const message = JSON.parse(event.data)
       if (message.method === "Network.requestWillBeSent") {
         try {
-          this.requestPaths.push(new URL(message.params.request.url).pathname)
+          const path = new URL(message.params.request.url).pathname
+          this.requestPaths.push(path)
+          this.requestPathsById.set(message.params.requestId, path)
         } catch {}
       }
       if (message.method === "Network.responseReceived" && message.params.type === "Script") {
@@ -77,7 +80,7 @@ class DevToolsPage {
       }
       if (message.method === "Network.loadingFailed" && message.params.type === "Script") {
         this.scriptFailures.push({
-          path: this.requestPaths[message.params.requestId] ?? "script",
+          path: this.requestPathsById.get(message.params.requestId) ?? "script",
           reason: message.params.errorText,
         })
       }
@@ -165,8 +168,12 @@ try {
     return true
   })()`)
   if (!await mount(mappedProfileId)) {
+    const fixtureScripts = await page.evaluate(`({
+      paths: [...document.querySelectorAll("script")].map((script) => new URL(script.src, location.href).pathname),
+      hook: typeof window.showJellyfinBrowseProfile
+    })`)
     throw new Error(
-      `The production-built React Library fixture did not expose its test-only mount hook (scripts ${[...document.querySelectorAll("script")].map((script) => new URL(script.src, location.href).pathname).join(",") || "none"}; loaded ${JSON.stringify(page.scriptResponses)}; failures ${JSON.stringify(page.scriptFailures)}).`,
+      `The production-built React Library fixture did not expose its test-only mount hook (scripts ${fixtureScripts.paths.join(",") || "none"}; hook ${fixtureScripts.hook}; loaded ${JSON.stringify(page.scriptResponses)}; failures ${JSON.stringify(page.scriptFailures)}).`,
     )
   }
   await page.waitFor(`document.body.innerText.includes("Profile A Fixture") && document.body.innerText.includes("Browse only")`, "the mapped Jellyfin title in the React Library")
