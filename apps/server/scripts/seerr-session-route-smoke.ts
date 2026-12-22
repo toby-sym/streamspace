@@ -16,7 +16,7 @@ import { createAuth } from "../src/auth.js"
 import type { Config } from "../src/config.js"
 import { createDatabase } from "../src/db/index.js"
 import { DEFAULT_AUTH_SETTINGS } from "../src/instance-auth.js"
-import { accounts, householdMembers, households, profiles, seerrProfileSessions, users } from "../src/db/schema.js"
+import { accounts, householdMembers, households, profiles, sessions, seerrProfileSessions, users } from "../src/db/schema.js"
 import type { RouteContext } from "../src/route-modules/context.js"
 import { registerSeerrSessionRoutes } from "../src/route-modules/seerr-session-routes.js"
 import { SeerrSessionReadClient } from "../src/seerr/session-client.js"
@@ -284,7 +284,8 @@ try {
     /better-auth\.session_token=/i.test(value),
   )
   if (directSignIn.status !== 200 || !directCookiePresent) {
-    stage = `Direct Better Auth sign-in HTTP ${directSignIn.status}; cookie name present: ${directCookiePresent}`
+    const persistedSessions = await database.db.select().from(sessions)
+    stage = `Direct Better Auth sign-in HTTP ${directSignIn.status}; cookie name present: ${directCookiePresent}; session rows created: ${persistedSessions.length}`
     throw new Error("Disposable direct Better Auth sign-in failed")
   }
 
