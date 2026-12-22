@@ -1,16 +1,18 @@
 import { randomUUID } from "node:crypto"
 import { execFileSync } from "node:child_process"
 import { setTimeout as delay } from "node:timers/promises"
+import { eq } from "drizzle-orm"
 import Fastify from "fastify"
 import sensible from "@fastify/sensible"
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql"
 import { migrate } from "drizzle-orm/node-postgres/migrator"
 import type { Auth } from "../src/auth.js"
 import { createDatabase } from "../src/db/index.js"
-import { householdMembers, households, profiles, users } from "../src/db/schema.js"
+import { householdMembers, households, profiles, seerrProfileSessions, users } from "../src/db/schema.js"
 import type { RouteContext } from "../src/route-modules/context.js"
 import { registerSeerrSessionRoutes } from "../src/route-modules/seerr-session-routes.js"
 import { SeerrSessionReadClient } from "../src/seerr/session-client.js"
+import { SeerrProfileSessionStore } from "../src/seerr/session-store.js"
 
 interface GrantInput {
   profileId: string
@@ -131,10 +133,35 @@ try {
     },
   } as unknown as Auth
 
-  const grantByProfile = new Map(input.grants.map((grant) => [grant.profileId, {
-    userId: grant.userId,
-    sessionCookie: grant.sessionCookie,
-  }]))
+  const encryptionKey = Buffer.alloc(32, 17)
+  let store = new SeerrProfileSessionStore(database.db, encryptionKey, { enabled: true })
+  for (const grant of input.grants) {
+    await store.linkProfile(grant.profileId, {
+      userId: grant.userId,
+      sessionCookie: grant.sessionCookie,
+      expiresAt: new Date(Date.now() + 10 * 60_000),
+    })
+  }
+  const storedSessions = await database.db.select().from(seerrProfileSessions)
+  if (
+    storedSessions.length !== input.grants.length ||
+    input.grants.some((grant) =>
+      storedSessions.find((row) => row.profileId === grant.profileId)?.sessionCookieEncrypted.includes(grant.sessionCookie),
+    )
+  ) {
+    throw new Error("Seerr session store did not persist only encrypted session values")
+  }
+  await database.db
+    .update(seerrProfileSessions)
+    .set({ expiresAt: new Date(Date.now() - 1_000) })
+    .where(eq(seerrProfileSessions.profileId, profileIds.expired))
+
+  // Recreate both database pool and store before using the mapped sessions,
+  // proving they came from Postgres rather than process memory.
+  await database.pool.end()
+  database = createDatabase(postgres.getConnectionUri())
+  store = new SeerrProfileSessionStore(database.db, encryptionKey, { enabled: true })
+  const resolver = store.createResolver()
   const upstreamFetch: typeof fetch = async (request, init) => {
     const url = new URL(String(request))
     const cookie = new Headers(init?.headers).get("cookie")
@@ -168,7 +195,7 @@ try {
       throw new Error("Disposable Seerr upstream request failed")
     }
   }
-  const client = new SeerrSessionReadClient(input.baseUrl, async (profileId) => grantByProfile.get(profileId) ?? null, upstreamFetch)
+  const client = new SeerrSessionReadClient(input.baseUrl, resolver, upstreamFetch)
   const app = Fastify()
   await app.register(sensible)
   const inboundRequests: Array<{ url: string; hasCookie: boolean }> = []
@@ -187,7 +214,25 @@ try {
     url: `/v1/profiles/${profileId}/seerr/requests`,
     headers: { authorization: "Bearer disposable-streamspace-login" },
   })
-  stage = "profile A and B route requests"
+  const browserReadiness = async (profileId: string) => app.inject({
+    method: "GET",
+    url: `/v1/profiles/${profileId}/seerr/connection`,
+    headers: { authorization: "Bearer disposable-streamspace-login" },
+  })
+  stage = "persisted profile A and B readiness"
+  const readinessA = await browserReadiness(profileIds.first)
+  const readinessB = await browserReadiness(profileIds.second)
+  if (
+    readinessA.statusCode !== 200 ||
+    readinessA.json().state !== "ready-for-read" ||
+    readinessB.statusCode !== 200 ||
+    readinessB.json().state !== "ready-for-read" ||
+    readinessA.body.includes(input.grants[0]!.sessionCookie) ||
+    readinessB.body.includes(input.grants[1]!.userId)
+  ) {
+    throw new Error("Persisted Seerr profile readiness was not safely mapped")
+  }
+  stage = "profile A and B persisted request reads"
   const first = await browserRequest(profileIds.first)
   const second = await browserRequest(profileIds.second)
   for (const [label, response] of [["first", first], ["second", second]] as const) {
@@ -195,7 +240,7 @@ try {
     if (response.statusCode !== 200) throw new Error(`Mapped ${label} profile route returned ${response.statusCode}`)
     const body = response.json() as { state?: string; requests?: unknown[] }
     stage = `${label} mapped profile state ${typeof body.state === "string" ? body.state : "missing"}`
-    if (body.state !== "ready" || !Array.isArray(body.requests)) {
+    if (body.state !== "ready-for-read" || !Array.isArray(body.requests)) {
       throw new Error(`Mapped ${label} profile did not receive its own request-list state`)
     }
     if (body.requests.length !== 0) {
@@ -230,6 +275,25 @@ try {
   stage = `non-owned profile HTTP ${outside.statusCode}`
   if (outside.statusCode !== 403) throw new Error("Existing Streamspace profile ownership guard was not enforced")
 
+  stage = "profile-scoped unlink and remaining profile read"
+  const unlinkA = await app.inject({
+    method: "DELETE",
+    url: `/v1/profiles/${profileIds.first}/seerr/connection`,
+    headers: { authorization: "Bearer disposable-streamspace-login" },
+  })
+  const unlinkedA = await browserRequest(profileIds.first)
+  const stillLinkedB = await browserReadiness(profileIds.second)
+  const stillReadableB = await browserRequest(profileIds.second)
+  if (
+    unlinkA.statusCode !== 200 ||
+    unlinkA.json().state !== "profile-unlinked" ||
+    unlinkedA.json().state !== "profile-unlinked" ||
+    stillLinkedB.json().state !== "ready-for-read" ||
+    stillReadableB.json().state !== "ready-for-read"
+  ) {
+    throw new Error("Unlinking one Streamspace profile changed or exposed another mapping")
+  }
+
   if (inboundRequests.some((request) => request.hasCookie || request.url.includes("userId="))) {
     throw new Error("A browser-side Streamspace API request contained a Seerr cookie or upstream user mapping")
   }
@@ -239,8 +303,8 @@ try {
   const firstCookieUsed = routeFetches.filter((call) => call.cookie === input.grants[0]!.sessionCookie).map((call) => call.path)
   const secondCookieUsed = routeFetches.filter((call) => call.cookie === input.grants[1]!.sessionCookie).map((call) => call.path)
   if (
-    firstCookieUsed.length !== 2 ||
-    secondCookieUsed.length !== 3 ||
+    firstCookieUsed.length !== 3 ||
+    secondCookieUsed.length !== 7 ||
     firstCookieUsed.some((path) => !path.endsWith("/auth/me") && !path.endsWith("/request")) ||
     secondCookieUsed.some((path) => !path.endsWith("/auth/me") && !path.endsWith("/request"))
   ) {
@@ -248,17 +312,14 @@ try {
   }
 
   stage = "safe simulated outage response"
-  const outageClient = new SeerrSessionReadClient(
-    "http://127.0.0.1:1",
-    async () => ({ userId: input.grants[0]!.userId, sessionCookie: input.grants[0]!.sessionCookie }),
-  )
+  const outageClient = new SeerrSessionReadClient("http://127.0.0.1:1", resolver)
   const outageApp = Fastify()
   await outageApp.register(sensible)
   registerSeerrSessionRoutes(outageApp, { auth, db: database.db, seerrSessionRead: outageClient } as RouteContext)
   apps.push(outageApp)
   const outage = await outageApp.inject({
     method: "GET",
-    url: `/v1/profiles/${profileIds.first}/seerr/requests`,
+    url: `/v1/profiles/${profileIds.second}/seerr/requests`,
     headers: { authorization: "Bearer disposable-streamspace-login" },
   })
   if (
@@ -291,7 +352,7 @@ try {
   await waitForSeerr()
   stage = "completed"
 
-  console.log("PASS actual Streamspace HTTP route: two synthetic profiles used distinct real disposable non-admin Seerr sessions and only their own request-list endpoint; local route requests/responses contained no Seerr cookie or upstream identity; unmapped, mismatched, expired, and non-owned profiles were denied; simulated and actual Seerr outages returned generic safe errors.")
+  console.log("PASS actual Streamspace HTTP route with persisted profile sessions: two synthetic profiles used distinct real disposable non-admin Seerr sessions across database/store recreation; encrypted database rows, mapped readiness and own-list reads passed; one-profile unlink preserved the other; unmapped, mismatched, expired, and non-owned profiles were denied; no content-request write endpoint was called.")
 } catch {
   console.error(`Disposable Seerr session-route smoke failed at stage: ${stage}`)
   throw new Error(`Disposable Seerr session-route smoke failed at stage: ${stage}`)

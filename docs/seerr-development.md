@@ -160,3 +160,20 @@ Seerr identity, and whether provider sessions share the existing
 writes disabled until the per-user permission, quota, duplicate, and ambiguous
 write rules are decided. The conservative default remains unlinked and
 read-only.
+
+### Disposable persisted-session read smoke
+
+The `Seerr disposable auth smoke` workflow runs a pinned, private Seerr
+container with generated local users and synthetic sessions. The persisted
+read-only branch mode writes those synthetic sessions through the default-off
+Postgres store, recreates the database client and store, then checks actual
+Seerr identity and own-request GETs through the profile-guarded Streamspace
+routes. It checks encrypted cookie rows, expiry, per-profile unlink, and
+cross-profile isolation. The persisted-read-only guard rejects any POST to
+Seerr's content request endpoint. It makes no content requests and has no
+external metadata/indexer/download-client path.
+
+That workflow validates the real Seerr API route, not a browser-rendered
+Add to Library journey. Existing component tests validate the UI's
+readiness/preview states; normal startup still does not inject the store or
+register its Seerr routes.
