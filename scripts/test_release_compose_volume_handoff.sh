@@ -2,7 +2,9 @@
 set -euo pipefail
 
 baseline="${1:-compose.yaml}"
+candidate="${2:-$baseline}"
 test -f "$baseline"
+test -f "$candidate"
 tmp="$(mktemp -d)"
 project="streamspace-review-${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}"
 other_project="${project}-other"
@@ -11,6 +13,8 @@ export BETTER_AUTH_SECRET="$(python3 -c 'import secrets; print(secrets.token_url
 export ADDON_ENCRYPTION_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
 export CONDUIT_URL="https://volume-review.example.invalid"
 export CONDUIT_BOOTSTRAP_MODE="manual"
+export STREAMSPACE_MEDIA_ROOT="$tmp/media"
+mkdir -p "$STREAMSPACE_MEDIA_ROOT"
 
 compose() {
   local name="$1" file="$2"
@@ -19,6 +23,7 @@ compose() {
 }
 
 cleanup() {
+  compose "$project" "$candidate" down --volumes --remove-orphans >/dev/null 2>&1 || true
   compose "$project" "$baseline" down --volumes --remove-orphans >/dev/null 2>&1 || true
   if [[ -f "$tmp/other-project.yaml" ]]; then
     compose "$other_project" "$tmp/other-project.yaml" down --volumes --remove-orphans >/dev/null 2>&1 || true
@@ -60,41 +65,20 @@ test -n "$baseline_volume"
 python3 scripts/preflight_coolify_volume_handoff.py \
   --current-container "$baseline_id" \
   --candidate "$baseline"
+python3 scripts/preflight_coolify_volume_handoff.py \
+  --current-container "$baseline_id" \
+  --candidate "$candidate"
 
 marker="synthetic-${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}"
 sql "$project" "$baseline" "CREATE TABLE volume_handoff_probe (marker text PRIMARY KEY)"
 sql "$project" "$baseline" "INSERT INTO volume_handoff_probe (marker) VALUES ('$marker')"
 
-cat >"$tmp/same-volume-candidate.yaml" <<YAML
-services:
-  postgres:
-    image: postgres:17-alpine
-    restart: unless-stopped
-    environment:
-      POSTGRES_DB: conduit
-      POSTGRES_USER: conduit
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set disposable password}
-    volumes:
-      - streamspace-postgres:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U conduit -d conduit"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
-volumes:
-  streamspace-postgres:
-    name: "$baseline_volume"
-YAML
-
-python3 scripts/preflight_coolify_volume_handoff.py \
-  --current-container "$baseline_id" \
-  --candidate "$tmp/same-volume-candidate.yaml"
 compose "$project" "$baseline" stop postgres
-compose "$project" "$tmp/same-volume-candidate.yaml" up -d --wait --wait-timeout 60 postgres
-wait_for_postgres "$project" "$tmp/same-volume-candidate.yaml"
-candidate_id="$(compose "$project" "$tmp/same-volume-candidate.yaml" ps -q postgres)"
-test "$(volume_for "$project" "$tmp/same-volume-candidate.yaml")" = "$baseline_volume"
-test "$(sql "$project" "$tmp/same-volume-candidate.yaml" "SELECT marker FROM volume_handoff_probe")" = "$marker"
+compose "$project" "$candidate" up -d --wait --wait-timeout 60 postgres
+wait_for_postgres "$project" "$candidate"
+candidate_id="$(compose "$project" "$candidate" ps -q postgres)"
+test "$(volume_for "$project" "$candidate")" = "$baseline_volume"
+test "$(sql "$project" "$candidate" "SELECT marker FROM volume_handoff_probe")" = "$marker"
 
 cat >"$tmp/other-project.yaml" <<YAML
 services:
@@ -137,11 +121,11 @@ if python3 scripts/preflight_coolify_volume_handoff.py \
 fi
 grep -q "different Postgres volume" "$refusal"
 
-compose "$project" "$tmp/same-volume-candidate.yaml" stop postgres
+compose "$project" "$candidate" stop postgres
 compose "$project" "$baseline" up -d --wait --wait-timeout 60 postgres
 wait_for_postgres "$project" "$baseline"
 test "$(volume_for "$project" "$baseline")" = "$baseline_volume"
 test "$(sql "$project" "$baseline" "SELECT marker FROM volume_handoff_probe")" = "$marker"
 
-echo "PASS: release baseline Compose marker survived a same-project volume handoff and rollback."
+echo "PASS: release baseline Compose marker survived a same-project handoff through the Jellyfin trial Compose and rollback."
 echo "PASS: preflight refused a candidate pointing at a separate project's existing volume."
