@@ -58,6 +58,7 @@ nav:
       - Start here: contributing.md
       - Development: development.md
       - Jellyfin and Seerr development: jellyfin-seerr-development.md
+      - Private Jellyfin app composition: jellyfin-private-app-composition.md
       - Local Streamspace smoke: local-smoke.md
       - Streamspace Seerr API slice: seerr-development.md
       - Large catalog grid checks: large-catalog-grid.md
