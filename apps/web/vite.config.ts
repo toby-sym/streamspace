@@ -8,7 +8,19 @@ const jellyfinBrowseSmokeBuild = process.env.STREAMSPACE_JELLYFIN_BROWSE_SMOKE_B
 
 export default defineConfig({
   optimizeDeps: { include: ["@conduit/updates"] },
-  build: { commonjsOptions: { include: [/node_modules/, /packages\/updates\/dist/] } },
+  build: {
+    commonjsOptions: { include: [/node_modules/, /packages\\/updates\\/dist/] },
+    ...(jellyfinBrowseSmokeBuild
+      ? {
+          rollupOptions: {
+            input: {
+              app: path.resolve(__dirname, "index.html"),
+              jellyfinBrowseLibrary: path.resolve(__dirname, "dev/jellyfin-browse-library-smoke.html"),
+            },
+          },
+        }
+      : {}),
+  },
   envDir: "../..",
   plugins: [react(), tailwindcss()],
   server: {
