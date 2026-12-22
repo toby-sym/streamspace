@@ -8,20 +8,10 @@ const root = new URL("../../../", import.meta.url).pathname
 const temp = mkdtempSync(join(tmpdir(), "streamspace-seerr-browser-"))
 const chromeData = join(temp, "chrome")
 const chromePortFile = join(chromeData, "DevToolsActivePort")
-const tlsKey = join(temp, "seerr-browser.key")
-const tlsCert = join(temp, "seerr-browser.crt")
+const tlsKey = process.env.STREAMSPACE_SEERR_BROWSER_TLS_KEY
+const tlsCert = process.env.STREAMSPACE_SEERR_BROWSER_TLS_CERT
 const host = "127.0.0.1"
 const webPort = 4173
-const cert = spawnSync("openssl", [
-  "req", "-x509", "-newkey", "rsa:2048", "-nodes",
-  "-keyout", tlsKey, "-out", tlsCert, "-days", "1",
-  "-subj", "/CN=127.0.0.1",
-  "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1",
-], { stdio: "ignore" })
-if (cert.status !== 0) {
-  rmSync(temp, { recursive: true, force: true })
-  throw new Error("Could not create the disposable browser TLS certificate")
-}
 const children = []
 const apiOrigin = process.env.STREAMSPACE_SEERR_BROWSER_API_URL
 const email = process.env.STREAMSPACE_SEERR_BROWSER_EMAIL
@@ -31,7 +21,7 @@ const profiles = {
   unlinked: process.env.STREAMSPACE_SEERR_BROWSER_PROFILE_UNLINKED,
   expired: process.env.STREAMSPACE_SEERR_BROWSER_PROFILE_EXPIRED,
 }
-if (!apiOrigin || !email || !password || Object.values(profiles).some((value) => !value)) {
+if (!apiOrigin || !email || !password || !tlsKey || !tlsCert || Object.values(profiles).some((value) => !value)) {
   throw new Error("Missing disposable browser smoke configuration")
 }
 
@@ -56,7 +46,7 @@ async function waitForHttp(url, child, label) {
     if (child.exitCode !== null) throw new Error(`${label} process exited with code ${child.exitCode}`)
     try {
       const status = await new Promise((resolve, reject) => {
-        const request = httpsRequest(url, { rejectUnauthorized: false }, (response) => {
+        const request = httpsRequest(url, { ca: readFileSync(tlsCert) }, (response) => {
           response.resume()
           response.on("end", () => resolve(response.statusCode ?? 0))
         })
