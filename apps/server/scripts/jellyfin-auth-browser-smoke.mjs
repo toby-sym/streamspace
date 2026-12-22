@@ -243,8 +243,8 @@ try {
       const path = `/dev/private-jellyfin-library-smoke.html?profileId=${encodeURIComponent(id)}`
       const navigation = await page.send("Page.navigate", { url: new URL(path, origin).toString() })
       if (navigation.errorText) throw new Error("Chromium could not reload the private Library smoke page.")
-      const expectedSearch = new URL(path, origin).search
-      await page.waitFor(`location.pathname === '/dev/private-jellyfin-library-smoke.html' && location.search === ${JSON.stringify(expectedSearch)} && typeof window.startPrivateJellyfinLibrarySmoke === 'function'`, "the reloaded private Library page")
+      const expectedPage = new URL(path, origin).toString()
+      await page.waitFor(`document.readyState === 'complete' && performance.getEntriesByType('navigation')[0]?.name === ${JSON.stringify(expectedPage)} && typeof window.startPrivateJellyfinLibrarySmoke === 'function'`, "the fully loaded profile-specific Library page")
       const active = await page.evaluate(`(async () => {
         const response = await fetch('/test-only/active-profile/${id}', { method: 'POST', credentials: 'include' })
         return response.status
