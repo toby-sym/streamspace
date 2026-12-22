@@ -3,6 +3,7 @@ import { execFileSync, spawnSync } from "node:child_process"
 import { setTimeout as delay } from "node:timers/promises"
 import { eq } from "drizzle-orm"
 import Fastify from "fastify"
+import { hashPassword } from "better-auth/crypto"
 import { fromNodeHeaders } from "better-auth/node"
 import sensible from "@fastify/sensible"
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql"
@@ -10,7 +11,8 @@ import { migrate } from "drizzle-orm/node-postgres/migrator"
 import { createAuth } from "../src/auth.js"
 import type { Config } from "../src/config.js"
 import { createDatabase } from "../src/db/index.js"
-import { householdMembers, households, profiles, seerrProfileSessions, users } from "../src/db/schema.js"
+import { DEFAULT_AUTH_SETTINGS } from "../src/instance-auth.js"
+import { accounts, householdMembers, households, profiles, seerrProfileSessions, users } from "../src/db/schema.js"
 import type { RouteContext } from "../src/route-modules/context.js"
 import { registerSeerrSessionRoutes } from "../src/route-modules/seerr-session-routes.js"
 import { SeerrSessionReadClient } from "../src/seerr/session-client.js"
@@ -89,6 +91,7 @@ try {
   database = createDatabase(postgres.getConnectionUri())
   await migrate(database.db, { migrationsFolder: new URL("../drizzle", import.meta.url).pathname })
 
+  const ownerId = "seerr-route-smoke-owner"
   const otherOwnerId = "seerr-route-smoke-other-owner"
   const householdId = randomUUID()
   const otherHouseholdId = randomUUID()
@@ -102,36 +105,35 @@ try {
   }
   const encryptionKey = randomBytes(32)
   const authEmail = `seerr-browser-${randomUUID()}@example.test`
-  const authPassword = randomBytes(24).toString("hex")
-  const authUrl = "http://127.0.0.1:4174"
+  const authPassword = randomBytes(24).toString("base64url")
+  const authOrigin = "http://127.0.0.1:4173"
   const auth = createAuth(
     database.db,
     {
       databaseUrl: postgres.getConnectionUri(),
-      authSecret: randomBytes(32).toString("hex"),
-      authUrl,
+      authSecret: randomBytes(32).toString("base64url"),
+      authUrl: authOrigin,
       addonEncryptionKey: encryptionKey,
-      webOrigin: "http://127.0.0.1:4173",
-      port: 4174,
+      webOrigin: authOrigin,
+      port: 4173,
       bootstrapMode: "manual",
       trustProxy: false,
     } as Config,
-    { registrationMode: "closed" },
-    { hasExistingUsers: false },
+    DEFAULT_AUTH_SETTINGS,
+    { hasExistingUsers: true },
   )
-  stage = "disposable Better Auth owner setup"
-  const signupResponse = await auth.handler(new Request(new URL("/api/auth/sign-up/email", authUrl), {
-    method: "POST",
-    headers: { "content-type": "application/json", origin: "http://127.0.0.1:4173" },
-    body: JSON.stringify({ name: "Disposable Route Owner", email: authEmail, password: authPassword }),
-  }))
-  if (!signupResponse.ok) throw new Error("Disposable Better Auth owner setup failed")
-  const signupBody = await signupResponse.json() as { user?: { id?: string } }
-  const ownerId = signupBody.user?.id
-  if (!ownerId) throw new Error("Disposable Better Auth owner setup returned no user")
+  stage = "disposable Better Auth credential setup"
   await database.db.insert(users).values([
+    { id: ownerId, name: "Disposable Route Owner", email: authEmail, role: "owner" },
     { id: otherOwnerId, name: "Other Route Owner", email: "seerr-route-other@example.test", role: "member" },
   ])
+  await database.db.insert(accounts).values({
+    id: randomUUID(),
+    accountId: ownerId,
+    providerId: "credential",
+    userId: ownerId,
+    password: await hashPassword(authPassword),
+  })
   await database.db.insert(households).values([
     { id: householdId, name: "Seerr Route Smoke Household" },
     { id: otherHouseholdId, name: "Other Seerr Route Smoke Household" },
