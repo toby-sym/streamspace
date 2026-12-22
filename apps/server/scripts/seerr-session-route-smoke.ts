@@ -106,7 +106,7 @@ try {
   const encryptionKey = randomBytes(32)
   const authEmail = `seerr-browser-${randomUUID()}@example.test`
   const authPassword = randomBytes(24).toString("base64url")
-  const authOrigin = "http://127.0.0.1:4173"
+  const authOrigin = "https://127.0.0.1:4173"
   const auth = createAuth(
     database.db,
     {
@@ -253,14 +253,18 @@ try {
   const signIn = await app.inject({
     method: "POST",
     url: "/api/auth/sign-in/email",
-    headers: { origin: "http://127.0.0.1:4173" },
+    headers: { origin: authOrigin },
     payload: { email: authEmail, password: authPassword },
   })
   const rawCookie = signIn.headers["set-cookie"]
-  const streamspaceCookie = (Array.isArray(rawCookie) ? rawCookie : rawCookie ? [rawCookie] : [])
-    .map((value) => value.split(";", 1)[0])
-    .join("; ")
+  const cookieHeaders = Array.isArray(rawCookie) ? rawCookie : rawCookie ? [rawCookie] : []
+  const sessionCookieHeader = cookieHeaders.find((value) => /better-auth\.session_token=/i.test(value))
+  const streamspaceCookie = sessionCookieHeader?.split(";", 1)[0] ?? ""
   const hasSessionCookie = /better-auth\.session_token=/i.test(streamspaceCookie)
+  const secureCookieFlagsPresent =
+    /;\s*HttpOnly/i.test(sessionCookieHeader ?? "") &&
+    /;\s*Secure/i.test(sessionCookieHeader ?? "") &&
+    /;\s*SameSite=Lax/i.test(sessionCookieHeader ?? "")
   const signInBody = (() => {
     try {
       return JSON.parse(signIn.body) as { code?: unknown; message?: unknown; error?: unknown }
@@ -281,7 +285,7 @@ try {
         : /password|credential|invalid|user/.test(errorText)
           ? "validation"
           : "unclassified"
-  if (signIn.statusCode !== 200 || !hasSessionCookie) {
+  if (signIn.statusCode !== 200 || !hasSessionCookie || !secureCookieFlagsPresent) {
     stage = `Better Auth sign-in HTTP ${signIn.statusCode}; expected session cookie name present: ${hasSessionCookie}; error category: ${errorCategory}`
     throw new Error("Disposable Better Auth sign-in did not create a browser session cookie")
   }
