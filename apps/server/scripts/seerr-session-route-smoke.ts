@@ -1,12 +1,14 @@
-import { randomUUID } from "node:crypto"
+import { randomBytes, randomUUID } from "node:crypto"
 import { execFileSync, spawnSync } from "node:child_process"
 import { setTimeout as delay } from "node:timers/promises"
 import { eq } from "drizzle-orm"
 import Fastify from "fastify"
+import { fromNodeHeaders } from "better-auth/node"
 import sensible from "@fastify/sensible"
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql"
 import { migrate } from "drizzle-orm/node-postgres/migrator"
-import type { Auth } from "../src/auth.js"
+import { createAuth } from "../src/auth.js"
+import type { Config } from "../src/config.js"
 import { createDatabase } from "../src/db/index.js"
 import { householdMembers, households, profiles, seerrProfileSessions, users } from "../src/db/schema.js"
 import type { RouteContext } from "../src/route-modules/context.js"
@@ -87,7 +89,6 @@ try {
   database = createDatabase(postgres.getConnectionUri())
   await migrate(database.db, { migrationsFolder: new URL("../drizzle", import.meta.url).pathname })
 
-  const ownerId = "seerr-route-smoke-owner"
   const otherOwnerId = "seerr-route-smoke-other-owner"
   const householdId = randomUUID()
   const otherHouseholdId = randomUUID()
@@ -99,8 +100,36 @@ try {
     unlinked: randomUUID(),
     outside: randomUUID(),
   }
+  const encryptionKey = randomBytes(32)
+  const authEmail = `seerr-browser-${randomUUID()}@example.test`
+  const authPassword = randomBytes(24).toString("hex")
+  const authUrl = "http://127.0.0.1:4174"
+  const auth = createAuth(
+    database.db,
+    {
+      databaseUrl: postgres.getConnectionUri(),
+      authSecret: randomBytes(32).toString("hex"),
+      authUrl,
+      addonEncryptionKey: encryptionKey,
+      webOrigin: "http://127.0.0.1:4173",
+      port: 4174,
+      bootstrapMode: "manual",
+      trustProxy: false,
+    } as Config,
+    { registrationMode: "closed" },
+    { hasExistingUsers: false },
+  )
+  stage = "disposable Better Auth owner setup"
+  const signupResponse = await auth.handler(new Request(new URL("/api/auth/sign-up/email", authUrl), {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: "http://127.0.0.1:4173" },
+    body: JSON.stringify({ name: "Disposable Route Owner", email: authEmail, password: authPassword }),
+  }))
+  if (!signupResponse.ok) throw new Error("Disposable Better Auth owner setup failed")
+  const signupBody = await signupResponse.json() as { user?: { id?: string } }
+  const ownerId = signupBody.user?.id
+  if (!ownerId) throw new Error("Disposable Better Auth owner setup returned no user")
   await database.db.insert(users).values([
-    { id: ownerId, name: "Disposable Route Owner", email: "seerr-route-owner@example.test", role: "owner" },
     { id: otherOwnerId, name: "Other Route Owner", email: "seerr-route-other@example.test", role: "member" },
   ])
   await database.db.insert(households).values([
@@ -121,23 +150,6 @@ try {
   ])
 
   stage = "real Seerr session route setup"
-  const auth = {
-    api: {
-      getSession: async ({ headers }: { headers: Headers }) => {
-        const cookie = headers.get("cookie")?.split(";").map((value) => value.trim()) ?? []
-        if (
-          headers.get("authorization") !== "Bearer disposable-streamspace-login" &&
-          !cookie.includes("streamspace-session=disposable-streamspace-login")
-        ) return null
-        return {
-          user: { id: ownerId, email: "seerr-route-owner@example.test" },
-          session: { id: "disposable-streamspace-session", createdAt: new Date() },
-        }
-      },
-    },
-  } as unknown as Auth
-
-  const encryptionKey = Buffer.alloc(32, 17)
   let store = new SeerrProfileSessionStore(database.db, encryptionKey, { enabled: true })
   for (const grant of input.grants) {
     await store.linkProfile(grant.profileId, {
@@ -202,9 +214,31 @@ try {
   const client = new SeerrSessionReadClient(input.baseUrl, resolver, upstreamFetch)
   const app = Fastify()
   await app.register(sensible)
-  const inboundRequests: Array<{ url: string; hasCookie: boolean }> = []
+  const inboundRequests: Array<{ url: string; cookie: string | null }> = []
   app.addHook("onRequest", async (request) => {
-    inboundRequests.push({ url: request.url, hasCookie: Boolean(request.headers.cookie) })
+    inboundRequests.push({ url: request.url, cookie: request.headers.cookie ?? null })
+  })
+  app.all("/api/auth/*", async (request, reply) => {
+    const hasBody = !["GET", "HEAD"].includes(request.method)
+    const body = hasBody
+      ? Buffer.isBuffer(request.body)
+        ? request.body.toString("utf8")
+        : typeof request.body === "string"
+          ? request.body
+          : JSON.stringify(request.body)
+      : undefined
+    const response = await auth.handler(new Request(new URL(request.url, authUrl), {
+      method: request.method,
+      headers: fromNodeHeaders(request.headers),
+      body,
+    }))
+    reply.code(response.status)
+    response.headers.forEach((value, name) => {
+      if (name !== "set-cookie") reply.header(name, value)
+    })
+    const cookies = response.headers.getSetCookie()
+    if (cookies.length > 0) reply.header("set-cookie", cookies)
+    return reply.send(Buffer.from(await response.arrayBuffer()))
   })
   registerSeerrSessionRoutes(app, {
     auth,
@@ -213,15 +247,30 @@ try {
   } as RouteContext)
   apps.push(app)
 
+  stage = "disposable Better Auth browser session"
+  const signIn = await app.inject({
+    method: "POST",
+    url: "/api/auth/sign-in/email",
+    headers: { origin: "http://127.0.0.1:4173" },
+    payload: { email: authEmail, password: authPassword },
+  })
+  const rawCookie = signIn.headers["set-cookie"]
+  const streamspaceCookie = (Array.isArray(rawCookie) ? rawCookie : rawCookie ? [rawCookie] : [])
+    .map((value) => value.split(";", 1)[0])
+    .join("; ")
+  if (signIn.statusCode !== 200 || !/better-auth\\.session_token=/i.test(streamspaceCookie)) {
+    throw new Error("Disposable Better Auth sign-in did not create a browser session cookie")
+  }
+
   const browserRequest = async (profileId: string) => app.inject({
     method: "GET",
     url: `/v1/profiles/${profileId}/seerr/requests`,
-    headers: { authorization: "Bearer disposable-streamspace-login" },
+    headers: { cookie: streamspaceCookie },
   })
   const browserReadiness = async (profileId: string) => app.inject({
     method: "GET",
     url: `/v1/profiles/${profileId}/seerr/connection`,
-    headers: { authorization: "Bearer disposable-streamspace-login" },
+    headers: { cookie: streamspaceCookie },
   })
   stage = "persisted profile A and B readiness"
   const readinessA = await browserReadiness(profileIds.first)
@@ -300,7 +349,7 @@ try {
   const unlinkA = await app.inject({
     method: "DELETE",
     url: `/v1/profiles/${profileIds.first}/seerr/connection`,
-    headers: { authorization: "Bearer disposable-streamspace-login" },
+    headers: { cookie: streamspaceCookie },
   })
   const unlinkedA = await browserRequest(profileIds.first)
   const stillLinkedB = await browserReadiness(profileIds.second)
@@ -315,7 +364,10 @@ try {
     throw new Error("Unlinking one Streamspace profile changed or exposed another mapping")
   }
 
-  if (inboundRequests.some((request) => request.hasCookie || request.url.includes("userId="))) {
+  if (inboundRequests.some((request) =>
+    request.url.includes("userId=") ||
+    input.grants.some((grant) => request.cookie?.includes(grant.sessionCookie) || request.cookie?.includes(grant.userId)),
+  )) {
     throw new Error("A browser-side Streamspace API request contained a Seerr cookie or upstream user mapping")
   }
   if (routeFetches.some(({ path }) => /user\/\d+\/requests/.test(path))) {
@@ -349,6 +401,8 @@ try {
           STREAMSPACE_SEERR_BROWSER_PROFILE_MAPPED: profileIds.second,
           STREAMSPACE_SEERR_BROWSER_PROFILE_UNLINKED: profileIds.unlinked,
           STREAMSPACE_SEERR_BROWSER_PROFILE_EXPIRED: profileIds.expired,
+          STREAMSPACE_SEERR_BROWSER_EMAIL: authEmail,
+          STREAMSPACE_SEERR_BROWSER_PASSWORD: authPassword,
         },
       },
     )
@@ -370,7 +424,7 @@ try {
   const outage = await outageApp.inject({
     method: "GET",
     url: `/v1/profiles/${profileIds.second}/seerr/requests`,
-    headers: { authorization: "Bearer disposable-streamspace-login" },
+    headers: { cookie: streamspaceCookie },
   })
   if (
     outage.statusCode !== 502 ||
@@ -402,7 +456,7 @@ try {
   await waitForSeerr()
   stage = "completed"
 
-  console.log("PASS actual Streamspace HTTP route with persisted profile sessions: two synthetic profiles used distinct real disposable non-admin Seerr sessions across database/store recreation; encrypted database rows, mapped readiness and own-list reads passed; one-profile unlink preserved the other; unmapped, mismatched, expired, and non-owned profiles were denied; no content-request write endpoint was called.")
+  console.log("PASS real Better Auth and Seerr route: disposable browser login used a real Better Auth cookie; two synthetic profiles used distinct real disposable non-admin Seerr sessions across database/store recreation; encrypted rows, mapped readiness and own-list reads passed; profile unlink, mismatch, expiry and ownership denial passed; no content-request write was called.")
 } catch {
   console.error(`Disposable Seerr session-route smoke failed at stage: ${stage}`)
   throw new Error(`Disposable Seerr session-route smoke failed at stage: ${stage}`)

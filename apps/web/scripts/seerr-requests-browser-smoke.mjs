@@ -11,12 +11,14 @@ const host = "127.0.0.1"
 const webPort = 4173
 const children = []
 const apiOrigin = process.env.STREAMSPACE_SEERR_BROWSER_API_URL
+const email = process.env.STREAMSPACE_SEERR_BROWSER_EMAIL
+const password = process.env.STREAMSPACE_SEERR_BROWSER_PASSWORD
 const profiles = {
   mapped: process.env.STREAMSPACE_SEERR_BROWSER_PROFILE_MAPPED,
   unlinked: process.env.STREAMSPACE_SEERR_BROWSER_PROFILE_UNLINKED,
   expired: process.env.STREAMSPACE_SEERR_BROWSER_PROFILE_EXPIRED,
 }
-if (!apiOrigin || Object.values(profiles).some((value) => !value)) {
+if (!apiOrigin || !email || !password || Object.values(profiles).some((value) => !value)) {
   throw new Error("Missing disposable browser smoke configuration")
 }
 
@@ -38,20 +40,29 @@ function launch(command, args, options = {}) {
 async function waitForHttp(url, child, label) {
   const deadline = Date.now() + 30_000
   while (Date.now() < deadline) {
-    if (child.exitCode !== null) throw new Error(`${label} exited before becoming ready`)
+    if (child.exitCode !== null) throw new Error(`${label} process exited with code ${child.exitCode}`)
     try {
       const response = await fetch(url)
       if (response.ok) return
-    } catch {}
+      if (response.status !== 404) throw new Error(`${label} returned HTTP ${response.status}`)
+    } catch (cause) {
+      if (cause instanceof Error && cause.message.includes("returned HTTP")) throw cause
+    }
     await new Promise((resolve) => setTimeout(resolve, 200))
   }
-  throw new Error(`${label} did not become ready`)
+  throw new Error(`${label} timed out waiting for HTTP readiness`)
 }
 
-const vite = launch("pnpm", ["--filter", "@conduit/web", "exec", "vite", "--host", host, "--port", String(webPort), "--strictPort"], {
+const vite = spawn("pnpm", ["--filter", "@conduit/web", "exec", "vite", "--host", host, "--port", String(webPort), "--strictPort"], {
   cwd: root,
   env: { ...process.env, STREAMSPACE_SEERR_BROWSER_SMOKE: "1", STREAMSPACE_SEERR_BROWSER_API_URL: apiOrigin },
+  stdio: ["ignore", "pipe", "pipe"],
 })
+children.push(vite)
+let viteOutput = ""
+for (const stream of [vite.stdout, vite.stderr]) {
+  stream.on("data", (chunk) => { viteOutput = (viteOutput + String(chunk)).slice(-4000) })
+}
 let chrome
 let socket
 let phase = "starting the local UI fixture"
@@ -124,7 +135,18 @@ try {
     const start = requests.length
     const url = `http://${host}:${webPort}/seerr-requests-smoke.html?profile=${encodeURIComponent(profile)}&name=${encodeURIComponent(name)}`
     await send("Page.navigate", { url })
-    await waitFor("document.readyState === 'complete' && Boolean(document.querySelector('h1'))", "the Add to Library screen")
+    await waitFor("document.readyState === 'complete' && Boolean(document.querySelector('input[type=email]'))", "the disposable sign-in screen")
+    await evaluate(`(() => {
+      const emailInput = document.querySelector('input[aria-label="Email"]')
+      const passwordInput = document.querySelector('input[aria-label="Password"]')
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set
+      setter.call(emailInput, ${JSON.stringify(email)})
+      emailInput.dispatchEvent(new Event("input", { bubbles: true }))
+      setter.call(passwordInput, ${JSON.stringify(password)})
+      passwordInput.dispatchEvent(new Event("input", { bubbles: true }))
+      document.querySelector("form").requestSubmit()
+    })()`)
+    await waitFor("document.querySelector('h1')?.textContent === 'Add to Library'", "the signed-in Add to Library screen")
     return start
   }
 
@@ -142,7 +164,7 @@ try {
   }
   if (realRequests.some((request) => {
     const cookie = String(request.headers.Cookie ?? request.headers.cookie ?? "")
-    return cookie !== "streamspace-session=disposable-streamspace-login"
+    return !/better-auth\.session_token=/i.test(cookie) || /seerr|jellyfin/i.test(cookie)
   })) {
     throw new Error("A provider cookie or identity appeared in browser request headers")
   }
@@ -160,12 +182,15 @@ try {
   const clicked = await evaluate(`(() => [...document.querySelectorAll(${JSON.stringify(unlinkSelector)})].find((button) => button.textContent?.includes('Unlink Expired Fixture'))?.click())()`)
   void clicked
   await waitFor("document.body.innerText.includes('Expired Fixture is not linked to a Seerr account')", "unlink to clear expired readiness")
-  if (requests.slice(start).some((request) => request.method === "POST")) {
+  if (requests.slice(start).some((request) => request.method === "POST" && new URL(request.url).pathname.startsWith("/v1/"))) {
     throw new Error("The browser submitted a content request while checking profile status")
   }
-  console.log("PASS real Chromium Add to Library UI: persisted mapped session showed real Seerr readiness and its own empty list; unlinked profile received setup guidance; expired profile was explicitly unlinked and readiness cleared. Browser used only a disposable Streamspace test session; Seerr credentials stayed server-side; no content request was submitted.")
-} catch {
-  console.error(`Seerr browser smoke failed during ${phase}`)
+  console.log("PASS real Chromium Add to Library UI: persisted mapped session showed real Seerr readiness and its own empty list; unlinked profile received setup guidance; expired profile was explicitly unlinked and readiness cleared. Browser signed in through disposable Better Auth; Seerr credentials stayed server-side; no content request was submitted.")
+} catch (cause) {
+  const detail = cause instanceof Error ? cause.message : "unexpected browser error"
+  const safeViteLines = viteOutput.split(/\\r?\\n/).filter((line) => /error|failed|cannot|EADDR|ENOENT|not found/i.test(line)).slice(-3).join(" ").slice(0, 500)
+  const suffix = safeViteLines ? `; Vite: ${safeViteLines}` : ""
+  console.error(`Seerr browser smoke failed during ${phase}: ${detail}${suffix}`)
   throw new Error("Seerr browser smoke failed")
 } finally {
   socket?.close()

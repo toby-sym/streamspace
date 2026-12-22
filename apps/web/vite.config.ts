@@ -15,7 +15,7 @@ export default defineConfig({
       ? { allowedHosts: ["streamspace.test"] }
       : {}),
     ...(process.env.STREAMSPACE_SEERR_BROWSER_SMOKE === "1" && process.env.STREAMSPACE_SEERR_BROWSER_API_URL
-      ? { proxy: { "/v1": process.env.STREAMSPACE_SEERR_BROWSER_API_URL } }
+      ? { proxy: { "/v1": process.env.STREAMSPACE_SEERR_BROWSER_API_URL, "/api/auth": process.env.STREAMSPACE_SEERR_BROWSER_API_URL } }
       : {}),
     ...(process.env.STREAMSPACE_PLAYBACK_SMOKE_JELLYFIN_BRIDGE === "1"
       ? {
