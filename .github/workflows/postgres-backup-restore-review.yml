@@ -1,0 +1,36 @@
+name: Disposable PostgreSQL backup restore rehearsal
+
+on:
+  push:
+    branches:
+      - feature/postgres-backup-restore-review
+
+permissions:
+  contents: read
+
+concurrency:
+  group: postgres-backup-restore-review
+  cancel-in-progress: true
+
+jobs:
+  backup-restore:
+    if: \${{ github.repository == 'toby-sym/streamspace' && github.ref == 'refs/heads/feature/postgres-backup-restore-review' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out exact review branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+        with:
+          version: 10.14.0
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+      - name: Install locked migration dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Rehearse PostgreSQL 17 custom backup and separate-volume restore
+        run: bash scripts/test_postgres_backup_restore.sh
