@@ -258,8 +258,9 @@ try {
   const streamspaceCookie = (Array.isArray(rawCookie) ? rawCookie : rawCookie ? [rawCookie] : [])
     .map((value) => value.split(";", 1)[0])
     .join("; ")
-  if (signIn.statusCode !== 200 || !/better-auth\.session_token=/i.test(streamspaceCookie)) {
-    throw new Error("Disposable Better Auth sign-in did not create a browser session cookie")
+  const hasSessionCookie = /better-auth\.session_token=/i.test(streamspaceCookie)
+  if (signIn.statusCode !== 200 || !hasSessionCookie) {
+    throw new Error(`Disposable Better Auth sign-in returned HTTP ${signIn.statusCode}; expected session cookie name present: ${hasSessionCookie}`)
   }
 
   const browserRequest = async (profileId: string) => app.inject({
