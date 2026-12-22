@@ -130,7 +130,7 @@ volumes:
 YAML
 refusal="$tmp/refusal.txt"
 if python3 scripts/preflight_coolify_volume_handoff.py \
-  --current-container "$baseline_id" \
+  --current-container "$candidate_id" \
   --candidate "$tmp/wrong-project-candidate.yaml" >"$refusal" 2>&1; then
   echo "Preflight unexpectedly accepted the other project's existing Postgres volume."
   exit 1
