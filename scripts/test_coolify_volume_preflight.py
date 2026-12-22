@@ -52,8 +52,12 @@ class CoolifyVolumePreflightTests(unittest.TestCase):
         self.validate()
 
     def test_different_candidate_volume_is_refused(self):
+        other_volume = f"{PROJECT}_streamspace-postgres-new"
         with self.assertRaisesRegex(PreflightError, "different Postgres volume"):
-            self.validate(config=compose_config(volume_name=f"{PROJECT}_streamspace-postgres-new"))
+            self.validate(
+                config=compose_config(volume_name=other_volume),
+                existing={VOLUME, other_volume},
+            )
 
     def test_new_candidate_volume_is_refused(self):
         with self.assertRaisesRegex(PreflightError, "does not already exist"):
