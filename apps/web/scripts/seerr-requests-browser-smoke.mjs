@@ -1,5 +1,6 @@
 import { spawn, spawnSync } from "node:child_process"
 import { mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { request as httpsRequest } from "node:https"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -7,8 +8,20 @@ const root = new URL("../../../", import.meta.url).pathname
 const temp = mkdtempSync(join(tmpdir(), "streamspace-seerr-browser-"))
 const chromeData = join(temp, "chrome")
 const chromePortFile = join(chromeData, "DevToolsActivePort")
+const tlsKey = join(temp, "seerr-browser.key")
+const tlsCert = join(temp, "seerr-browser.crt")
 const host = "127.0.0.1"
 const webPort = 4173
+const cert = spawnSync("openssl", [
+  "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+  "-keyout", tlsKey, "-out", tlsCert, "-days", "1",
+  "-subj", "/CN=127.0.0.1",
+  "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1",
+], { stdio: "ignore" })
+if (cert.status !== 0) {
+  rmSync(temp, { recursive: true, force: true })
+  throw new Error("Could not create the disposable browser TLS certificate")
+}
 const children = []
 const apiOrigin = process.env.STREAMSPACE_SEERR_BROWSER_API_URL
 const email = process.env.STREAMSPACE_SEERR_BROWSER_EMAIL
@@ -42,9 +55,16 @@ async function waitForHttp(url, child, label) {
   while (Date.now() < deadline) {
     if (child.exitCode !== null) throw new Error(`${label} process exited with code ${child.exitCode}`)
     try {
-      const response = await fetch(url)
-      if (response.ok) return
-      if (response.status !== 404) throw new Error(`${label} returned HTTP ${response.status}`)
+      const status = await new Promise((resolve, reject) => {
+        const request = httpsRequest(url, { rejectUnauthorized: false }, (response) => {
+          response.resume()
+          response.on("end", () => resolve(response.statusCode ?? 0))
+        })
+        request.on("error", reject)
+        request.end()
+      })
+      if (status === 200) return
+      if (status !== 404) throw new Error(`${label} returned HTTP ${status}`)
     } catch (cause) {
       if (cause instanceof Error && cause.message.includes("returned HTTP")) throw cause
     }
@@ -55,7 +75,13 @@ async function waitForHttp(url, child, label) {
 
 const vite = spawn("pnpm", ["--filter", "@conduit/web", "exec", "vite", "--host", host, "--port", String(webPort), "--strictPort"], {
   cwd: root,
-  env: { ...process.env, STREAMSPACE_SEERR_BROWSER_SMOKE: "1", STREAMSPACE_SEERR_BROWSER_API_URL: apiOrigin },
+  env: {
+    ...process.env,
+    STREAMSPACE_SEERR_BROWSER_SMOKE: "1",
+    STREAMSPACE_SEERR_BROWSER_API_URL: apiOrigin,
+    STREAMSPACE_PLAYBACK_SMOKE_TLS_KEY: tlsKey,
+    STREAMSPACE_PLAYBACK_SMOKE_TLS_CERT: tlsCert,
+  },
   stdio: ["ignore", "pipe", "pipe"],
 })
 children.push(vite)
@@ -67,13 +93,14 @@ let chrome
 let socket
 let phase = "starting the local UI fixture"
 try {
-  await waitForHttp(`http://${host}:${webPort}/seerr-requests-smoke.html`, vite, "Seerr Requests UI fixture")
+  await waitForHttp(`https://${host}:${webPort}/seerr-requests-smoke.html`, vite, "Seerr Requests UI fixture")
   phase = "starting Chromium"
   chrome = launch(browserPath(), [
     "--headless=new",
     "--no-sandbox",
     "--disable-gpu",
     "--disable-dev-shm-usage",
+    "--ignore-certificate-errors",
     "--remote-debugging-port=0",
     `--user-data-dir=${chromeData}`,
     "about:blank",
@@ -133,7 +160,7 @@ try {
 
   async function visit(profile, name) {
     const start = requests.length
-    const url = `http://${host}:${webPort}/seerr-requests-smoke.html?profile=${encodeURIComponent(profile)}&name=${encodeURIComponent(name)}`
+    const url = `https://${host}:${webPort}/seerr-requests-smoke.html?profile=${encodeURIComponent(profile)}&name=${encodeURIComponent(name)}`
     await send("Page.navigate", { url })
     await waitFor("document.readyState === 'complete' && Boolean(document.querySelector('input[type=email]'))", "the disposable sign-in screen")
     await evaluate(`(() => {
