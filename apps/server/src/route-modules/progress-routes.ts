@@ -109,7 +109,7 @@ export function registerProgressRoutes(app: FastifyInstance, context: RouteConte
       if (!user) return
       const { profileId, videoId } = request.params as { profileId: string; videoId: string }
       if (!(await canAccessProfile(db, user.id, profileId))) return reply.forbidden()
-      if (isPrivateJellyfinProgressId(videoId)) return reply.notFound()
+      if (isPrivateJellyfinProgressId(videoId)) return reply.code(404).send()
       const [item] = await db
         .select()
         .from(watchProgress)
@@ -151,7 +151,7 @@ export function registerProgressRoutes(app: FastifyInstance, context: RouteConte
       if (!user) return
       const { profileId, videoId } = request.params as { profileId: string; videoId: string }
       if (!(await canAccessProfile(db, user.id, profileId))) return reply.forbidden()
-      if (isPrivateJellyfinProgressId(videoId)) return reply.notFound()
+      if (isPrivateJellyfinProgressId(videoId)) return reply.code(404).send()
       const body = request.body as ProgressBody
       const watched = body.watched ?? isPlaybackComplete(body.positionMs, body.durationMs)
       const [existing] = await db
@@ -284,7 +284,7 @@ export function registerProgressRoutes(app: FastifyInstance, context: RouteConte
       const user = await requireUser(request, reply, auth)
       if (!user) return
       const { profileId, videoId } = request.params as { profileId: string; videoId: string }
-      if (isPrivateJellyfinProgressId(videoId)) return reply.notFound()
+      if (isPrivateJellyfinProgressId(videoId)) return reply.code(404).send()
       const { watched, dismissed } = request.body as { watched?: boolean; dismissed?: boolean }
       if (!(await canAccessProfile(db, user.id, profileId))) return reply.forbidden()
       const [current] = await db
@@ -356,7 +356,7 @@ export function registerProgressRoutes(app: FastifyInstance, context: RouteConte
       if (!user) return
       const { profileId, videoId } = request.params as { profileId: string; videoId: string }
       if (!(await canAccessProfile(db, user.id, profileId))) return reply.forbidden()
-      if (isPrivateJellyfinProgressId(videoId)) return reply.notFound()
+      if (isPrivateJellyfinProgressId(videoId)) return reply.code(404).send()
       await db
         .delete(watchProgress)
         .where(and(eq(watchProgress.profileId, profileId), eq(watchProgress.videoId, videoId)))
