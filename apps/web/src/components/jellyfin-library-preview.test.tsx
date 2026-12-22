@@ -102,6 +102,61 @@ describe("Jellyfin library preview", () => {
     expect(host.textContent).not.toContain("fixture-item")
   })
 
+  it("updates Continue Watching from saved progress and removes a completed title", async () => {
+    const item = { id: "jellyfin:live-progress", type: "movie", name: "Progress Fixture" }
+    let saved: Record<string, unknown> | null = null
+    mocks.api.mockImplementation(async (path: string, options?: RequestInit) => {
+      if (path === `/v1/profiles/${profileOne}/jellyfin/library`) return { state: "ready", items: [item] }
+      if (path === `/private/jellyfin/${profileOne}/jellyfin%3Alive-progress/progress`) {
+        if (options?.method !== "PUT") return { item: saved }
+        const body = JSON.parse(String(options.body)) as { positionMs: number; durationMs: number; name: string }
+        const watched = body.positionMs >= body.durationMs * 0.9
+        saved = {
+          videoId: item.id,
+          mediaType: "movie",
+          mediaId: item.id,
+          name: body.name,
+          positionMs: watched ? body.durationMs : body.positionMs,
+          durationMs: body.durationMs,
+          watched,
+          dismissed: false,
+          continueWatching: true,
+          updatedAt: new Date().toISOString(),
+        }
+        return { item: saved }
+      }
+      throw new Error("Unexpected fixture request")
+    })
+
+    await renderProfile(profileOne, true)
+    expect(host.textContent).not.toContain("Continue Watching")
+    const video = host.querySelector<HTMLVideoElement>("video")!
+    vi.spyOn(video, "load").mockImplementation(() => {})
+    vi.spyOn(video, "play").mockResolvedValue()
+    Object.defineProperty(video, "duration", { configurable: true, value: 60 })
+    Object.defineProperty(video, "currentTime", { configurable: true, writable: true, value: 12 })
+
+    const play = host.querySelector<HTMLButtonElement>("button")!
+    await act(async () => {
+      play.click()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    await act(async () => {
+      video.dispatchEvent(new Event("pause"))
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    expect(host.textContent).toContain("Resume Progress Fixture")
+    expect(host.textContent).toContain("0:12 of 1:00")
+
+    Object.defineProperty(video, "currentTime", { configurable: true, writable: true, value: 60 })
+    await act(async () => {
+      video.dispatchEvent(new Event("ended"))
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    expect(host.textContent).not.toContain("Continue Watching")
+    expect(host.textContent).toContain("Completed")
+  })
+
   it("shows profile-scoped Continue Watching, resumes only the selected title, and keeps completed items out", async () => {
     const movieOne = { id: "jellyfin:movie-one", type: "movie", name: "Profile One Movie" }
     const movieTwo = { id: "jellyfin:movie-two", type: "movie", name: "Profile Two Movie" }
