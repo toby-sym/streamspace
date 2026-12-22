@@ -38,7 +38,7 @@ export function registerProgressRoutes(app: FastifyInstance, context: RouteConte
       }
       if (!(await canAccessProfile(db, user.id, profileId))) return reply.forbidden()
 
-      const rows =
+      const queriedRows =
         view === "continue"
           ? await db
               .selectDistinctOn([watchProgress.mediaType, watchProgress.mediaId])
@@ -47,6 +47,7 @@ export function registerProgressRoutes(app: FastifyInstance, context: RouteConte
                 and(
                   eq(watchProgress.profileId, profileId),
                   notLike(watchProgress.videoId, `${LEGACY_COMPLETION_MARKER_PREFIX}%`),
+                  notLike(watchProgress.videoId, `${PRIVATE_JELLYFIN_VIDEO_ID_PREFIX}%`),
                   eq(watchProgress.dismissed, false),
                   eq(watchProgress.continueWatching, true),
                 ),
@@ -61,7 +62,12 @@ export function registerProgressRoutes(app: FastifyInstance, context: RouteConte
             ? await db
                 .select()
                 .from(watchProgress)
-                .where(eq(watchProgress.profileId, profileId))
+                .where(
+                  and(
+                    eq(watchProgress.profileId, profileId),
+                    notLike(watchProgress.videoId, `${PRIVATE_JELLYFIN_VIDEO_ID_PREFIX}%`),
+                  ),
+                )
                 .orderBy(desc(watchProgress.updatedAt))
                 .limit(limit)
             : await db
@@ -71,10 +77,12 @@ export function registerProgressRoutes(app: FastifyInstance, context: RouteConte
                   and(
                     eq(watchProgress.profileId, profileId),
                     notLike(watchProgress.videoId, `${LEGACY_COMPLETION_MARKER_PREFIX}%`),
+                    notLike(watchProgress.videoId, `${PRIVATE_JELLYFIN_VIDEO_ID_PREFIX}%`),
                   ),
                 )
                 .orderBy(desc(watchProgress.updatedAt))
                 .limit(limit)
+      const rows = queriedRows.filter((row) => !isPrivateJellyfinProgressId(row.videoId))
       // Keep completed series as candidates. Clients need their history to
       // discover upcoming episodes, and apply visible limits after metadata.
       if (view === "continue") {
@@ -101,6 +109,7 @@ export function registerProgressRoutes(app: FastifyInstance, context: RouteConte
       if (!user) return
       const { profileId, videoId } = request.params as { profileId: string; videoId: string }
       if (!(await canAccessProfile(db, user.id, profileId))) return reply.forbidden()
+      if (isPrivateJellyfinProgressId(videoId)) return reply.notFound()
       const [item] = await db
         .select()
         .from(watchProgress)
@@ -142,6 +151,7 @@ export function registerProgressRoutes(app: FastifyInstance, context: RouteConte
       if (!user) return
       const { profileId, videoId } = request.params as { profileId: string; videoId: string }
       if (!(await canAccessProfile(db, user.id, profileId))) return reply.forbidden()
+      if (isPrivateJellyfinProgressId(videoId)) return reply.notFound()
       const body = request.body as ProgressBody
       const watched = body.watched ?? isPlaybackComplete(body.positionMs, body.durationMs)
       const [existing] = await db
@@ -274,6 +284,7 @@ export function registerProgressRoutes(app: FastifyInstance, context: RouteConte
       const user = await requireUser(request, reply, auth)
       if (!user) return
       const { profileId, videoId } = request.params as { profileId: string; videoId: string }
+      if (isPrivateJellyfinProgressId(videoId)) return reply.notFound()
       const { watched, dismissed } = request.body as { watched?: boolean; dismissed?: boolean }
       if (!(await canAccessProfile(db, user.id, profileId))) return reply.forbidden()
       const [current] = await db
@@ -345,6 +356,7 @@ export function registerProgressRoutes(app: FastifyInstance, context: RouteConte
       if (!user) return
       const { profileId, videoId } = request.params as { profileId: string; videoId: string }
       if (!(await canAccessProfile(db, user.id, profileId))) return reply.forbidden()
+      if (isPrivateJellyfinProgressId(videoId)) return reply.notFound()
       await db
         .delete(watchProgress)
         .where(and(eq(watchProgress.profileId, profileId), eq(watchProgress.videoId, videoId)))
@@ -354,6 +366,7 @@ export function registerProgressRoutes(app: FastifyInstance, context: RouteConte
 }
 
 const LEGACY_COMPLETION_MARKER_PREFIX = "conduit:completion:"
+const PRIVATE_JELLYFIN_VIDEO_ID_PREFIX = "jellyfin:"
 
 interface ProgressBody {
   mediaType: string
@@ -392,6 +405,10 @@ const playbackSourceSchema = Type.Optional(
     Type.Null(),
   ]),
 )
+
+function isPrivateJellyfinProgressId(videoId: string): boolean {
+  return videoId.startsWith(PRIVATE_JELLYFIN_VIDEO_ID_PREFIX)
+}
 
 export function isStaleCheckpoint(
   body: ProgressBody,

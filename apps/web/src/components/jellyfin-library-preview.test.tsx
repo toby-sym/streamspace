@@ -77,6 +77,82 @@ describe("Jellyfin library preview", () => {
     ])
   })
 
+  it("enables direct MP4 playback only when the private composition opts in", async () => {
+    mocks.api.mockResolvedValue({
+      state: "ready",
+      items: [{ id: "jellyfin:fixture-item", type: "movie", name: "Private Fixture Movie" }],
+    })
+    await renderProfile(profileOne, true)
+    let play = host.querySelector<HTMLButtonElement>("button")
+    for (let attempt = 0; !play && attempt < 50; attempt += 1) {
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 20)))
+      play = host.querySelector<HTMLButtonElement>("button")
+    }
+    expect(play?.textContent).toContain("Play")
+    expect(host.textContent).toContain("Private direct MP4 trial")
+    const video = host.querySelector<HTMLVideoElement>("video")!
+    vi.spyOn(video, "load").mockImplementation(() => {})
+    const playSpy = vi.spyOn(video, "play").mockResolvedValue()
+    await act(async () => play?.click())
+    expect(video.getAttribute("src")).toBe("/private/jellyfin/profile-one/jellyfin%3Afixture-item")
+    expect(playSpy).toHaveBeenCalledOnce()
+    expect(host.textContent).toContain("Playing Private Fixture Movie from this private Jellyfin trial.")
+    expect(host.textContent).not.toContain("fixture-item")
+  })
+
+  it("shows profile-scoped Continue Watching, resumes only the selected title, and keeps completed items out", async () => {
+    const movieOne = { id: "jellyfin:movie-one", type: "movie", name: "Profile One Movie" }
+    const movieTwo = { id: "jellyfin:movie-two", type: "movie", name: "Profile Two Movie" }
+    const progressOne = {
+      videoId: movieOne.id,
+      mediaType: "movie",
+      mediaId: movieOne.id,
+      name: movieOne.name,
+      positionMs: 12_000,
+      durationMs: 60_000,
+      watched: false,
+      dismissed: false,
+      continueWatching: true,
+      updatedAt: "2026-08-10T12:00:00.000Z",
+    }
+    const completedTwo = {
+      ...progressOne,
+      videoId: movieTwo.id,
+      mediaId: movieTwo.id,
+      name: movieTwo.name,
+      positionMs: 60_000,
+      watched: true,
+      continueWatching: true,
+      updatedAt: "2026-08-11T12:00:00.000Z",
+    }
+    mocks.api.mockImplementation(async (path: string) => {
+      if (path === `/v1/profiles/${profileOne}/jellyfin/library`) return { state: "ready", items: [movieOne] }
+      if (path === `/v1/profiles/${profileTwo}/jellyfin/library`) return { state: "ready", items: [movieTwo] }
+      if (path === `/private/jellyfin/${profileOne}/jellyfin%3Amovie-one/progress`) return { item: progressOne }
+      if (path === `/private/jellyfin/${profileTwo}/jellyfin%3Amovie-two/progress`) return { item: completedTwo }
+      throw new Error("Unexpected fixture request")
+    })
+
+    await renderProfile(profileOne, true)
+    expect(host.textContent).toContain("Continue Watching")
+    expect(host.textContent).toContain("Resume Profile One Movie")
+    expect(host.textContent).toContain("0:12 of 1:00")
+    expect(host.textContent).not.toContain("Profile Two Movie")
+
+    await renderProfile(profileTwo, true)
+    expect(host.textContent).not.toContain("Continue Watching")
+    expect(host.textContent).toContain("Completed")
+    expect(host.textContent).toContain("Profile Two Movie")
+    expect(host.textContent).not.toContain("Profile One Movie")
+    expect(mocks.api.mock.calls.some(([path]) => String(path).includes("/v1/profiles/"))).toBe(true)
+
+    client.clear()
+    await renderProfile(profileOne, true)
+    expect(host.textContent).toContain("Resume Profile One Movie")
+    expect(host.textContent).toContain("0:12 of 1:00")
+    expect(host.textContent).not.toContain("Profile Two Movie")
+  })
+
   it("explains that Jellyfin is unconfigured when the opt-in route is disabled", async () => {
     mocks.api.mockRejectedValue(new Error(JSON.stringify({ statusCode: 404 })))
     await renderProfile(profileOne)

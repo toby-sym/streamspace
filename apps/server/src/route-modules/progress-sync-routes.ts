@@ -1,5 +1,5 @@
 import { Type } from "@sinclair/typebox"
-import { and, asc, eq, gt, inArray, lte } from "drizzle-orm"
+import { and, asc, eq, gt, inArray, lte, notLike } from "drizzle-orm"
 import type { FastifyInstance } from "fastify"
 import {
   progressAppliedOperations,
@@ -110,6 +110,9 @@ export function registerProgressSyncRoutes(app: FastifyInstance, context: RouteC
         operation: ProgressOperation
       }
       if (!(await canAccessProfile(db, user.id, profileId))) return reply.forbidden()
+      if (isPrivateJellyfinIdentity(operation.identity)) {
+        return reply.badRequest("Private Jellyfin progress is handled by the private Library")
+      }
 
       let upserted: Awaited<ReturnType<typeof applyOperation>>["upserted"]
       try {
@@ -265,6 +268,7 @@ export function registerProgressSyncRoutes(app: FastifyInstance, context: RouteC
         .where(
           and(
             eq(watchProgress.profileId, profileId),
+            notLike(watchProgress.videoId, "jellyfin:%"),
             lte(watchProgress.revision, boundary),
             query.afterVideoId ? gt(watchProgress.videoId, query.afterVideoId) : undefined,
           ),
@@ -588,4 +592,10 @@ function syncProgressItem(row: typeof watchProgress.$inferSelect) {
     canonicalEpisodeKey: row.canonicalEpisodeKey,
     revision: row.revision,
   }
+}
+
+function isPrivateJellyfinIdentity(identity: ProgressIdentity): boolean {
+  return identity.mediaId.startsWith("jellyfin:") ||
+    identity.videoId?.startsWith("jellyfin:") === true ||
+    identity.aliases?.some((alias) => alias.startsWith("jellyfin:")) === true
 }

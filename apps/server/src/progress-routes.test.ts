@@ -97,13 +97,18 @@ describe("progress routes", () => {
     expect(rows[0]?.positionMs).toBe(10_000)
   })
 
-  it("keeps two profiles' resume positions independent for the same Jellyfin title", async () => {
+  it("keeps Jellyfin progress out of ordinary Streaming history while preserving add-on history", async () => {
     const rows = [
-      { ...progressRow("jellyfin:fixture-movie-1080p", "2026-08-10T12:00:00Z"), profileId },
       {
         ...progressRow("jellyfin:fixture-movie-1080p", "2026-08-11T12:00:00Z"),
+        profileId,
+        name: "Private fixture title",
+      },
+      { ...progressRow("addon-video-1", "2026-08-10T12:00:00Z"), profileId, name: "Add-on title" },
+      {
+        ...progressRow("jellyfin:fixture-movie-1080p", "2026-08-12T12:00:00Z"),
         profileId: secondProfileId,
-        positionMs: 31_000,
+        name: "Other profile title",
       },
     ]
     const app = Fastify()
@@ -111,24 +116,48 @@ describe("progress routes", () => {
     apps.push(app)
 
     const response = await app.inject({
+      method: "GET",
+      url: `/v1/profiles/${profileId}/progress?view=history`,
+      headers: { authorization: "Bearer owner" },
+    })
+
+    expect(response.statusCode).toBe(200)
+    expect(
+      response.json().items.map((item: { videoId: string; name: string }) => item.videoId),
+    ).toEqual(["addon-video-1"])
+    expect(response.json().items[0].name).toBe("Add-on title")
+    expect(response.body).not.toContain("Private fixture title")
+    expect(response.body).not.toContain("Other profile title")
+  })
+
+  it("does not allow ordinary Streaming progress routes to read or write Jellyfin progress", async () => {
+    const rows = [{ ...progressRow("jellyfin:fixture-movie-1080p", "2026-08-11T12:00:00Z"), profileId }]
+    const app = Fastify()
+    registerProgressRoutes(app, { auth: {} as Auth, db: fakeDatabase(rows) } as RouteContext)
+    apps.push(app)
+
+    const read = await app.inject({
+      method: "GET",
+      url: `/v1/profiles/${profileId}/progress/jellyfin:fixture-movie-1080p`,
+      headers: { authorization: "Bearer owner" },
+    })
+    const write = await app.inject({
       method: "PUT",
       url: `/v1/profiles/${profileId}/progress/jellyfin:fixture-movie-1080p`,
       headers: { authorization: "Bearer owner" },
       payload: {
         mediaType: "movie",
         mediaId: "jellyfin:fixture-movie-1080p",
-        name: "Authorized H.264 Fixture",
+        name: "Unauthorized ordinary route write",
         positionMs: 12_000,
         durationMs: 60_000,
         watched: false,
       },
     })
 
-    expect(response.statusCode).toBe(200)
-    expect(rows.map((row) => [row.profileId, row.positionMs])).toEqual([
-      [profileId, 12_000],
-      [secondProfileId, 31_000],
-    ])
+    expect(read.statusCode).toBe(404)
+    expect(write.statusCode).toBe(404)
+    expect(rows[0]?.name).not.toBe("Unauthorized ordinary route write")
   })
 
   it("treats dismissal of missing progress as an idempotent success", async () => {
@@ -189,6 +218,7 @@ function fakeDatabase(rows: ProgressRow[]): Database {
           condition = next
           return builder
         },
+        orderBy: () => builder,
         limit: async (amount: number) =>
           rows.filter((row) => matches(condition, row)).slice(0, amount),
       }
@@ -240,7 +270,10 @@ function fakeDatabase(rows: ProgressRow[]): Database {
 function matches(condition: unknown, row: ProgressRow): boolean {
   if (!containsValue(condition, row.profileId)) return false
   if (containsValue(condition, row.videoId)) return true
-  return containsValue(condition, row.mediaType) && containsValue(condition, row.mediaId)
+  if (containsValue(condition, row.mediaType) && containsValue(condition, row.mediaId)) return true
+  // List routes carry prefix predicates; return the profile's rows so the
+  // route's defensive namespace filter is exercised below.
+  return containsValue(condition, "jellyfin:%") || containsValue(condition, "legacy:%")
 }
 
 function containsValue(value: unknown, expected: string, seen = new WeakSet<object>()): boolean {

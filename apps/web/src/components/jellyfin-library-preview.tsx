@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react"
-import { useQuery } from "@tanstack/react-query"
+import { useQueries, useQuery } from "@tanstack/react-query"
 import { AlertCircle, Film, LoaderCircle, Play } from "lucide-react"
-import { api, type JellyfinLibraryItem } from "../lib/api"
+import { api, type JellyfinLibraryItem, type WatchProgress } from "../lib/api"
 import { Button } from "./ui/button"
 import { Card } from "./ui/card"
 
@@ -122,6 +122,35 @@ export function JellyfinLibraryPreview({
       ),
   })
 
+  const visibleItems =
+    library.isSuccess && library.data.state === "ready" ? library.data.items.slice(0, 12) : []
+  const progressQueries = useQueries({
+    queries: privatePlaybackEnabled
+      ? visibleItems.map((item) => ({
+          queryKey: ["private-jellyfin-progress", profileId, item.id],
+          queryFn: () =>
+            api<{ item: WatchProgress | null }>(
+              `/private/jellyfin/${encodeURIComponent(profileId)}/${encodeURIComponent(item.id)}/progress`,
+            ),
+        }))
+      : [],
+  })
+  const progressByItem = new Map(
+    visibleItems.map((item, index) => [item.id, progressQueries[index]?.data?.item ?? null]),
+  )
+  const continueItems = visibleItems
+    .flatMap((item, index) => {
+      const progress = progressQueries[index]?.data?.item
+      return progress &&
+        progress.continueWatching &&
+        !progress.dismissed &&
+        !progress.watched &&
+        progress.positionMs >= 1000 &&
+        progress.durationMs > 0
+        ? [{ item, progress }]
+        : []
+    })
+    .sort((left, right) => Date.parse(right.progress.updatedAt) - Date.parse(left.progress.updatedAt))
   const statusCode = apiStatusCode(library.error)
   return (
     <section aria-labelledby="jellyfin-library-heading" className="mt-8">
@@ -178,12 +207,52 @@ export function JellyfinLibraryPreview({
         )}
         {library.isSuccess && library.data.state === "ready" && library.data.items.length > 0 && (
           <>
+            {privatePlaybackEnabled && continueItems.length > 0 && (
+              <section aria-labelledby="jellyfin-continue-watching" className="mb-4 rounded-xl border border-amber-400/20 bg-amber-400/[0.04] p-3">
+                <h3 id="jellyfin-continue-watching" className="mb-2 text-sm font-semibold text-zinc-100">
+                  Continue Watching
+                </h3>
+                <ul className="grid gap-2 sm:grid-cols-2">
+                  {continueItems.map(({ item, progress }) => (
+                    <li key={item.id} className="min-w-0 rounded-lg border border-zinc-800 bg-zinc-950/60 p-3">
+                      <Button
+                        className="w-full justify-start"
+                        size="sm"
+                        aria-label={`Resume ${item.name}`}
+                        onClick={() => playItem(item)}
+                      >
+                        <Play size={15} aria-hidden="true" />
+                        <span className="ml-1 truncate">Resume {item.name}</span>
+                      </Button>
+                      <div
+                        role="progressbar"
+                        aria-label={`${item.name} watched`}
+                        aria-valuemin={0}
+                        aria-valuemax={progress.durationMs}
+                        aria-valuenow={progress.positionMs}
+                        className="mt-2 h-1 overflow-hidden rounded bg-white/15"
+                      >
+                        <span
+                          className="block h-full bg-amber-400"
+                          style={{ width: `${Math.min(100, (progress.positionMs / progress.durationMs) * 100)}%` }}
+                        />
+                      </div>
+                      <p className="mt-1 text-xs text-zinc-400">
+                        {formatPlaybackTime(progress.positionMs)} of {formatPlaybackTime(progress.durationMs)}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
             <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-              {library.data.items.slice(0, 12).map((item) => (
-                <li
-                  key={item.id}
-                  className="flex min-w-0 items-start gap-3 rounded-xl border border-zinc-800 bg-zinc-950/50 p-3"
-                >
+              {visibleItems.map((item) => {
+                const progress = progressByItem.get(item.id)
+                return (
+                  <li
+                    key={item.id}
+                    className="flex min-w-0 items-start gap-3 rounded-xl border border-zinc-800 bg-zinc-950/50 p-3"
+                  >
                   <Film className="mt-0.5 shrink-0 text-amber-400" size={17} aria-hidden="true" />
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium text-zinc-100">{item.name}</p>
@@ -195,6 +264,11 @@ export function JellyfinLibraryPreview({
                     <p className="mt-1 text-xs text-zinc-500">
                       {privatePlaybackEnabled ? "Private direct MP4 trial" : "Browse only · playback not connected"}
                     </p>
+                    {privatePlaybackEnabled && progress?.watched && (
+                      <p className="mt-1 text-xs font-medium text-emerald-300" role="status">
+                        Completed
+                      </p>
+                    )}
                     {privatePlaybackEnabled && (
                       <Button
                         className="mt-2"
@@ -208,7 +282,8 @@ export function JellyfinLibraryPreview({
                     )}
                   </div>
                 </li>
-              ))}
+                )
+              })}
             </ul>
             {library.data.items.length > 12 && (
               <p className="mt-3 text-xs text-zinc-500">
@@ -242,6 +317,11 @@ export function JellyfinLibraryPreview({
       </Card>
     </section>
   )
+}
+
+function formatPlaybackTime(milliseconds: number): string {
+  const seconds = Math.max(0, Math.floor(milliseconds / 1000))
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`
 }
 
 function apiStatusCode(error: unknown): number | undefined {
