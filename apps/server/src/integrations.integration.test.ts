@@ -10,6 +10,7 @@ import { createDatabase } from "./db/index.js"
 import {
   households,
   integrationConnections,
+  seerrProfileSessions,
   libraryItems,
   profiles,
   progressSyncState,
@@ -17,6 +18,8 @@ import {
 } from "./db/schema.js"
 import type { Credentials, Provider } from "./integrations/providers.js"
 import { IntegrationSync } from "./integrations/service.js"
+import { SeerrProfileSessionStore } from "./seerr/session-store.js"
+import { SeerrSessionReadClient } from "./seerr/session-client.js"
 import type { RouteContext } from "./route-modules/context.js"
 import { registerIntegrationRoutes } from "./route-modules/integration-routes.js"
 import { registerProgressSyncRoutes } from "./route-modules/progress-sync-routes.js"
@@ -30,6 +33,7 @@ vi.mock("./route-modules/helpers.js", async (original) => ({
 const key = Buffer.alloc(32, 7)
 const profileId = "00000000-0000-4000-8000-000000000001"
 const householdId = "00000000-0000-4000-8000-000000000002"
+const secondProfileId = "00000000-0000-4000-8000-000000000003"
 
 function fakeProvider() {
   return {
@@ -78,12 +82,16 @@ describe("tracking service sync", () => {
     database = createDatabase(container.getConnectionUri())
     await migrate(database.db, { migrationsFolder: "./drizzle" })
     await database.db.insert(households).values({ id: householdId, name: "Test" })
-    await database.db.insert(profiles).values({ id: profileId, householdId, name: "Test" })
+    await database.db.insert(profiles).values([
+      { id: profileId, householdId, name: "First test profile" },
+      { id: secondProfileId, householdId, name: "Second test profile" },
+    ])
   }, 120_000)
 
   beforeEach(async () => {
     await app?.close()
     sync?.stop()
+    await database.db.delete(seerrProfileSessions)
     await database.db.delete(integrationConnections)
     await database.db.delete(watchProgress)
     await database.db.delete(libraryItems)
@@ -389,4 +397,94 @@ describe("tracking service sync", () => {
     const [connection] = await database.db.select().from(integrationConnections)
     expect(connection).toMatchObject({ syncCursor: "marker-1", lastError: null })
   })
+  it("stores encrypted Seerr sessions per profile and unlinks only the selected profile", async () => {
+    const store = new SeerrProfileSessionStore(database.db, key, { enabled: true })
+    const resolver = store.createResolver()
+    const cookieA = "connect.sid=synthetic-profile-a-session"
+    const cookieB = "connect.sid=synthetic-profile-b-session"
+    const expiresAt = new Date(Date.now() + 60_000)
+    await store.linkProfile(profileId, { userId: "seerr-user-a", sessionCookie: cookieA, expiresAt })
+    await store.linkProfile(secondProfileId, { userId: "seerr-user-b", sessionCookie: cookieB, expiresAt })
+
+    const rows = await database.db.select().from(seerrProfileSessions)
+    expect(rows).toHaveLength(2)
+    expect(rows.find((row) => row.profileId === profileId)?.sessionCookieEncrypted).not.toContain(cookieA)
+    expect(rows.find((row) => row.profileId === secondProfileId)?.sessionCookieEncrypted).not.toContain(cookieB)
+    expect(await resolver(profileId)).toMatchObject({ userId: "seerr-user-a", sessionCookie: cookieA })
+    expect(await resolver(secondProfileId)).toMatchObject({ userId: "seerr-user-b", sessionCookie: cookieB })
+
+    await store.unlinkProfile(profileId)
+    expect(await resolver(profileId)).toBeNull()
+    expect(await resolver(secondProfileId)).toMatchObject({ userId: "seerr-user-b", sessionCookie: cookieB })
+  })
+
+  it("keeps the store disabled by default and refuses to persist a session", async () => {
+    const store = new SeerrProfileSessionStore(database.db, key)
+    const resolver = store.createResolver()
+    expect(await resolver(profileId)).toBeNull()
+    expect(resolver.unlinkProfile).toBeUndefined()
+    await expect(
+      store.linkProfile(profileId, {
+        userId: "seerr-user-a",
+        sessionCookie: "connect.sid=synthetic",
+        expiresAt: new Date(Date.now() + 60_000),
+      }),
+    ).rejects.toThrow("Seerr session store is disabled")
+  })
+
+  it("treats persisted expiry as expired without contacting Seerr", async () => {
+    const store = new SeerrProfileSessionStore(database.db, key, { enabled: true })
+    await store.linkProfile(profileId, {
+      userId: "seerr-user-a",
+      sessionCookie: "connect.sid=synthetic-expired",
+      expiresAt: new Date(Date.now() + 60_000),
+    })
+    await database.db.update(seerrProfileSessions)
+      .set({ expiresAt: new Date(Date.now() - 1_000) })
+      .where(eq(seerrProfileSessions.profileId, profileId))
+    const fetchImpl = vi.fn()
+    const client = new SeerrSessionReadClient("https://seerr.example.test", store.createResolver(), fetchImpl)
+
+    await expect(client.getReadiness(profileId)).resolves.toEqual({
+      state: "session-expired",
+      canUnlink: true,
+    })
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it("fails closed when the encryption key is invalid or cannot decrypt a stored session", async () => {
+    expect(() => new SeerrProfileSessionStore(database.db, Buffer.alloc(31), { enabled: true }))
+      .toThrow("32-byte encryption key")
+
+    const store = new SeerrProfileSessionStore(database.db, key, { enabled: true })
+    await store.linkProfile(profileId, {
+      userId: "seerr-user-a",
+      sessionCookie: "connect.sid=synthetic-key-check",
+      expiresAt: new Date(Date.now() + 60_000),
+    })
+    const wrongKeyStore = new SeerrProfileSessionStore(database.db, Buffer.alloc(32, 8), { enabled: true })
+    const fetchImpl = vi.fn()
+    const client = new SeerrSessionReadClient(
+      "https://seerr.example.test",
+      wrongKeyStore.createResolver(),
+      fetchImpl,
+    )
+
+    await expect(client.getReadiness(profileId)).rejects.toThrow("Seerr session lookup failed")
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it("rejects invalid profile IDs and expired links before writing", async () => {
+    const store = new SeerrProfileSessionStore(database.db, key, { enabled: true })
+    const grant = {
+      userId: "seerr-user-a",
+      sessionCookie: "connect.sid=synthetic",
+      expiresAt: new Date(Date.now() + 60_000),
+    }
+    await expect(store.linkProfile("not-a-profile", grant)).rejects.toThrow("Invalid Seerr profile session")
+    await expect(store.linkProfile(profileId, { ...grant, expiresAt: new Date(Date.now() - 1_000) }))
+      .rejects.toThrow("Invalid Seerr profile session")
+    expect(await database.db.select().from(seerrProfileSessions)).toHaveLength(0)
+  })
+
 })

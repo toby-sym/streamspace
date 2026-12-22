@@ -423,6 +423,17 @@ export const libraryItems = pgTable(
 export type IntegrationProviderId = "trakt" | "simkl" | "mdblist"
 
 /** One connected tracking service per profile. Credentials are an encrypted JSON blob. */
+export const seerrProfileSessions = pgTable("seerr_profile_session", {
+  profileId: uuid("profile_id")
+    .primaryKey()
+    .references(() => profiles.id, { onDelete: "cascade" }),
+  seerrUserId: text("seerr_user_id").notNull(),
+  sessionCookieEncrypted: text("session_cookie_encrypted").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+})
+
 export const integrationConnections = pgTable(
   "integration_connection",
   {
