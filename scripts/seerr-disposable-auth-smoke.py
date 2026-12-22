@@ -118,6 +118,12 @@ def json_request(
     extra_headers: dict[str, str] | None = None,
     probe_container: str | None = None,
 ) -> tuple[int, Any, list[str]]:
+    if (
+        os.environ.get("STREAMSPACE_SEERR_PERSISTED_READ_ONLY") == "1"
+        and path.split("?", 1)[0] == "/api/v1/request"
+        and method.upper() != "GET"
+    ):
+        raise RuntimeError("Read-only Seerr smoke refuses content-request writes")
     if probe_container:
         request = {
             "path": path,
@@ -653,6 +659,7 @@ def configure_seerr_arr(
 
 def main() -> None:
     route_only = os.environ.get("STREAMSPACE_SEERR_ROUTE_ONLY") == "1"
+    persisted_read_only = os.environ.get("STREAMSPACE_SEERR_PERSISTED_READ_ONLY") == "1"
     run_id = uuid.uuid4().hex[:8]
     bridge = f"streamspace-seerr-bridge-{run_id}"
     internal = f"streamspace-seerr-internal-{run_id}"
@@ -864,17 +871,18 @@ def main() -> None:
         if cross_status != 403:
             raise RuntimeError("Seerr did not deny cross-user request-list access")
 
-        denied_status, _, _ = json_request(
-            SEERR_URL,
-            "/api/v1/request",
-            method="POST",
-            body={"mediaType": "movie", "mediaId": 1, "is4k": False},
-            cookie=denied_cookie,
-            probe_container=probe,
-        )
-        if denied_status != 403:
-            raise RuntimeError("Seerr did not deny the no-permission request before metadata lookup")
-
+        if not persisted_read_only:
+            denied_status, _, _ = json_request(
+                SEERR_URL,
+                "/api/v1/request",
+                method="POST",
+                body={"mediaType": "movie", "mediaId": 1, "is4k": False},
+                cookie=denied_cookie,
+                probe_container=probe,
+            )
+            if denied_status != 403:
+                raise RuntimeError("Seerr did not deny the no-permission request before metadata lookup")
+    
         for container in (seerr, probe):
             attached_networks = set(
                 docker(
@@ -914,7 +922,9 @@ def main() -> None:
         else:
             raise RuntimeError("Seerr remained reachable after its disposable container stopped")
 
-        if route_only:
+        if persisted_read_only:
+            print("Seerr persisted read-only smoke passed: pinned disposable Seerr, two profile-bound sessions, read-only own-list checks, and no content-request write endpoint call.")
+        elif route_only:
             print("Seerr route smoke passed: disposable Jellyfin owner setup, two profile-bound local sessions, cross-user denial, no accepted content request, and private unavailable behavior.")
         else:
             print(
