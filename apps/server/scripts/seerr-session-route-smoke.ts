@@ -96,7 +96,7 @@ try {
   database = createDatabase(postgres.getConnectionUri())
   await migrate(database.db, { migrationsFolder: new URL("../drizzle", import.meta.url).pathname })
 
-  const ownerId = "seerr-route-smoke-owner"
+  const ownerId = "streamspace-jellyfin-browser-smoke-owner"
   const otherOwnerId = "seerr-route-smoke-other-owner"
   const householdId = randomUUID()
   const otherHouseholdId = randomUUID()
@@ -120,7 +120,7 @@ try {
   const tlsKey = readFileSync(tlsKeyPath)
   const tlsCert = readFileSync(tlsCertPath)
   const encryptionKey = randomBytes(32)
-  const authEmail = `seerr-browser-${randomUUID()}@example.test`
+  const authEmail = "jellyfin-browser-smoke@example.test"
   const authPassword = randomBytes(24).toString("base64url")
   // Match the production reverse-proxy contract and passing Jellyfin auth harness:
   // browser and Better Auth share one public origin while the API listener stays private.
