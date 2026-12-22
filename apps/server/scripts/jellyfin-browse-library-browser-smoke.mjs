@@ -156,7 +156,8 @@ try {
   if (
     mappedApi.status !== 200 ||
     !mappedApi.body.includes("Profile A Fixture") ||
-    /https?:\/\//i.test(mappedApi.body) ||
+    mappedApi.body.includes("http://") ||
+    mappedApi.body.includes("https://") ||
     /"(?:accessToken|apiKey|authorization|playbackUrl|streamUrl)"\s*:/i.test(mappedApi.body)
   ) {
     throw new Error("Mapped Library API did not return safe title metadata without URL or credential fields.")
