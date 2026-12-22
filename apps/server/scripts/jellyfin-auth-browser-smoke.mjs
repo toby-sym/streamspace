@@ -337,7 +337,7 @@ try {
       return response.status
     })()`)
     if (staleStatus !== 409) throw new Error("A stale Jellyfin progress update was not rejected.")
-    console.log(`PASS profile-scoped Jellyfin resume: profile A saved/resumed at ${Math.round(resumedA)}s, profile B independently saved at ${Math.round(savedB.positionMs / 1000)}s, A remained at ${Math.round(finalA)}s; foreign-profile write returned 403 and stale checkpoint returned 409.`)
+    console.log(`PASS profile-scoped Jellyfin resume: profile A saved/resumed at ${Math.round(resumedA)}s, profile B independently saved at ${Math.round(savedB.positionMs / 1000)}s, A's saved checkpoint remained at ${Math.round(aStillSaved.positionMs / 1000)}s; foreign-profile write returned 403 and stale checkpoint returned 409.`)
   }
   if (!page.mediaResponses.some((status) => status === 200 || status === 206)) {
     throw new Error("Chromium did not receive the synthetic media response.")
