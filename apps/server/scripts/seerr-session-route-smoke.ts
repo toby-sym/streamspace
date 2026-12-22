@@ -275,7 +275,7 @@ try {
   stage = "direct Better Auth sign-in comparison"
   const directSignIn = await auth.handler(new Request(new URL("/api/auth/sign-in/email", authUrl), {
     method: "POST",
-    headers: { "content-type": "application/json", origin: webOrigin },
+    headers: { "content-type": "application/json", origin: webOrigin, host: new URL(authUrl).host },
     body: signInBodyBytes.toString("utf8"),
   }))
   const directCookiePresent = directSignIn.headers.getSetCookie().some((value) =>
