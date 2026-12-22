@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto"
-import { execFileSync } from "node:child_process"
+import { execFileSync, spawnSync } from "node:child_process"
 import { setTimeout as delay } from "node:timers/promises"
 import { eq } from "drizzle-orm"
 import Fastify from "fastify"
@@ -124,7 +124,11 @@ try {
   const auth = {
     api: {
       getSession: async ({ headers }: { headers: Headers }) => {
-        if (headers.get("authorization") !== "Bearer disposable-streamspace-login") return null
+        const cookie = headers.get("cookie")?.split(";").map((value) => value.trim()) ?? []
+        if (
+          headers.get("authorization") !== "Bearer disposable-streamspace-login" &&
+          !cookie.includes("streamspace-session=disposable-streamspace-login")
+        ) return null
         return {
           user: { id: ownerId, email: "seerr-route-owner@example.test" },
           session: { id: "disposable-streamspace-session", createdAt: new Date() },
@@ -326,6 +330,33 @@ try {
     secondCookieUsed.some((path) => !path.endsWith("/auth/me") && !path.endsWith("/request"))
   ) {
     throw new Error("Each mapped profile did not use its own Seerr session for the verified user and list endpoints")
+  }
+
+  if (process.env.STREAMSPACE_SEERR_BROWSER_SMOKE === "1") {
+    stage = "real Chromium Add to Library UI against disposable Seerr"
+    const address = await app.listen({ host: "127.0.0.1", port: 0 })
+    const apiUrl = new URL(address)
+    const browserSmoke = spawnSync(
+      process.execPath,
+      [new URL("../../web/scripts/seerr-requests-browser-smoke.mjs", import.meta.url).pathname],
+      {
+        cwd: new URL("../../../", import.meta.url).pathname,
+        encoding: "utf8",
+        timeout: 150_000,
+        env: {
+          ...process.env,
+          STREAMSPACE_SEERR_BROWSER_API_URL: apiUrl.origin,
+          STREAMSPACE_SEERR_BROWSER_PROFILE_MAPPED: profileIds.second,
+          STREAMSPACE_SEERR_BROWSER_PROFILE_UNLINKED: profileIds.unlinked,
+          STREAMSPACE_SEERR_BROWSER_PROFILE_EXPIRED: profileIds.expired,
+        },
+      },
+    )
+    if (browserSmoke.status !== 0) {
+      stage = "real Chromium Add to Library UI check failed"
+      throw new Error("Real Chromium Add to Library UI smoke failed")
+    }
+    console.log(browserSmoke.stdout?.trim() ?? "")
   }
 
   stage = "safe simulated outage response"

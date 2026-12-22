@@ -9,13 +9,14 @@ on:
       - feature/seerr-session-read-adapter
       - feature/seerr-live-route-smoke
       - feature/seerr-persisted-read-smoke
+      - feature/seerr-requests-browser-smoke
 
 permissions:
   contents: read
 
 jobs:
   disposable-seerr-auth:
-    if: github.repository == 'toby-sym/streamspace' && (github.ref == 'refs/heads/feature/seerr-internal-probe' || github.ref == 'refs/heads/feature/seerr-arr-service-smoke' || github.ref == 'refs/heads/feature/seerr-profile-session-spike' || github.ref == 'refs/heads/feature/seerr-session-read-adapter' || github.ref == 'refs/heads/feature/seerr-live-route-smoke' || github.ref == 'refs/heads/feature/seerr-persisted-read-smoke')
+    if: github.repository == 'toby-sym/streamspace' && (github.ref == 'refs/heads/feature/seerr-internal-probe' || github.ref == 'refs/heads/feature/seerr-arr-service-smoke' || github.ref == 'refs/heads/feature/seerr-profile-session-spike' || github.ref == 'refs/heads/feature/seerr-session-read-adapter' || github.ref == 'refs/heads/feature/seerr-live-route-smoke' || github.ref == 'refs/heads/feature/seerr-persisted-read-smoke' || github.ref == 'refs/heads/feature/seerr-requests-browser-smoke')
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     steps:
@@ -57,4 +58,5 @@ jobs:
         env:
           STREAMSPACE_SEERR_ROUTE_ONLY: '1'
           STREAMSPACE_SEERR_PERSISTED_READ_ONLY: '1'
+          STREAMSPACE_SEERR_BROWSER_SMOKE: ${{ github.ref == 'refs/heads/feature/seerr-requests-browser-smoke' && '1' || '0' }}
         run: python3 scripts/seerr-disposable-auth-smoke.py

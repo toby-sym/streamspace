@@ -14,6 +14,9 @@ export default defineConfig({
     ...(process.env.STREAMSPACE_PLAYBACK_SMOKE_NAMED_HOSTS === "1"
       ? { allowedHosts: ["streamspace.test"] }
       : {}),
+    ...(process.env.STREAMSPACE_SEERR_BROWSER_SMOKE === "1" && process.env.STREAMSPACE_SEERR_BROWSER_API_URL
+      ? { proxy: { "/v1": process.env.STREAMSPACE_SEERR_BROWSER_API_URL } }
+      : {}),
     ...(process.env.STREAMSPACE_PLAYBACK_SMOKE_JELLYFIN_BRIDGE === "1"
       ? {
           // Test-only same-origin route. The target binds to runner loopback;
