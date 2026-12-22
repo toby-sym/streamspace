@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { useQueries, useQuery } from "@tanstack/react-query"
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query"
 import { AlertCircle, Film, LoaderCircle, Play } from "lucide-react"
 import { api, type JellyfinLibraryItem, type WatchProgress } from "../lib/api"
 import { Button } from "./ui/button"
@@ -14,6 +14,7 @@ export function JellyfinLibraryPreview({
   privatePlaybackEnabled?: boolean
 }) {
   const videoRef = useRef<HTMLVideoElement>(null)
+  const queryClient = useQueryClient()
   const previousProfileId = useRef(profileId)
   const currentProfileId = useRef(profileId)
   const activeItemId = useRef<string | null>(null)
@@ -97,7 +98,7 @@ export function JellyfinLibraryPreview({
     if (!force && now - checkpoint.lastSavedAt < 5000) return
     checkpoint.lastSavedAt = now
     checkpoint.sequence += 1
-    void api(
+    void api<{ item: WatchProgress }>(
       `/private/jellyfin/${encodeURIComponent(profileId)}/${encodeURIComponent(item.id)}/progress`,
       {
         method: "PUT",
@@ -111,7 +112,18 @@ export function JellyfinLibraryPreview({
           checkpointUpdatedAt: new Date(now).toISOString(),
         }),
       },
-    ).catch(() => undefined)
+    ).then(({ item: saved }) => {
+      if (
+        force &&
+        currentProfileId.current === profileId &&
+        activeItemId.current === item.id
+      ) {
+        queryClient.setQueryData(
+          ["private-jellyfin-progress", profileId, item.id],
+          { item: saved },
+        )
+      }
+    }).catch(() => undefined)
   }
 
   const library = useQuery({
