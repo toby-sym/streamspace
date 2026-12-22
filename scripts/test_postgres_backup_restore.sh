@@ -2,12 +2,12 @@
 set -euo pipefail
 set +x
 
-run_tag="\${GITHUB_RUN_ID:-local}"
-project="streamspace-backup-review-\${run_tag}-\${RANDOM}-$$"
-source_volume="\${project}-source"
-restore_volume="\${project}-restore"
-source_container="\${project}-source-postgres"
-restore_container="\${project}-restore-postgres"
+run_tag="${GITHUB_RUN_ID:-local}"
+project="streamspace-backup-review-${run_tag}-${RANDOM}-$$"
+source_volume="${project}-source"
+restore_volume="${project}-restore"
+source_container="${project}-source-postgres"
+restore_container="${project}-restore-postgres"
 tmp="$(mktemp -d)"
 source_created=0
 restore_created=0
