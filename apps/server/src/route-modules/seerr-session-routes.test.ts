@@ -18,6 +18,7 @@ vi.mock("./helpers.js", () => ({
 }))
 
 const profileId = "00000000-0000-4000-8000-000000000001"
+const secondProfileId = "00000000-0000-4000-8000-000000000002"
 const sessionCookie = "connect.sid=private-fixture-cookie"
 const mappedSeerrUserId = "mapped-seerr-user-91"
 
