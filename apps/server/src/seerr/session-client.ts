@@ -9,9 +9,24 @@ export interface SeerrOwnRequest {
   requestStatus: SeerrRequestStatus
 }
 
+export type SeerrConnectionState =
+  | "profile-unlinked"
+  | "session-expired"
+  | "session-unavailable"
+  | "profile-session-mismatch"
+  | "no-request-permission"
+  | "ready-for-read"
+
+export interface SeerrConnectionReadiness {
+  state: SeerrConnectionState
+  canUnlink: boolean
+}
+
 export type SeerrSessionReadResult =
-  | { state: "ready"; requests: SeerrOwnRequest[]; hasMore: boolean }
+  | { state: "ready-for-read"; requests: SeerrOwnRequest[]; hasMore: boolean }
+  | { state: "no-request-permission"; requests: [] }
   | { state: "profile-unlinked"; requests: [] }
+  | { state: "session-expired"; requests: [] }
   | { state: "session-unavailable"; requests: [] }
   | { state: "profile-session-mismatch"; requests: [] }
 
@@ -21,10 +36,28 @@ export interface SeerrProfileSessionGrant {
   sessionCookie: string
 }
 
-export type SeerrProfileSessionResolver = (
+/**
+ * A server-owned per-profile session resolver. A durable implementation may
+ * attach unlinkProfile to revoke one profile's mapping. No default store is
+ * constructed by normal app startup.
+ */
+export type SeerrProfileSessionResolver = ((
   profileId: string,
-) => Promise<SeerrProfileSessionGrant | null>
+) => Promise<SeerrProfileSessionGrant | null>) & {
+  unlinkProfile?: (profileId: string) => Promise<void>
+}
 export type SeerrSessionFetch = typeof fetch
+
+type CheckedSession =
+  | { state: "ready-for-read" | "no-request-permission"; grant: SeerrProfileSessionGrant }
+  | {
+      state: "profile-unlinked" | "session-expired" | "session-unavailable" | "profile-session-mismatch"
+      grant: null
+    }
+
+const PERMISSION_REQUEST = 32
+const PERMISSION_REQUEST_MOVIE = 262_144
+const PERMISSION_REQUEST_TV = 524_288
 
 /**
  * Read-only Seerr request access using a pre-existing per-user session.
@@ -45,47 +78,35 @@ export class SeerrSessionReadClient {
     this.baseUrl.hash = ""
   }
 
-  async listOwnRequests(profileId: string): Promise<SeerrSessionReadResult> {
-    let grant: SeerrProfileSessionGrant | null
-    try {
-      grant = await this.sessionForProfile(profileId)
-    } catch {
-      throw new Error("Seerr session lookup failed")
+  async getReadiness(profileId: string): Promise<SeerrConnectionReadiness> {
+    const checked = await this.checkedSession(profileId)
+    return {
+      state: checked.state,
+      canUnlink: checked.state !== "profile-unlinked" &&
+        typeof this.sessionForProfile.unlinkProfile === "function",
     }
-    if (!grant) return { state: "profile-unlinked", requests: [] }
-    if (
-      typeof grant.userId !== "string" ||
-      !/^[A-Za-z0-9_-]{1,128}$/.test(grant.userId) ||
-      typeof grant.sessionCookie !== "string" ||
-      grant.sessionCookie.length > 8192 ||
-      !/^[\x20-\x7e]+$/.test(grant.sessionCookie)
-    ) {
-      return { state: "session-unavailable", requests: [] }
-    }
+  }
 
-    const identity = await this.fetchJson(new URL("api/v1/auth/me", this.baseUrl), grant.sessionCookie)
-    if (identity.status === 401 || identity.status === 403) {
-      return { state: "session-unavailable", requests: [] }
-    }
-    const identityUserId = isObject(identity.body)
-      ? typeof identity.body.id === "string"
-        ? identity.body.id
-        : typeof identity.body.id === "number" && Number.isSafeInteger(identity.body.id)
-          ? String(identity.body.id)
-          : undefined
-      : undefined
-    if (identityUserId !== grant.userId) {
-      return { state: "profile-session-mismatch", requests: [] }
+  /** Returns false if the injected mapping store does not support revocation. */
+  async unlinkProfile(profileId: string): Promise<boolean> {
+    if (!this.sessionForProfile.unlinkProfile) return false
+    await this.sessionForProfile.unlinkProfile(profileId)
+    return true
+  }
+
+  async listOwnRequests(profileId: string): Promise<SeerrSessionReadResult> {
+    const checked = await this.checkedSession(profileId)
+    if (checked.state !== "ready-for-read") {
+      return { state: checked.state, requests: [] }
     }
 
     const requestUrl = new URL("api/v1/request", this.baseUrl)
     requestUrl.searchParams.set("take", "100")
     requestUrl.searchParams.set("skip", "0")
     requestUrl.searchParams.set("filter", "all")
-    const response = await this.fetchJson(requestUrl, grant.sessionCookie)
-    if (response.status === 401 || response.status === 403) {
-      return { state: "session-unavailable", requests: [] }
-    }
+    const response = await this.fetchJson(requestUrl, checked.grant.sessionCookie)
+    if (response.status === 401) return { state: "session-expired", requests: [] }
+    if (response.status === 403) return { state: "no-request-permission", requests: [] }
     if (!isObject(response.body) || !Array.isArray(response.body.results)) {
       throw new Error("Seerr returned an invalid requests response")
     }
@@ -115,10 +136,49 @@ export class SeerrSessionReadClient {
       ? pageInfo.pages
       : 1
     return {
-      state: "ready",
+      state: "ready-for-read",
       requests,
       hasMore: pages > 1 || response.body.results.length > 100,
     }
+  }
+
+  private async checkedSession(profileId: string): Promise<CheckedSession> {
+    let grant: SeerrProfileSessionGrant | null
+    try {
+      grant = await this.sessionForProfile(profileId)
+    } catch {
+      throw new Error("Seerr session lookup failed")
+    }
+    if (!grant) return { state: "profile-unlinked", grant: null }
+    if (
+      typeof grant.userId !== "string" ||
+      !/^[A-Za-z0-9_-]{1,128}$/.test(grant.userId) ||
+      typeof grant.sessionCookie !== "string" ||
+      grant.sessionCookie.length > 8192 ||
+      !/^[\x20-\x7e]+$/.test(grant.sessionCookie)
+    ) {
+      return { state: "session-unavailable", grant: null }
+    }
+
+    const identity = await this.fetchJson(new URL("api/v1/auth/me", this.baseUrl), grant.sessionCookie)
+    if (identity.status === 401) return { state: "session-expired", grant: null }
+    if (identity.status === 403) return { state: "session-unavailable", grant: null }
+    const identityUserId = isObject(identity.body)
+      ? typeof identity.body.id === "string"
+        ? identity.body.id
+        : typeof identity.body.id === "number" && Number.isSafeInteger(identity.body.id)
+          ? String(identity.body.id)
+          : undefined
+      : undefined
+    if (identityUserId !== grant.userId) return { state: "profile-session-mismatch", grant: null }
+    const permissions = isObject(identity.body) ? identity.body.permissions : undefined
+    if (typeof permissions !== "number" || !Number.isSafeInteger(permissions) || permissions < 0) {
+      return { state: "session-unavailable", grant: null }
+    }
+    const canRequest = (permissions & (
+      PERMISSION_REQUEST | PERMISSION_REQUEST_MOVIE | PERMISSION_REQUEST_TV
+    )) !== 0
+    return { state: canRequest ? "ready-for-read" : "no-request-permission", grant }
   }
 
   private async fetchJson(url: URL, sessionCookie: string): Promise<{ status: number; body?: unknown }> {

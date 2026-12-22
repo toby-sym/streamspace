@@ -90,3 +90,44 @@ Official references: [create request](https://docs.seerr.dev/api/create-new-requ
 [Seerr v3.5.2 auth route](https://github.com/seerr-team/seerr/blob/v3.5.2/server/routes/auth.ts),
 [Seerr v3.5.2 permission definitions](https://github.com/seerr-team/seerr/blob/v3.5.2/server/lib/permissions.ts),
 and the [official API-key middleware](https://github.com/seerr-team/seerr/blob/v3.5.2/server/middleware/auth.ts).
+
+
+## Per-profile connection readiness
+
+The optional session reader now exposes a profile-scoped readiness endpoint:
+`GET /v1/profiles/:profileId/seerr/connection`. It reports only one of
+`profile-unlinked`, `session-expired`, `session-unavailable`,
+`no-request-permission`, or `ready-for-read`, plus whether the injected
+mapping store supports unlink. It never returns a Seerr user ID, cookie, URL,
+permission mask, or account email. The route remains absent in ordinary
+startup unless a server-owned session reader is explicitly injected.
+
+The Add to Library view shows those states and keeps all write actions in
+preview mode. Search and status reads do not submit a request. The explicit
+`DELETE /v1/profiles/:profileId/seerr/connection` action calls only the
+injected store's `unlinkProfile(profileId)`; profile ownership is checked
+first. A store without that method returns `unlink-unavailable` and the UI
+does not offer the action. Tests use a synthetic per-profile map to prove
+unlinking one profile leaves another profile's mapping intact.
+
+**Current implementation boundary:** main has no persistent Seerr session
+store and does not register the optional routes in normal startup. The
+existing Trakt/Simkl/MDBList encrypted integration table is not a Seerr
+session store and is not reused as one. The readiness and revocation contract
+is exercised with a synthetic store only; no real account link was created.
+
+Before enabling an actual account-link flow, the owner must decide:
+- how a profile owner authenticates to Seerr without copying a reusable cookie
+  into browser storage or logs;
+- where the server durably stores and rotates that profile's session, using
+  the existing server encryption key and per-profile ownership checks;
+- which Seerr user may be linked to each Streamspace profile and whether one
+  Seerr user can be shared;
+- what expiry, re-link, and unlink do to an existing session at Seerr; and
+- whether real requests remain disabled (recommended default) or require a
+  separate explicit owner decision after permission, quota, duplicate, and
+  ambiguous-response behavior is verified.
+
+Until those choices are implemented and tested with a real disposable Seerr
+account, the status panel is readiness information only and request submission
+remains preview-only.
