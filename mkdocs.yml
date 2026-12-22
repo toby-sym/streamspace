@@ -54,6 +54,7 @@ nav:
   - Self-host:
       - Deployment: deployment.md
       - Streamspace Coolify runbook: streamspace-deployment.md
+      - Jellyfin browse trial: jellyfin-browse-trial.md
   - Contribute:
       - Start here: contributing.md
       - Development: development.md
