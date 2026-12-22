@@ -53,7 +53,8 @@ def candidate_data_volume(config: dict, project: str) -> str:
     )
     source = mounts[0].get("source")
     volumes = config.get("volumes", {})
-    require(isinstance(source, str) and isinstance(volumes, dict), "Candidate Postgres volume is unresolved.")
+    require(isinstance(source, str) and bool(source), "Candidate Postgres mount does not identify a named volume.")
+    require(isinstance(volumes, dict), "Candidate Postgres volume definition is unresolved.")
     definition = volumes.get(source)
     require(isinstance(definition, dict), "Candidate Postgres volume definition is missing.")
     name = definition.get("name") or f"{project}_{source}"
