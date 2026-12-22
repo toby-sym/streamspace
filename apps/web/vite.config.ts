@@ -9,7 +9,7 @@ const jellyfinBrowseSmokeBuild = process.env.STREAMSPACE_JELLYFIN_BROWSE_SMOKE_B
 export default defineConfig({
   optimizeDeps: { include: ["@conduit/updates"] },
   build: {
-    commonjsOptions: { include: [/node_modules/, /packages\\/updates\\/dist/] },
+    commonjsOptions: { include: [/node_modules/, /packages\/updates\/dist/] },
     ...(jellyfinBrowseSmokeBuild
       ? {
           rollupOptions: {
