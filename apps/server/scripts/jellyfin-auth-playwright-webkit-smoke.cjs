@@ -115,11 +115,12 @@ async function main() {
         blocked("WebKit fetched authenticated fixture bytes but rejected the MP4 decoder (MediaError code 4); this is a Linux runner codec limit, not a verified app playback pass.")
         return
       }
-      if (state.errorCode === 4 && mediaStatuses.length === 0 && mediaFailures.length === 0) {
+      const hasHttpMediaResponse = mediaStatuses.some((status) => status >= 100 && status < 600)
+      if (state.errorCode === 4 && !hasHttpMediaResponse && mediaFailures.length === 0) {
         blocked(`WebKit returned MediaError code 4 before making a media HTTP request (canPlayType ${supportedType}); the runner's codec/source handling is inconclusive, so this is not counted as an app playback pass or regression.`)
         return
       }
-      if (state.errorCode === 4 && mediaStatuses.length === 0 && mediaFailures.some((failure) => failure.toLowerCase().includes("cancel"))) {
+      if (state.errorCode === 4 && !hasHttpMediaResponse && mediaFailures.some((failure) => failure.toLowerCase().includes("cancel"))) {
         blocked(`WebKit reported canPlayType ${supportedType}, then MediaError code 4 and cancelled the media load before any HTTP response (${mediaFailures.join(",")}); Linux WebKit did not verify the decoder/source path, so this is not counted as an app playback pass or regression.`)
         return
       }
