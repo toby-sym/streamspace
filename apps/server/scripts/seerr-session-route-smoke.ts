@@ -261,9 +261,26 @@ try {
     throw new Error("Mismatched Seerr identity was not safely denied by the profile route")
   }
   stage = "expired Seerr session"
+  const expiredGrant = await resolver(profileIds.expired)
+  if (
+    !expiredGrant ||
+    !(expiredGrant.expiresAt instanceof Date) ||
+    expiredGrant.expiresAt.getTime() > Date.now()
+  ) {
+    throw new Error("Persisted expired session fixture did not survive store recreation")
+  }
   const expired = await browserRequest(profileIds.expired)
-  if (expired.statusCode !== 200 || expired.json().state !== "session-unavailable") {
-    throw new Error("Expired Seerr session was not safely denied by the profile route")
+  const expiredReadiness = await browserReadiness(profileIds.expired)
+  const expiredRouteState = expired.json().state
+  const expiredReadinessState = expiredReadiness.json().state
+  stage = `expired route HTTP ${expired.statusCode} state ${String(expiredRouteState)}; readiness HTTP ${expiredReadiness.statusCode} state ${String(expiredReadinessState)}`
+  if (
+    expired.statusCode !== 200 ||
+    expiredRouteState !== "session-expired" ||
+    expiredReadiness.statusCode !== 200 ||
+    expiredReadinessState !== "session-expired"
+  ) {
+    throw new Error("Expired Seerr session was not safely denied")
   }
   stage = "unlinked profile"
   const unlinked = await browserRequest(profileIds.unlinked)
