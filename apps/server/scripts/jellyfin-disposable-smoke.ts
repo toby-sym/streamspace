@@ -759,6 +759,40 @@ try {
         password: loginPasswordHash,
       })
 
+      let actualAuthForwarded = 0
+      let actualAuthRangeRequests = 0
+      const privatePlayback = new PrivateJellyfinPlaybackAdapter({
+        jellyfinOrigin: baseUrl,
+        libraryId: folderA,
+        grantForProfile: async (profileId) => profileGrants.get(profileId) ?? null,
+        isActiveProfile: async (sessionId, profileId) => activeProfileBySession.get(sessionId) === profileId,
+        fetchImpl: async (input, init) => {
+          const url = new URL(input instanceof Request ? input.url : String(input))
+          if (url.pathname.endsWith("/stream") && init?.method === "GET") {
+            actualAuthForwarded += 1
+            if (new Headers(init.headers).has("range")) actualAuthRangeRequests += 1
+          }
+          const response = await fetch(input, init)
+          if (url.pathname.endsWith("/PlaybackInfo")) {
+            const info = await response.clone().json().catch(() => undefined) as { MediaSources?: Array<{ Container?: unknown; SupportsDirectPlay?: unknown; MediaStreams?: Array<{ Type?: unknown; Codec?: unknown }> }> } | undefined
+            const sources = (info?.MediaSources ?? []).map((source) => ({
+              container: typeof source.Container === "string" ? source.Container : "missing",
+              directPlay: source.SupportsDirectPlay === true,
+              tracks: (source.MediaStreams ?? []).map((track) => [String(track.Type ?? ""), String(track.Codec ?? "")]),
+            }))
+            console.log(`Synthetic PlaybackInfo metadata: ${JSON.stringify(sources)}`)
+          }
+          if (url.pathname.endsWith("/Items") && url.searchParams.get("ParentId") === folderA) {
+            const items = await response.clone().json().catch(() => undefined) as { Items?: Array<{ Id?: unknown; Type?: unknown; Container?: unknown; MediaStreams?: Array<{ Type?: unknown; Codec?: unknown }> }> } | undefined
+            const item = items?.Items?.find((candidate) => candidate.Id === movieA.id.slice("jellyfin:".length))
+            if (item) {
+              const tracks = (item.MediaStreams ?? []).map((track) => [String(track.Type ?? ""), String(track.Codec ?? "")])
+              console.log(`Synthetic library metadata: container=${String(item.Container ?? "missing")}; tracks=${JSON.stringify(tracks)}`)
+            }
+          }
+          return response
+        },
+      })
       const usePrivateAppComposition = process.env.STREAMSPACE_PRIVATE_JELLYFIN_UI_SMOKE === "1"
       if (usePrivateAppComposition && process.env.STREAMSPACE_PRIVATE_INGRESS_SMOKE !== "1") {
         throw new Error("The production-built private Library UI requires the explicit disposable private-ingress mode.")
@@ -816,40 +850,6 @@ try {
             return reply.send(Buffer.from(await response.arrayBuffer()))
           })
 
-          let actualAuthForwarded = 0
-          let actualAuthRangeRequests = 0
-          const privatePlayback = new PrivateJellyfinPlaybackAdapter({
-            jellyfinOrigin: baseUrl,
-            libraryId: folderA,
-            grantForProfile: async (profileId) => profileGrants.get(profileId) ?? null,
-            isActiveProfile: async (sessionId, profileId) => activeProfileBySession.get(sessionId) === profileId,
-            fetchImpl: async (input, init) => {
-              const url = new URL(input instanceof Request ? input.url : String(input))
-              if (url.pathname.endsWith("/stream") && init?.method === "GET") {
-                actualAuthForwarded += 1
-                if (new Headers(init.headers).has("range")) actualAuthRangeRequests += 1
-              }
-              const response = await fetch(input, init)
-              if (url.pathname.endsWith("/PlaybackInfo")) {
-                const info = await response.clone().json().catch(() => undefined) as { MediaSources?: Array<{ Container?: unknown; SupportsDirectPlay?: unknown; MediaStreams?: Array<{ Type?: unknown; Codec?: unknown }> }> } | undefined
-                const sources = (info?.MediaSources ?? []).map((source) => ({
-                  container: typeof source.Container === "string" ? source.Container : "missing",
-                  directPlay: source.SupportsDirectPlay === true,
-                  tracks: (source.MediaStreams ?? []).map((track) => [String(track.Type ?? ""), String(track.Codec ?? "")]),
-                }))
-                console.log(`Synthetic PlaybackInfo metadata: ${JSON.stringify(sources)}`)
-              }
-              if (url.pathname.endsWith("/Items") && url.searchParams.get("ParentId") === folderA) {
-                const items = await response.clone().json().catch(() => undefined) as { Items?: Array<{ Id?: unknown; Type?: unknown; Container?: unknown; MediaStreams?: Array<{ Type?: unknown; Codec?: unknown }> }> } | undefined
-                const item = items?.Items?.find((candidate) => candidate.Id === movieA.id.slice("jellyfin:".length))
-                if (item) {
-                  const tracks = (item.MediaStreams ?? []).map((track) => [String(track.Type ?? ""), String(track.Codec ?? "")])
-                  console.log(`Synthetic library metadata: container=${String(item.Container ?? "missing")}; tracks=${JSON.stringify(tracks)}`)
-                }
-              }
-              return response
-            },
-          })
           registerPrivateJellyfinPlaybackRoutes(privateApp, {
             auth: actualAuth,
             db: progressDatabase.db,
