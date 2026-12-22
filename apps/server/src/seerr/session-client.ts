@@ -55,6 +55,7 @@ type CheckedSession =
       grant: null
     }
 
+const PERMISSION_ADMIN = 2
 const PERMISSION_REQUEST = 32
 const PERMISSION_REQUEST_MOVIE = 262_144
 const PERMISSION_REQUEST_TV = 524_288
@@ -175,9 +176,9 @@ export class SeerrSessionReadClient {
     if (typeof permissions !== "number" || !Number.isSafeInteger(permissions) || permissions < 0) {
       return { state: "session-unavailable", grant: null }
     }
-    const canRequest = (permissions & (
-      PERMISSION_REQUEST | PERMISSION_REQUEST_MOVIE | PERMISSION_REQUEST_TV
-    )) !== 0
+    const canRequest =
+      (permissions & PERMISSION_ADMIN) === 0 &&
+      (permissions & (PERMISSION_REQUEST | PERMISSION_REQUEST_MOVIE | PERMISSION_REQUEST_TV)) !== 0
     return { state: canRequest ? "ready-for-read" : "no-request-permission", grant }
   }
 
