@@ -51,6 +51,11 @@ class CoolifyVolumePreflightTests(unittest.TestCase):
     def test_same_existing_volume_is_accepted(self):
         self.validate()
 
+    def test_docker_short_id_matches_inspected_full_id(self):
+        container = current_container()
+        container["Id"] = "container-current-full"
+        self.validate(container=container)
+
     def test_different_candidate_volume_is_refused(self):
         other_volume = f"{PROJECT}_streamspace-postgres-new"
         with self.assertRaisesRegex(PreflightError, "different Postgres volume"):
