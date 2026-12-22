@@ -354,7 +354,7 @@ try {
     )
     if (browserSmoke.status !== 0) {
       const browserOutput = [browserSmoke.stdout, browserSmoke.stderr].filter(Boolean).join("\n")
-      const browserFailure = browserOutput.match(/Seerr browser smoke failed during ([^\\r\\n]+)/)?.[1]
+      const browserFailure = browserOutput.match(/Seerr browser smoke failed during ([^\r\n]+)/)?.[1]
       stage = browserFailure ? `real Chromium Add to Library UI: ${browserFailure}` : "real Chromium Add to Library UI check failed"
       throw new Error("Real Chromium Add to Library UI smoke failed")
     }
