@@ -190,7 +190,7 @@ try {
   ) {
     throw new Error("Mapped Library API did not return safe title metadata without URL or credential fields.")
   }
-  const mappedApiHasExternalUrl = /https?:\\/\\//i.test(mappedApi.body)
+  const mappedApiHasExternalUrl = mappedApi.body.includes("http://") || mappedApi.body.includes("https://")
   const mappedUi = await page.evaluate(`({
     text: document.body.innerText,
     hasVideo: Boolean(document.querySelector("video")),
