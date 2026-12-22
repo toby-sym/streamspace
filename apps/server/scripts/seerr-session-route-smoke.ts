@@ -1,6 +1,10 @@
 import { randomBytes, randomUUID } from "node:crypto"
 import { execFileSync, spawnSync } from "node:child_process"
+import { mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { setTimeout as delay } from "node:timers/promises"
+import { request as httpsRequest } from "node:https"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { eq } from "drizzle-orm"
 import Fastify from "fastify"
 import { hashPassword } from "better-auth/crypto"
@@ -54,6 +58,7 @@ async function readInput(): Promise<Input> {
 const input = await readInput()
 let postgres: StartedPostgreSqlContainer | undefined
 let database: ReturnType<typeof createDatabase> | undefined
+let tlsDirectory: string | undefined
 const apps: Array<Awaited<ReturnType<typeof Fastify>>> = []
 const routeFetches: Array<{ path: string; cookie: string | null; status: number | null }> = []
 let stage = "PostgreSQL startup"
@@ -103,6 +108,17 @@ try {
     unlinked: randomUUID(),
     outside: randomUUID(),
   }
+  tlsDirectory = mkdtempSync(join(tmpdir(), "streamspace-seerr-auth-"))
+  const tlsKeyPath = join(tlsDirectory, "auth.key")
+  const tlsCertPath = join(tlsDirectory, "auth.crt")
+  execFileSync("openssl", [
+    "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+    "-keyout", tlsKeyPath, "-out", tlsCertPath, "-days", "1",
+    "-subj", "/CN=127.0.0.1",
+    "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1",
+  ], { stdio: "ignore" })
+  const tlsKey = readFileSync(tlsKeyPath)
+  const tlsCert = readFileSync(tlsCertPath)
   const encryptionKey = randomBytes(32)
   const authEmail = `seerr-browser-${randomUUID()}@example.test`
   const authPassword = randomBytes(24).toString("base64url")
@@ -214,7 +230,7 @@ try {
     }
   }
   const client = new SeerrSessionReadClient(input.baseUrl, resolver, upstreamFetch)
-  const app = Fastify()
+  const app = Fastify({ https: { key: tlsKey, cert: tlsCert } })
   await app.register(sensible)
   const inboundRequests: Array<{ url: string; cookie: string | null }> = []
   app.addHook("onRequest", async (request) => {
@@ -249,12 +265,34 @@ try {
   } as RouteContext)
   apps.push(app)
 
+  const apiOrigin = await app.listen({ host: "127.0.0.1", port: 0 })
   stage = "disposable Better Auth browser session"
-  const signIn = await app.inject({
-    method: "POST",
-    url: "/api/auth/sign-in/email",
-    headers: { origin: authOrigin },
-    payload: { email: authEmail, password: authPassword },
+  const signInBodyBytes = Buffer.from(JSON.stringify({ email: authEmail, password: authPassword }))
+  const signIn = await new Promise<{
+    statusCode: number
+    headers: Record<string, string | string[] | undefined>
+    body: string
+  }>((resolve, reject) => {
+    const request = httpsRequest(new URL("/api/auth/sign-in/email", apiOrigin), {
+      method: "POST",
+      ca: tlsCert,
+      headers: {
+        origin: authOrigin,
+        "content-type": "application/json",
+        "content-length": String(signInBodyBytes.length),
+      },
+    }, (response) => {
+      const chunks: Buffer[] = []
+      response.on("data", (chunk: Buffer | string) => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)))
+      response.on("end", () => resolve({
+        statusCode: response.statusCode ?? 0,
+        headers: response.headers as Record<string, string | string[] | undefined>,
+        body: Buffer.concat(chunks).toString("utf8"),
+      }))
+    })
+    request.on("error", reject)
+    request.write(signInBodyBytes)
+    request.end()
   })
   const rawCookie = signIn.headers["set-cookie"]
   const cookieHeaders = Array.isArray(rawCookie) ? rawCookie : rawCookie ? [rawCookie] : []
@@ -414,8 +452,7 @@ try {
 
   if (process.env.STREAMSPACE_SEERR_BROWSER_SMOKE === "1") {
     stage = "real Chromium Add to Library UI against disposable Seerr"
-    const address = await app.listen({ host: "127.0.0.1", port: 0 })
-    const apiUrl = new URL(address)
+    const apiUrl = new URL(apiOrigin)
     const browserSmoke = spawnSync(
       process.execPath,
       [new URL("../../web/scripts/seerr-requests-browser-smoke.mjs", import.meta.url).pathname],
@@ -426,6 +463,8 @@ try {
         env: {
           ...process.env,
           STREAMSPACE_SEERR_BROWSER_API_URL: apiUrl.origin,
+          STREAMSPACE_SEERR_BROWSER_TLS_KEY: tlsKeyPath,
+          STREAMSPACE_SEERR_BROWSER_TLS_CERT: tlsCertPath,
           STREAMSPACE_SEERR_BROWSER_PROFILE_MAPPED: profileIds.second,
           STREAMSPACE_SEERR_BROWSER_PROFILE_UNLINKED: profileIds.unlinked,
           STREAMSPACE_SEERR_BROWSER_PROFILE_EXPIRED: profileIds.expired,
@@ -492,4 +531,5 @@ try {
   await Promise.all(apps.map((app) => app.close().catch(() => undefined)))
   await database?.pool.end().catch(() => undefined)
   await postgres?.stop().catch(() => undefined)
+  if (tlsDirectory) rmSync(tlsDirectory, { recursive: true, force: true })
 }
