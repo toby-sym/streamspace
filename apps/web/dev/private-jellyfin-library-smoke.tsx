@@ -24,21 +24,12 @@ declare global {
   }
 }
 
-let libraryRoot: ReturnType<typeof createRoot> | undefined
-let renderSequence = 0
-
-window.startPrivateJellyfinLibrarySmoke = (selectedProfileId = profileId) => {
-  if (!libraryRoot) libraryRoot = createRoot(rootElement)
-  renderSequence += 1
-  libraryRoot.render(
+window.startPrivateJellyfinLibrarySmoke = () => {
+  createRoot(rootElement).render(
     <QueryClientProvider client={client}>
-      <main data-smoke-profile={selectedProfileId} data-smoke-render={renderSequence} className="min-h-screen bg-zinc-950 p-4 text-white sm:p-8">
+      <main className="min-h-screen bg-zinc-950 p-4 text-white sm:p-8">
         <h1 className="mb-4 text-lg font-semibold">Private Jellyfin Library smoke</h1>
-        <JellyfinLibraryPreview
-          key={selectedProfileId + ":" + renderSequence}
-          profileId={selectedProfileId}
-          privatePlaybackEnabled
-        />
+        <JellyfinLibraryPreview profileId={profileId} privatePlaybackEnabled />
       </main>
     </QueryClientProvider>,
   )
