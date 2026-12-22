@@ -32,7 +32,7 @@ window.startPrivateJellyfinLibrarySmoke = (selectedProfileId = profileId) => {
   renderSequence += 1
   libraryRoot.render(
     <QueryClientProvider client={client}>
-      <main className="min-h-screen bg-zinc-950 p-4 text-white sm:p-8">
+      <main data-smoke-profile={selectedProfileId} data-smoke-render={renderSequence} className="min-h-screen bg-zinc-950 p-4 text-white sm:p-8">
         <h1 className="mb-4 text-lg font-semibold">Private Jellyfin Library smoke</h1>
         <JellyfinLibraryPreview
           key={selectedProfileId + ":" + renderSequence}

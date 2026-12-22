@@ -255,8 +255,9 @@ try {
         return response.status
       })()`)
       if (active !== 204) throw new Error("The disposable session could not switch its active profile.")
+      const priorRender = await page.evaluate("Number(document.querySelector('main')?.dataset.smokeRender ?? 0)")
       await page.evaluate(`window.startPrivateJellyfinLibrarySmoke(${JSON.stringify(id)})`)
-      await page.waitFor("[...document.querySelectorAll('button')].some((button) => button.textContent.includes('Play'))", "the remounted profile's real Library Play control")
+      await page.waitFor(`document.querySelector('main')?.dataset.smokeProfile === ${JSON.stringify(id)} && Number(document.querySelector('main')?.dataset.smokeRender ?? 0) > ${priorRender} && [...document.querySelectorAll('button')].some((button) => button.textContent.includes('Play'))`, "the new profile-specific Library render")
       return page.evaluate(`(async () => {
         const response = await fetch(${JSON.stringify(progressUrl(id))}, { credentials: 'include' })
         const data = await response.json().catch(() => ({}))
