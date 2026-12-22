@@ -177,7 +177,7 @@ try {
   if (signOut !== 200) throw new Error(`Better Auth sign-out failed (HTTP ${signOut}).`)
   const loggedOutStatus = await page.evaluate(`(async () => (await fetch("/v1/profiles/${mappedProfileId}/jellyfin/library", { credentials: "include" })).status)()`)
   if (loggedOutStatus !== 401) throw new Error(`Logged-out Library API request was not denied (HTTP ${loggedOutStatus}).`)
-  if (page.requestPaths.some((path) => /private\\/jellyfin|\\/stream|\\/PlaybackInfo/i.test(path))) {
+  if (page.requestPaths.some((path) => /private\/jellyfin|\/stream|\/PlaybackInfo/i.test(path))) {
     throw new Error("Browse-only UI requested a media or playback endpoint.")
   }
   console.log("PASS Chromium cookie jar: real Better Auth login, mapped React Library title, unlinked-profile state, foreign-profile denial, no playback control/media URL, and logged-out denial.")
