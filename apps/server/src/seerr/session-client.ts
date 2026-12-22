@@ -34,6 +34,8 @@ export type SeerrSessionReadResult =
 export interface SeerrProfileSessionGrant {
   userId: string
   sessionCookie: string
+  /** Stored grant expiry; expired sessions fail before any upstream request. */
+  expiresAt?: Date
 }
 
 /**
@@ -151,6 +153,11 @@ export class SeerrSessionReadClient {
       throw new Error("Seerr session lookup failed")
     }
     if (!grant) return { state: "profile-unlinked", grant: null }
+    if (grant.expiresAt !== undefined) {
+      const expiresAt = grant.expiresAt instanceof Date ? grant.expiresAt.getTime() : Number.NaN
+      if (!Number.isFinite(expiresAt)) return { state: "session-unavailable", grant: null }
+      if (expiresAt <= Date.now()) return { state: "session-expired", grant: null }
+    }
     if (
       typeof grant.userId !== "string" ||
       !/^[A-Za-z0-9_-]{1,128}$/.test(grant.userId) ||

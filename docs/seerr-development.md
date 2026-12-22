@@ -133,3 +133,30 @@ Before enabling an actual account-link flow, the owner must decide:
 Until those choices are implemented and tested with a real disposable Seerr
 account, the status panel is readiness information only and request submission
 remains preview-only.
+
+## Persisted session store boundary
+
+A server-side `SeerrProfileSessionStore` now provides a default-off persistence
+primitive for an already authenticated, profile-authorized Seerr session. It
+uses the existing AES-256-GCM `encryptSecret` helper and
+`ADDON_ENCRYPTION_KEY`, stores one encrypted cookie and mapped Seerr user ID
+per Streamspace profile, and requires an explicit future expiry. Expired rows
+remain identifiable as expired until the profile unlinks; no upstream request is
+made for a locally expired grant. Deleting one profile's row does not touch any
+other profile.
+
+The store constructor is disabled by default. Ordinary server startup does not
+construct it, and no HTTP route accepts a Seerr cookie or calls its link method.
+The linking method is an internal primitive for a future owner-approved flow;
+this change does not collect credentials or activate account linking. A bad
+key length fails construction, and a decryption/key mismatch makes session
+lookup fail before any provider request.
+
+Before wiring a real link flow, the owner still needs to decide how the user
+authenticates directly to Seerr, what provider session expiry should be trusted,
+whether and how refresh/revocation is supported, whether a profile may share a
+Seerr identity, and whether provider sessions share the existing
+`ADDON_ENCRYPTION_KEY` lifecycle or use a separately managed key. Keep request
+writes disabled until the per-user permission, quota, duplicate, and ambiguous
+write rules are decided. The conservative default remains unlinked and
+read-only.
