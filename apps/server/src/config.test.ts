@@ -40,6 +40,83 @@ describe("configuration", () => {
     )
   })
 
+
+  it("keeps Jellyfin disabled for partial optional settings without stopping Streamspace startup", () => {
+    expect(loadConfig(valid).jellyfin).toBeUndefined()
+    const partial = loadConfig({
+      ...valid,
+      STREAMSPACE_JELLYFIN_URL: "https://jellyfin.example.test",
+    })
+    expect(partial.jellyfin).toBeUndefined()
+    expect(partial.jellyfinSetupIssue).toBe("incomplete")
+    expect(partial.bootstrapMode).toBe("first-user")
+    expect(partial.authUrl).toBe("http://localhost:3000")
+  })
+
+  it("disables invalid optional Jellyfin settings with a safe category and no raw value", () => {
+    const malformedJson = loadConfig({
+      ...valid,
+      STREAMSPACE_JELLYFIN_URL: "https://jellyfin.example.test",
+      STREAMSPACE_JELLYFIN_LIBRARY_ID: "fixture-library",
+      STREAMSPACE_JELLYFIN_PROFILE_GRANTS_JSON: "{not-json",
+    })
+    expect(malformedJson.jellyfin).toBeUndefined()
+    expect(malformedJson.jellyfinSetupIssue).toBe("invalid")
+
+    const malformedBoolean = loadConfig({
+      ...valid,
+      STREAMSPACE_JELLYFIN_ALLOW_PRIVATE_COMPOSE_HTTP: "tru",
+    })
+    expect(malformedBoolean.jellyfin).toBeUndefined()
+    expect(malformedBoolean.jellyfinSetupIssue).toBe("invalid")
+    expect(JSON.stringify(malformedBoolean)).not.toContain("{not-json")
+  })
+
+  it("validates distinct server-side profile grants without exposing them through config summaries", () => {
+    const profileId = "00000000-0000-4000-8000-000000000001"
+    const configured = loadConfig({
+      ...valid,
+      STREAMSPACE_JELLYFIN_URL: "https://jellyfin.example.test",
+      STREAMSPACE_JELLYFIN_LIBRARY_ID: "authorized-library",
+      STREAMSPACE_JELLYFIN_PROFILE_GRANTS_JSON: JSON.stringify({
+        [profileId]: { userId: "jf-user-one", accessToken: "synthetic-token-value-12345" },
+      }),
+    })
+    expect(configured.jellyfin?.profileGrants[profileId]?.userId).toBe("jf-user-one")
+    expect(configured.jellyfin?.url).toBe("https://jellyfin.example.test")
+    const duplicateUserMapping = loadConfig({
+      ...valid,
+      STREAMSPACE_JELLYFIN_URL: "https://jellyfin.example.test",
+      STREAMSPACE_JELLYFIN_LIBRARY_ID: "authorized-library",
+      STREAMSPACE_JELLYFIN_PROFILE_GRANTS_JSON: JSON.stringify({
+        [profileId]: { userId: "jf-user-one", accessToken: "synthetic-token-value-12345" },
+        "00000000-0000-4000-8000-000000000002": { userId: "jf-user-one", accessToken: "synthetic-token-value-67890" },
+      }),
+    })
+    expect(duplicateUserMapping.jellyfin).toBeUndefined()
+    expect(duplicateUserMapping.jellyfinSetupIssue).toBe("invalid")
+    expect(duplicateUserMapping.bootstrapMode).toBe("first-user")
+  })
+
+  it("allows only the named private Compose HTTP service when separately opted in", () => {
+    const validPrivate = {
+      ...valid,
+      STREAMSPACE_JELLYFIN_URL: "http://jellyfin:8096",
+      STREAMSPACE_JELLYFIN_LIBRARY_ID: "authorized-library",
+      STREAMSPACE_JELLYFIN_PROFILE_GRANTS_JSON: JSON.stringify({
+        "00000000-0000-4000-8000-000000000001": { userId: "jf-user-one", accessToken: "synthetic-token-value-12345" },
+      }),
+      STREAMSPACE_JELLYFIN_ALLOW_PRIVATE_COMPOSE_HTTP: "true",
+    }
+    expect(loadConfig(validPrivate).jellyfin?.allowPrivateComposeHttp).toBe(true)
+    const rejectedPublicHttp = loadConfig({
+      ...validPrivate,
+      STREAMSPACE_JELLYFIN_URL: "http://example.test:8096",
+    })
+    expect(rejectedPublicHttp.jellyfin).toBeUndefined()
+    expect(rejectedPublicHttp.jellyfinSetupIssue).toBe("invalid")
+  })
+
   it("rejects public HTTP origins in production", () => {
     expect(() =>
       loadConfig({
