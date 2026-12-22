@@ -122,8 +122,10 @@ try {
   const encryptionKey = randomBytes(32)
   const authEmail = `seerr-browser-${randomUUID()}@example.test`
   const authPassword = randomBytes(24).toString("base64url")
-  const authUrl = "https://127.0.0.1:4174"
-  const webOrigin = "https://127.0.0.1:4173"
+  // Match the production reverse-proxy contract and passing Jellyfin auth harness:
+  // browser and Better Auth share one public origin while the API listener stays private.
+  const authUrl = "https://127.0.0.1:4173"
+  const webOrigin = authUrl
   const auth = createAuth(
     database.db,
     {
