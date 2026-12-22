@@ -75,8 +75,12 @@ def validate_handoff(
     require(labels.get(SERVICE_LABEL) == "postgres", "Selected container is not the Compose postgres service.")
     require(isinstance(project, str) and bool(project), "Current Postgres has no Compose project label.")
     exact_ids = [item for item in project_container_ids if item]
+    full_id = container.get("Id") or container_id
+    matching_ids = [
+        item for item in exact_ids if full_id.startswith(item) or item.startswith(full_id)
+    ]
     require(
-        len(exact_ids) == 1 and exact_ids[0] == container_id,
+        len(exact_ids) == 1 and len(matching_ids) == 1,
         "Postgres container selection is ambiguous; exactly one container must match this Compose project.",
     )
     current_volume = postgres_data_volume(container)
