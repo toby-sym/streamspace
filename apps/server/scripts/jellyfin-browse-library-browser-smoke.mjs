@@ -149,6 +149,18 @@ try {
   })()`)
   if (!await mount(mappedProfileId)) throw new Error("The production-built React Library fixture did not expose its test-only mount hook.")
   await page.waitFor(`document.body.innerText.includes("Profile A Fixture") && document.body.innerText.includes("Browse only")`, "the mapped Jellyfin title in the React Library")
+  const mappedApi = await page.evaluate(`(async () => {
+    const response = await fetch("/v1/profiles/${mappedProfileId}/jellyfin/library", { credentials: "include" })
+    return { status: response.status, body: await response.text() }
+  })()`)
+  if (
+    mappedApi.status !== 200 ||
+    !mappedApi.body.includes("Profile A Fixture") ||
+    /https?:\\/\\//i.test(mappedApi.body) ||
+    /"(?:accessToken|apiKey|authorization|playbackUrl|streamUrl)"\\s*:/i.test(mappedApi.body)
+  ) {
+    throw new Error("Mapped Library API did not return safe title metadata without URL or credential fields.")
+  }
   const mappedUi = await page.evaluate(`({
     text: document.body.innerText,
     hasVideo: Boolean(document.querySelector("video")),
