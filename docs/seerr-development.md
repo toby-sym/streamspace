@@ -115,6 +115,8 @@ store and does not register the optional routes in normal startup. The
 existing Trakt/Simkl/MDBList encrypted integration table is not a Seerr
 session store and is not reused as one. The readiness and revocation contract
 is exercised with a synthetic store only; no real account link was created.
+Readiness rejects administrator sessions for profile reads to avoid a shared
+admin identity exposing other users' request lists.
 
 Before enabling an actual account-link flow, the owner must decide:
 - how a profile owner authenticates to Seerr without copying a reusable cookie

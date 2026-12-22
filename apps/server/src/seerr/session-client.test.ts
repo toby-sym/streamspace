@@ -151,6 +151,34 @@ describe("Seerr per-profile session read client", () => {
     expect(resolver.unlinkProfile).toHaveBeenCalledExactlyOnceWith("profile-a")
   })
 
+  it("does not use an administrator session to read another profile's requests", async () => {
+    const fetchImpl = vi.fn(async (input: URL | RequestInfo) => {
+      const url = new URL(String(input))
+      if (url.pathname.endsWith("/auth/me")) {
+        return new Response(JSON.stringify({ id: userId, permissions: 34 }))
+      }
+      return new Response(JSON.stringify({ results: [{ media: { title: "Other profile request" } }] }))
+    })
+    const client = new SeerrSessionReadClient(
+      "https://seerr.example.test",
+      async () => ({ userId, sessionCookie: cookie }),
+      fetchImpl,
+    )
+
+    await expect(client.getReadiness("profile-a")).resolves.toEqual({
+      state: "no-request-permission",
+      canUnlink: false,
+    })
+    await expect(client.listOwnRequests("profile-a")).resolves.toEqual({
+      state: "no-request-permission",
+      requests: [],
+    })
+    expect(fetchImpl).toHaveBeenCalledTimes(2)
+    expect(
+      [...fetchImpl.mock.calls].every(([input]) => new URL(String(input)).pathname.endsWith("/auth/me")),
+    ).toBe(true)
+  })
+
   it("normalizes upstream and resolver errors without exposing session material", async () => {
     const fetchImpl = vi.fn(async () => { throw new Error(`failed ${cookie} ${userId}`) })
     const client = new SeerrSessionReadClient(
