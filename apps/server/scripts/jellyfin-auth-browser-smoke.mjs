@@ -249,82 +249,60 @@ try {
     })()`)
     if (unauthorizedB !== 403) throw new Error("An active profile could write progress for a different Streamspace profile.")
 
-    const activeB = await page.evaluate(`(async () => {
-      const response = await fetch('/test-only/active-profile/${secondProfileId}', { method: 'POST', credentials: 'include' })
-      return response.status
-    })()`)
+    const activeB = await page.evaluate("(async () => { const response = await fetch('/test-only/active-profile/" + secondProfileId + "', { method: 'POST', credentials: 'include' }); return response.status })()")
     if (activeB !== 204) throw new Error("The disposable session could not select profile B.")
     const progressPathB = progressUrl(secondProfileId)
-    const initialB = await page.evaluate(`(async () => {
-      const response = await fetch(${JSON.stringify(progressPathB)}, { credentials: 'include' })
-      const data = await response.json().catch(() => ({}))
-      return response.ok ? data.item : { state: 'denied' }
-    })()`)
-    if (initialB !== null) throw new Error("Profile B inherited Profile A's Jellyfin watch progress.")
+    const initialB = await page.evaluate("(async () => { const response = await fetch(" + JSON.stringify(progressPathB) + ", { credentials: 'include' }); const data = await response.json().catch(() => ({})); return { status: response.status, item: data.item ?? null } })()")
+    if (initialB.status !== 200 || initialB.item !== null) throw new Error("Profile B did not start with an independent empty Jellyfin progress record.")
 
-    // Use the same authenticated private Jellyfin route for the second profile,
-    // then persist its distinct checkpoint through the real progress endpoint.
-    const profileBMediaPath = `/private/jellyfin/${encodeURIComponent(secondProfileId)}/${encodeURIComponent(itemId)}`
-    await page.evaluate(`(() => {
-      const video = document.createElement('video')
-      video.id = 'profile-b-resume-fixture'
-      video.playsInline = true
-      video.src = ${JSON.stringify(profileBMediaPath)}
-      document.body.append(video)
-      return video.play()
-    })()`)
-    await page.waitFor("(() => { const video = document.querySelector('#profile-b-resume-fixture'); return video && video.readyState >= 2 && video.videoWidth > 0 && video.currentTime > 0.5 })()", "profile B's decoded Jellyfin fixture", 30_000)
-    await page.evaluate("document.querySelector('#profile-b-resume-fixture').currentTime = 20")
-    await page.waitFor("document.querySelector('#profile-b-resume-fixture').currentTime >= 19.5", "profile B's distinct seek")
-    await page.evaluate("document.querySelector('#profile-b-resume-fixture').pause()")
-    const saveB = await page.evaluate(`(async () => {
-      const response = await fetch(${JSON.stringify(progressPathB)}, {
-        method: 'PUT', credentials: 'include', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          name: 'Synthetic Resume Fixture', positionMs: 20000, durationMs: 30000,
-          checkpointSessionId: 'profile-b-browser-smoke', checkpointSequence: 1,
-          checkpointUpdatedAt: new Date().toISOString()
-        })
-      })
-      const data = await response.json().catch(() => ({}))
-      return { status: response.status, positionMs: data.item?.positionMs ?? null }
-    })()`)
-    if (saveB.status !== 200 || saveB.positionMs !== 20000) throw new Error("Profile B's progress endpoint did not save its independent browser checkpoint.")
-    const savedB = await page.evaluate(`(async () => {
-      const response = await fetch(${JSON.stringify(progressPathB)}, { credentials: 'include' })
-      const data = await response.json().catch(() => ({}))
-      return response.ok ? data.item : null
-    })()`)
-    if (!savedB || savedB.positionMs !== 20000) throw new Error("Profile B's checkpoint did not persist in the database.")
+    const reopenLibrary = async (id, label) => {
+      const priorLoad = page.loadEventCount
+      const target = new URL("/dev/private-jellyfin-library-smoke.html?profileId=" + encodeURIComponent(id), origin).toString()
+      const navigation = await page.send("Page.navigate", { url: target })
+      if (navigation.errorText) throw new Error("Chromium could not reload the private Library for " + label + ".")
+      await page.waitForLoadAfter(priorLoad, label)
+      await page.waitFor("document.readyState === 'complete' && typeof window.startPrivateJellyfinLibrarySmoke === 'function'", label + " Library page")
+      await page.evaluate("window.startPrivateJellyfinLibrarySmoke()")
+      await page.waitFor("[...document.querySelectorAll('button')].some((button) => button.textContent.includes('Play'))", label + " Library Play control")
+    }
+    const clickAndDecode = async (label, minimumTime) => {
+      const clicked = await page.evaluate("(() => { const button = [...document.querySelectorAll('button')].find((candidate) => candidate.textContent.includes('Play')); if (!button || button.disabled) return false; button.click(); return true })()")
+      if (!clicked) throw new Error("The real Library Play control did not respond for " + label + ".")
+      const expression = "(() => { const video = document.querySelector('video'); return video && video.readyState >= 2 && video.videoWidth > 0 && !video.paused && video.currentTime >= " + minimumTime + " })()"
+      await page.waitFor(expression, label + " decoded video and resume", 30_000)
+      return page.evaluate("document.querySelector('video').currentTime")
+    }
 
-    const activeAAgain = await page.evaluate(`(async () => {
-      const response = await fetch('/test-only/active-profile/${profileId}', { method: 'POST', credentials: 'include' })
-      return response.status
-    })()`)
+    await reopenLibrary(secondProfileId, "profile B")
+    await clickAndDecode("profile B playback", 0.5)
+    await page.evaluate("document.querySelector('video').currentTime = 20")
+    await page.waitFor("document.querySelector('video').currentTime >= 19.5", "profile B's distinct seek")
+    await page.evaluate("document.querySelector('video').pause()")
+    await page.waitFor("(async () => { const response = await fetch(" + JSON.stringify(progressPathB) + ", { credentials: 'include' }); const data = await response.json().catch(() => ({})); return response.ok && data.item && data.item.positionMs >= 19500 })()", "profile B's Library-saved progress", 10_000)
+    const savedB = await page.evaluate("(async () => { const response = await fetch(" + JSON.stringify(progressPathB) + ", { credentials: 'include' }); const data = await response.json().catch(() => ({})); return response.ok ? data.item : null })()")
+    if (!savedB || savedB.positionMs < 19500 || savedB.positionMs > 22000) throw new Error("Profile B's real Library playback did not persist its distinct position.")
+    const hiddenA = await page.evaluate("(async () => { const response = await fetch(" + JSON.stringify(progressUrl(profileId)) + ", { credentials: 'include' }); return response.status })()")
+    if (hiddenA !== 403) throw new Error("Profile B could read Profile A's Jellyfin progress.")
+
+    const activeAAgain = await page.evaluate("(async () => { const response = await fetch('/test-only/active-profile/" + profileId + "', { method: 'POST', credentials: 'include' }); return response.status })()")
     if (activeAAgain !== 204) throw new Error("The disposable session could not switch back to profile A.")
-    const hiddenB = await page.evaluate(`(async () => {
-      const response = await fetch(${JSON.stringify(progressPathB)}, { credentials: 'include' })
-      return response.status
-    })()`)
-    if (hiddenB !== 403) throw new Error("Profile A could read Profile B's Jellyfin progress.")
-
-    const clickedResume = await page.evaluate(`() => {
-      const button = [...document.querySelectorAll('button')].find((candidate) => candidate.textContent.includes('Play'))
-      if (!button || button.disabled) return false
-      button.click()
-      return true
-    }`)
-    if (!clickedResume) throw new Error("The real Library Play control could not reopen profile A's saved item.")
-    await page.waitFor("(() => { const video = [...document.querySelectorAll('video')].find((candidate) => candidate.id !== 'profile-b-resume-fixture'); return video && video.readyState >= 2 && video.videoWidth > 0 && video.currentTime >= 9.2 })()", "profile A's saved position after reopening the item")
-    const resumedA = await page.evaluate("document.querySelector('video:not(#profile-b-resume-fixture)').currentTime")
-    const aStillSaved = await page.evaluate(`(async () => {
-      const response = await fetch(${JSON.stringify(progressUrl(profileId))}, { credentials: 'include' })
-      const data = await response.json().catch(() => ({}))
-      return response.ok ? data.item : null
-    })()`)
+    await reopenLibrary(profileId, "profile A after reload")
+    const resumedA = await clickAndDecode("profile A resume after reload", 9.2)
+    if (resumedA > 15) throw new Error("Profile A resumed beyond its own saved checkpoint.")
+    const aStillSaved = await page.evaluate("(async () => { const response = await fetch(" + JSON.stringify(progressUrl(profileId)) + ", { credentials: 'include' }); const data = await response.json().catch(() => ({})); return response.ok ? data.item : null })()")
     if (!aStillSaved || aStillSaved.positionMs < 9500 || aStillSaved.positionMs < savedA - 500 || aStillSaved.positionMs > 15_000) {
       throw new Error("Profile A's saved position changed when Profile B watched the same item.")
     }
+
+    const activeBAgain = await page.evaluate("(async () => { const response = await fetch('/test-only/active-profile/" + secondProfileId + "', { method: 'POST', credentials: 'include' }); return response.status })()")
+    if (activeBAgain !== 204) throw new Error("The disposable session could not select profile B for its resume check.")
+    await reopenLibrary(secondProfileId, "profile B after reload")
+    const resumedB = await clickAndDecode("profile B resume after reload", 19.2)
+    if (resumedB > 27) throw new Error("Profile B resumed beyond its own saved checkpoint.")
+    const hiddenBAfterResume = await page.evaluate("(async () => { const response = await fetch(" + JSON.stringify(progressUrl(profileId)) + ", { credentials: 'include' }); return response.status })()")
+    if (hiddenBAfterResume !== 403) throw new Error("Profile B could read Profile A's progress after resuming.")
+    const activeAForStaleCheck = await page.evaluate("(async () => { const response = await fetch('/test-only/active-profile/" + profileId + "', { method: 'POST', credentials: 'include' }); return response.status })()")
+    if (activeAForStaleCheck !== 204) throw new Error("The disposable session could not return to profile A for its stale-write check.")
     const staleStatus = await page.evaluate(`(async () => {
       const response = await fetch(${JSON.stringify(progressUrl(profileId))}, {
         method: 'PUT', credentials: 'include', headers: { 'content-type': 'application/json' },
