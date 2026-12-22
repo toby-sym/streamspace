@@ -86,12 +86,13 @@ volumes:
     name: "$baseline_volume"
 YAML
 
-compose "$project" "$baseline" stop postgres
 python3 scripts/preflight_coolify_volume_handoff.py \
   --current-container "$baseline_id" \
   --candidate "$tmp/same-volume-candidate.yaml"
+compose "$project" "$baseline" stop postgres
 compose "$project" "$tmp/same-volume-candidate.yaml" up -d --wait --wait-timeout 60 postgres
 wait_for_postgres "$project" "$tmp/same-volume-candidate.yaml"
+candidate_id="$(compose "$project" "$tmp/same-volume-candidate.yaml" ps -q postgres)"
 test "$(volume_for "$project" "$tmp/same-volume-candidate.yaml")" = "$baseline_volume"
 test "$(sql "$project" "$tmp/same-volume-candidate.yaml" "SELECT marker FROM volume_handoff_probe")" = "$marker"
 
