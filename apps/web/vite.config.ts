@@ -4,9 +4,23 @@ import tailwindcss from "@tailwindcss/vite"
 import react from "@vitejs/plugin-react"
 import { defineConfig } from "vite"
 
+const jellyfinBrowseSmokeBuild = process.env.STREAMSPACE_JELLYFIN_BROWSE_SMOKE_BUILD === "1"
+
 export default defineConfig({
   optimizeDeps: { include: ["@conduit/updates"] },
-  build: { commonjsOptions: { include: [/node_modules/, /packages\/updates\/dist/] } },
+  build: {
+    commonjsOptions: { include: [/node_modules/, /packages\/updates\/dist/] },
+    ...(jellyfinBrowseSmokeBuild
+      ? {
+          rollupOptions: {
+            input: {
+              app: path.resolve(__dirname, "index.html"),
+              jellyfinBrowseLibrary: path.resolve(__dirname, "dev/jellyfin-browse-library-smoke.html"),
+            },
+          },
+        }
+      : {}),
+  },
   envDir: "../..",
   plugins: [react(), tailwindcss()],
   server: {
