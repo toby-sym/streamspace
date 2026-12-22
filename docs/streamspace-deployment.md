@@ -482,6 +482,25 @@ require restoring a matching database backup; do not roll back binaries alone
 across an irreversible migration. Never delete the volume as part of an image
 rollback.
 
+### Disposable backup/restore rehearsal
+
+The review branch adds `scripts/test_postgres_backup_restore.sh` and a
+branch-scoped GitHub Actions job. It uses the same PostgreSQL 17 Alpine major
+as the release Compose and runs this checkout's Drizzle migrations on an empty
+source database before writing synthetic household, profile, library, and
+Continue Watching rows. It creates a custom-format dump, restores it into a
+separate empty named volume, re-runs migrations, and compares the restored
+application rows. A post-backup-only row verifies the source volume remains
+unchanged by restore. An invalid archive must be rejected while the restore
+database stays empty. Temporary credentials and both volumes are removed by
+the hosted job; it produces no artifact.
+
+This rehearsal verifies the format and restore mechanics against disposable
+PostgreSQL 17 and this candidate's application schema. It does not test an
+encrypted/off-host production backup, the live Coolify volume or secret store,
+a physical restore, or real user records. Those remain explicit operator
+checks before any live Compose change.
+
 ## Existing account and profile data
 
 Do not access the hosted Conduit account or copy live data without Toby's
