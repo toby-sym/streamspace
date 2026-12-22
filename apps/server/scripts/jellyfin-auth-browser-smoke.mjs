@@ -243,7 +243,8 @@ try {
       const path = `/dev/private-jellyfin-library-smoke.html?profileId=${encodeURIComponent(id)}`
       const navigation = await page.send("Page.navigate", { url: new URL(path, origin).toString() })
       if (navigation.errorText) throw new Error("Chromium could not reload the private Library smoke page.")
-      await page.waitFor(`location.pathname === '/dev/private-jellyfin-library-smoke.html' && typeof window.startPrivateJellyfinLibrarySmoke === 'function'`, "the reloaded private Library page")
+      const expectedSearch = new URL(path, origin).search
+      await page.waitFor(`location.pathname === '/dev/private-jellyfin-library-smoke.html' && location.search === ${JSON.stringify(expectedSearch)} && typeof window.startPrivateJellyfinLibrarySmoke === 'function'`, "the reloaded private Library page")
       const active = await page.evaluate(`(async () => {
         const response = await fetch('/test-only/active-profile/${id}', { method: 'POST', credentials: 'include' })
         return response.status
@@ -259,7 +260,7 @@ try {
       return progress
     }
     const savedAAfterReload = await reloadLibrary(profileId)
-    if (!savedAAfterReload || savedAAfterReload.positionMs < 9500) throw new Error("Profile A's saved position did not survive reload.")
+    if (!savedAAfterReload || savedAAfterReload.positionMs < 9500 || savedAAfterReload.positionMs < savedA - 500) throw new Error("Profile A's saved position did not survive reload.")
     const clickPlay = async () => {
       const clickedAgain = await page.evaluate(`() => {
         const button = [...document.querySelectorAll('button')].find((candidate) => candidate.textContent.includes('Play'))
