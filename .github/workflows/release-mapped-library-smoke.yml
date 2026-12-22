@@ -1,4 +1,4 @@
-name: Disposable Jellyfin mapping and React Library tests
+name: Real auth Jellyfin browse-only Library smoke
 
 on:
   push:
@@ -13,46 +13,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  real-jellyfin-route:
-    name: Pinned Jellyfin profile mapping (API adapter)
+  cookie-backed-browser:
+    name: Real Better Auth and mapped React Library
     if: github.repository == 'toby-sym/streamspace' && github.ref == 'refs/heads/feature/release-mapped-library-smoke'
     runs-on: ubuntu-22.04
-    timeout-minutes: 35
-    steps:
-      - name: Check out the exact topic revision
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - name: Set up pnpm
-        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
-        with:
-          version: 10.14.0
-      - name: Set up Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
-        with:
-          node-version: 24
-      - name: Confirm storage headroom before image pull
-        run: |
-          set -eu
-          root="$(docker info --format '{{.DockerRootDir}}')"
-          available_kib="$(sudo df -Pk "$root" | awk 'END { print $4 }')"
-          required_kib=$((8 * 1024 * 1024))
-          printf 'Docker storage available: %s GiB; required: 8 GiB\n' "$(awk -v k="$available_kib" 'BEGIN { printf "%.1f", k / 1024 / 1024 }')"
-          test "$available_kib" -ge "$required_kib" || { echo 'Insufficient headroom; no Jellyfin image pull attempted.'; exit 1; }
-      - name: Install locked dependencies
-        run: pnpm install --frozen-lockfile
-      - name: Install synthetic media generator
-        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ffmpeg
-      - name: Verify restricted users see only their generated libraries on pinned Jellyfin
-        env:
-          STREAMSPACE_JELLYFIN_BROWSER_SMOKE: "0"
-        run: pnpm --filter @conduit/server exec tsx scripts/jellyfin-disposable-smoke.ts
-
-  react-library:
-    name: React Jellyfin Library fixture tests (mocked API)
-    if: github.repository == 'toby-sym/streamspace' && github.ref == 'refs/heads/feature/release-mapped-library-smoke'
-    runs-on: ubuntu-22.04
-    timeout-minutes: 15
+    timeout-minutes: 45
     steps:
       - name: Check out the exact topic revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -74,9 +39,24 @@ jobs:
         uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83
         with:
           tool: wasm-pack
-      - name: Install locked dependencies
-        run: pnpm install --frozen-lockfile
-      - name: Build the existing web core required by the React test graph
-        run: pnpm core:build
-      - name: Verify React Library mapped and unlinked fixture states
-        run: pnpm --filter @conduit/web exec vitest run src/components/jellyfin-library-preview.test.tsx
+      - name: Confirm storage headroom before image pull
+        run: |
+          set -eu
+          root="$(docker info --format '{{.DockerRootDir}}')"
+          available_kib="$(sudo df -Pk "$root" | awk 'END { print $4 }')"
+          required_kib=$((8 * 1024 * 1024))
+          printf 'Docker storage available: %s GiB; required: 8 GiB\n' "$(awk -v k="$available_kib" 'BEGIN { printf "%.1f", k / 1024 / 1024 }')"
+          test "$available_kib" -ge "$required_kib" || { echo 'Insufficient headroom; no Jellyfin image pull attempted.'; exit 1; }
+      - name: Install locked dependencies and generated web core
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm core:build
+      - name: Build the production web app and test-only Library entry
+        run: STREAMSPACE_JELLYFIN_BROWSE_SMOKE_BUILD=1 pnpm --filter @conduit/web build
+      - name: Install synthetic media generator
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Run real-cookie browse-only Library journey against pinned disposable Jellyfin
+        env:
+          STREAMSPACE_JELLYFIN_BROWSER_SMOKE: "0"
+          STREAMSPACE_JELLYFIN_REACT_LIBRARY_SMOKE: "1"
+        run: pnpm --filter @conduit/server exec tsx scripts/jellyfin-disposable-smoke.ts
