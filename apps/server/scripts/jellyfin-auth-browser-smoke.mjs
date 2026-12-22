@@ -10,10 +10,14 @@ const email = process.env.STREAMSPACE_AUTH_BROWSER_EMAIL
 const password = process.env.STREAMSPACE_AUTH_BROWSER_PASSWORD
 const profileId = process.env.STREAMSPACE_AUTH_BROWSER_PROFILE_ID
 const itemId = process.env.STREAMSPACE_AUTH_BROWSER_ITEM_ID
+const useLibraryUi = process.env.STREAMSPACE_AUTH_BROWSER_USE_LIBRARY_UI === "1"
 if (![origin, email, password, profileId, itemId].every(Boolean)) {
   throw new Error("Authenticated browser smoke inputs are incomplete.")
 }
 const mediaPath = `/private/jellyfin/${encodeURIComponent(profileId)}/${encodeURIComponent(itemId)}`
+const startPath = useLibraryUi
+  ? `/dev/private-jellyfin-library-smoke.html?profileId=${encodeURIComponent(profileId)}`
+  : "/test-only/browser-session"
 const browserProfile = mkdtempSync(join(tmpdir(), "streamspace-auth-browser-"))
 
 function findBrowser() {
@@ -54,6 +58,7 @@ class DevToolsPage {
   nextId = 0
   pending = new Map()
   mediaResponses = []
+  networkFailures = []
   constructor(socket) {
     this.socket = socket
     socket.addEventListener("message", (event) => {
@@ -61,6 +66,7 @@ class DevToolsPage {
       if (message.method === "Network.responseReceived" && message.params.response.url.includes("/private/jellyfin/")) {
         this.mediaResponses.push(message.params.response.status)
       }
+      if (message.method === "Network.loadingFailed") this.networkFailures.push(message.params.errorText ?? "unknown network error")
       if (message.id === undefined) return
       const pending = this.pending.get(message.id)
       if (!pending) return
@@ -118,7 +124,7 @@ try {
   if (!Number.isInteger(devToolsPort)) throw new Error("Chromium debugging port was not set.")
   await waitForDevTools(devToolsPort, chrome)
   const tabResponse = await fetch(
-    `http://127.0.0.1:${devToolsPort}/json/new?${encodeURIComponent(`${origin}/test-only/browser-session`)}`,
+    `http://127.0.0.1:${devToolsPort}/json/new?${encodeURIComponent(`${origin}${startPath}`)}`,
     { method: "PUT" },
   )
   if (!tabResponse.ok) throw new Error("Chromium could not open the private HTTPS fixture page.")
@@ -129,20 +135,30 @@ try {
   await page.send("Page.enable")
   await page.send("Network.enable")
   await page.send("Runtime.enable")
-  await page.waitFor("document.readyState === 'complete'", "the private HTTPS fixture page")
+  const navigation = await page.send("Page.navigate", { url: `${origin}${startPath}` })
+  if (navigation.errorText) throw new Error(`Chromium could not navigate to the private HTTPS fixture page (${navigation.errorText}).`)
+  await page.waitFor(`location.origin === ${JSON.stringify(new URL(origin).origin)} && document.readyState === 'complete'`, "the private HTTPS fixture page")
+  const pageIdentity = await page.evaluate("({ origin: location.origin, path: location.pathname, title: document.title, body: document.body.innerText.slice(0, 100) })")
+  if (pageIdentity.origin !== origin) {
+    throw new Error(`Chromium did not load the expected private HTTPS origin (origin ${pageIdentity.origin}; path ${pageIdentity.path}; title ${pageIdentity.title}; page ${pageIdentity.body.replace(/\\s+/g, " ").slice(0, 80)}).`)
+  }
 
-  const signInStatus = await page.evaluate(`(async () => {
-    const response = await fetch('/api/auth/sign-in/email', {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ email: ${JSON.stringify(email)}, password: ${JSON.stringify(password)} })
-    })
-    if (!response.ok) return response.status
-    if (document.cookie.includes('session_token=')) throw new Error('Session cookie is script-readable')
-    return response.status
+  const signInResult = await page.evaluate(`(async () => {
+    try {
+      const response = await fetch('/api/auth/sign-in/email', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email: ${JSON.stringify(email)}, password: ${JSON.stringify(password)} })
+      })
+      return { status: response.status, cookieVisible: document.cookie.includes('session_token=') }
+    } catch (error) {
+      return { status: 0, failure: error instanceof TypeError ? 'network' : 'browser', origin: location.origin, ready: document.readyState }
+    }
   })()`)
-  if (signInStatus !== 200) throw new Error(`Chromium Better Auth sign-in failed with HTTP ${signInStatus}.`)
+  if (signInResult.status !== 200 || signInResult.cookieVisible) {
+    throw new Error(`Chromium Better Auth sign-in failed (HTTP ${signInResult.status}, ${signInResult.cookieVisible ? "script-readable cookie" : signInResult.failure ?? "response"}; origin ${signInResult.origin ?? "unknown"}; network ${page.networkFailures.slice(-4).join(",") || "none"}).`)
+  }
 
   const profileStatus = await page.evaluate(`(async () => {
     const response = await fetch('/test-only/active-profile/${profileId}', {
@@ -153,16 +169,48 @@ try {
   })()`)
   if (profileStatus !== 204) throw new Error(`Browser session could not select its synthetic profile (HTTP ${profileStatus}).`)
 
-  await page.evaluate(`(() => {
-    const video = document.querySelector('video')
-    video.src = ${JSON.stringify(mediaPath)}
-    return video.play()
-  })()`)
+  if (useLibraryUi) {
+    const started = await page.evaluate("typeof window.startPrivateJellyfinLibrarySmoke === 'function' && (window.startPrivateJellyfinLibrarySmoke(), true)")
+    if (!started) throw new Error("The built private Library UI did not expose its test-only start hook.")
+    const libraryProbe = await page.evaluate(`(async () => {
+      const response = await fetch('/v1/profiles/${profileId}/jellyfin/library', { credentials: 'include' })
+      const data = await response.json().catch(() => ({}))
+      return { status: response.status, state: data.state ?? 'unknown', items: Array.isArray(data.items) ? data.items.length : 0 }
+    })()`)
+    if (libraryProbe.status !== 200 || libraryProbe.state !== "ready" || libraryProbe.items < 1) {
+      throw new Error(`The private Library API fixture was not ready (HTTP ${libraryProbe.status}, state ${libraryProbe.state}, items ${libraryProbe.items}).`)
+    }
+    try {
+      await page.waitFor(
+        `[...document.querySelectorAll('button')].some((button) => button.textContent.includes('Play'))`,
+        "the real React Library Play control",
+      )
+    } catch {
+      const visibleText = await page.evaluate("document.body.innerText.slice(0, 300)").catch(() => "page unavailable")
+      throw new Error(`The real React Library Play control did not render; visible state: ${visibleText}`)
+    }
+    const clicked = await page.evaluate(`(() => {
+      const button = [...document.querySelectorAll('button')].find((candidate) => candidate.textContent.includes('Play'))
+      if (!button) return false
+      button.click()
+      return true
+    })()`)
+    if (!clicked) throw new Error("Chromium could not click the Library Play control.")
+  } else {
+    await page.evaluate(`(() => {
+      const video = document.querySelector('video')
+      video.src = ${JSON.stringify(mediaPath)}
+      return video.play()
+    })()`)
+  }
   await page.waitFor(
     `(() => { const video = document.querySelector('video'); return video && video.readyState >= 2 && !video.paused && video.videoWidth > 0 && video.currentTime > 0.5 })()`,
-    "Chromium decode and playback from the authenticated Jellyfin fixture",
+    useLibraryUi ? "Chromium decode and playback after clicking the React Library control" : "Chromium decode and playback from the authenticated Jellyfin fixture",
     30_000,
   )
+  if (useLibraryUi && !await page.evaluate(`document.body.innerText.includes('Playing ') && document.body.innerText.includes('private Jellyfin trial')`)) {
+    throw new Error("The React Library did not show its private-trial playback state.")
+  }
   const beforeSeek = await page.evaluate("document.querySelector('video').currentTime")
   await page.evaluate("document.querySelector('video').currentTime = 10")
   await page.waitFor("document.querySelector('video').currentTime >= 9.5", "authenticated media seek", 10_000)
@@ -194,7 +242,7 @@ try {
   if (rangeAfterSignOut !== 401 || !page.mediaResponses.includes(401) || page.mediaResponses.filter((status) => status === 200 || status === 206).length < 1) {
     throw new Error("Chromium's post-sign-out media request was not denied.")
   }
-  console.log(`PASS Chromium cookie jar: Better Auth login, decoded Jellyfin fixture, seek (${beforeSeek.toFixed(1)}s → ${afterSeek.toFixed(1)}s), sign-out, and denied subsequent Range.`)
+  console.log(`PASS Chromium cookie jar: Better Auth login, ${useLibraryUi ? 'React Library Play click, ' : ''}decoded Jellyfin fixture, seek (${beforeSeek.toFixed(1)}s → ${afterSeek.toFixed(1)}s), sign-out, and denied subsequent Range.`)
 } finally {
   try { await page?.socket.close() } catch {}
   if (chrome.pid) {
