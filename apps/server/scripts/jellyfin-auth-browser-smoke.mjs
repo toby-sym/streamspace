@@ -275,14 +275,16 @@ try {
     const savedAAfterReload = await reloadLibrary(profileId)
     if (!savedAAfterReload || savedAAfterReload.positionMs < 9500 || savedAAfterReload.positionMs < savedA - 500) throw new Error("Profile A's saved position did not survive reload.")
     const clickPlay = async (label) => {
-      const clickedAgain = await page.evaluate(`() => {
+      const buttonBox = await page.evaluate(`() => {
         const button = [...document.querySelectorAll('button')].find((candidate) => candidate.textContent.includes('Play'))
-        if (!button) return false
-        button.click()
-        return true
+        if (!button || button.disabled) return null
+        const rect = button.getBoundingClientRect()
+        return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
       }`)
-      if (!clickedAgain) throw new Error(`Chromium could not click the Library Play control after reload (${label}).`)
-      await new Promise((resolve) => setTimeout(resolve, 100))
+      if (!buttonBox) throw new Error(`Chromium could not locate the Library Play control after reload (${label}).`)
+      await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: buttonBox.x, y: buttonBox.y })
+      await page.send("Input.dispatchMouseEvent", { type: "mousePressed", x: buttonBox.x, y: buttonBox.y, button: "left", clickCount: 1 })
+      await page.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: buttonBox.x, y: buttonBox.y, button: "left", clickCount: 1 })
       try {
         await page.waitFor("(() => { const video = document.querySelector('video'); return video && ((video.readyState >= 2 && video.videoWidth > 0) || video.error) })()", `${label} Jellyfin video response`, 20_000)
       } catch {
