@@ -134,7 +134,7 @@ describe("Jellyfin library preview", () => {
     vi.spyOn(video, "load").mockImplementation(() => {})
     vi.spyOn(video, "play").mockResolvedValue()
     Object.defineProperty(video, "duration", { configurable: true, value: 60 })
-    Object.defineProperty(video, "currentTime", { configurable: true, writable: true, value: 12 })
+    Object.defineProperty(video, "currentTime", { configurable: true, writable: true, value: 32 })
 
     const play = host.querySelector<HTMLButtonElement>("button")!
     await act(async () => {
@@ -146,7 +146,7 @@ describe("Jellyfin library preview", () => {
       await new Promise((resolve) => setTimeout(resolve, 0))
     })
     expect(host.textContent).toContain("Resume Progress Fixture")
-    expect(host.textContent).toContain("0:12 of 1:00")
+    expect(host.textContent).toContain("0:32 of 1:00")
 
     Object.defineProperty(video, "currentTime", { configurable: true, writable: true, value: 60 })
     await act(async () => {
