@@ -352,7 +352,7 @@ try {
   docker("stop")
   try {
     stage = "actual Seerr outage route request"
-    const actualOutage = await browserRequest(profileIds.first)
+    const actualOutage = await browserRequest(profileIds.second)
     stage = `actual Seerr outage route returned HTTP ${actualOutage.statusCode}`
     if (
       actualOutage.statusCode !== 502 ||
