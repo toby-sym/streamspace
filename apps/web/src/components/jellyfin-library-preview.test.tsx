@@ -143,8 +143,14 @@ describe("Jellyfin library preview", () => {
     })
     await act(async () => {
       video.dispatchEvent(new Event("pause"))
-      await new Promise((resolve) => setTimeout(resolve, 0))
+      for (let attempt = 0; attempt < 50 && !host.textContent?.includes("Resume Progress Fixture"); attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 20))
+      }
     })
+    expect(mocks.api.mock.calls.some(([path, options]) =>
+      path === `/private/jellyfin/${profileOne}/jellyfin%3Alive-progress/progress` &&
+      (options as RequestInit | undefined)?.method === "PUT",
+    )).toBe(true)
     expect(host.textContent).toContain("Resume Progress Fixture")
     expect(host.textContent).toContain("0:32 of 1:00")
 
