@@ -156,8 +156,8 @@ try {
   if (
     mappedApi.status !== 200 ||
     !mappedApi.body.includes("Profile A Fixture") ||
-    /https?:\\/\\//i.test(mappedApi.body) ||
-    /"(?:accessToken|apiKey|authorization|playbackUrl|streamUrl)"\\s*:/i.test(mappedApi.body)
+    /https?:\/\//i.test(mappedApi.body) ||
+    /"(?:accessToken|apiKey|authorization|playbackUrl|streamUrl)"\s*:/i.test(mappedApi.body)
   ) {
     throw new Error("Mapped Library API did not return safe title metadata without URL or credential fields.")
   }
@@ -165,7 +165,7 @@ try {
     text: document.body.innerText,
     hasVideo: Boolean(document.querySelector("video")),
     hasPlay: [...document.querySelectorAll("button")].some((button) => /play/i.test(button.innerText)),
-    hasExternalUrl: /https?:\\/\\//i.test(document.body.innerText),
+    /https?:\/\//i.test(mappedApi.body) ||
     hasStreamRequest: performance.getEntriesByType("resource").some((entry) => /\\/(?:Videos|videos)\\/|\\/stream(?:\\?|$)/i.test(entry.name))
   })`)
   if (mappedUi.hasVideo || mappedUi.hasPlay || mappedUi.hasExternalUrl || mappedUi.hasStreamRequest) {
