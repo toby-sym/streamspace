@@ -465,10 +465,29 @@ docker compose -f compose.yaml exec -T postgres \
   pg_dump -U conduit -d conduit --format=custom > streamspace-db.dump
 ```
 
-For a restore, stop the server and web services, create a separate staging
-resource with a distinct database volume, restore the dump, and use the same
-secret values. For example, pipe the saved dump to `pg_restore` in the staging
-PostgreSQL container:
+Before relying on a backup, confirm the file is non-empty, check its
+recorded SHA-256, and inspect the custom archive:
+```sh
+test -s streamspace-db.dump
+sha256sum streamspace-db.dump
+pg_restore --list streamspace-db.dump >/dev/null
+```
+
+That validates the archive structure, not a successful database restore. For
+restore verification, use a private disposable PostgreSQL container or staging
+resource with a distinct volume, restore the dump there, and require
+`pg_restore` to finish successfully. Start the matching app revision against
+that disposable database and check login and profile data before recording the
+backup as restorable. Restrict access because the copy contains user data;
+remove the disposable database and volume after the check. Never restore over
+the live volume to test a backup.
+
+For an operational rollback, first stop writes, restore the prior Compose
+Location and exact known-good release definition, and verify it reattaches to
+the original volume. Use the backup only if a migration is incompatible with
+the prior binary; then restore into the original volume only as a deliberate
+recovery operation after preserving the failed state and confirming the
+matching backup. Do not delete the volume as part of an image rollback.
 
 ```sh
 cat streamspace-db.dump | docker compose -f compose.yaml \
@@ -668,19 +687,39 @@ Before any future owner-authorized trial:
 1. Take and verify a fresh PostgreSQL backup, record the current release SHA,
    Compose path, domains, environment names, and configured storage. Never
    copy secret values into notes or shell output.
-2. Read-only, identify the existing PostgreSQL container and inspect only its
-   mount metadata (not environment values):
+2. Identify the currently running server's Compose project from labels,
+   then require exactly one Postgres container in that project. Inspect only
+   mount metadata, never container environment values:
    ```sh
-   docker ps --filter label=com.docker.compose.service=postgres --format '{{.ID}} {{.Names}}'
+   PROJECT="$(docker inspect --format '{{ index .Config.Labels "com.docker.compose.project" }}' "$SERVER_CONTAINER_ID")"
+   mapfile -t postgres_ids < <(docker ps --all --quiet \
+     --filter "label=com.docker.compose.project=$PROJECT" \
+     --filter "label=com.docker.compose.service=postgres")
+   test "${#postgres_ids[@]}" -eq 1
+   POSTGRES_CONTAINER_ID="${postgres_ids[0]}"
    DB_MOUNT_SOURCE="$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Source}}{{end}}{{end}}' "$POSTGRES_CONTAINER_ID")"
    test -n "$DB_MOUNT_SOURCE"
-   docker inspect --format '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}name={{.Name}} source={{.Source}} destination={{.Destination}}{{end}}{{end}}' "$POSTGRES_CONTAINER_ID"
+   docker inspect --format '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}type={{.Type}} name={{.Name}} source={{.Source}} destination={{.Destination}}{{end}}{{end}}' "$POSTGRES_CONTAINER_ID"
    findmnt -T "$DB_MOUNT_SOURCE"
    ```
-   Confirm this is the expected physical filesystem and volume. If confirmed,
-   keep the same Coolify resource, Compose project, and volume key for the
-   preferred trial. If any part is uncertain, do not touch that resource; use
-   a separate staging resource and verify its database volume is distinct.
+   Confirm that named volume and backing filesystem are the expected ones.
+   Then run the repository's read-only guard from the matching checkout. Supply
+   the same private Compose interpolation file if Compose does not find it
+   automatically; its contents are not printed:
+   ```sh
+   python3 scripts/preflight_coolify_volume_handoff.py \
+     --current-container "$POSTGRES_CONTAINER_ID" \
+     --candidate compose.coolify.media-trial.yaml \
+     --env-file "$COOLIFY_COMPOSE_ENV_FILE"
+   ```
+   The command succeeds only if the selected live container is the sole
+   Postgres container in that project and the candidate resolves to that same
+   already-existing named volume. It does not create containers or volumes.
+   It refuses missing/new or mismatched volumes, anonymous/bind mounts, stopped
+   Postgres, and ambiguous containers. A refusal means stop; do not improvise
+   volume names or retry with another Compose project. If this read-only check
+   cannot establish identity, use a separate staging resource with a distinct
+   project and volume instead.
 3. Verify the spare drive is mounted at the intended host path and is readable
    by the pinned media containers. Set `STREAMSPACE_MEDIA_ROOT`, UID, and GID
    only in the resource's private environment. With the intended path held
