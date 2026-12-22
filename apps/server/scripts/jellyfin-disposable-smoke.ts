@@ -800,96 +800,96 @@ try {
       const actualAuthOrigin = `https://127.0.0.1:${authPort}`
       const configureAuthEntry = async (privateApp: FastifyInstance, registerSensible: boolean) => {
         if (registerSensible) await privateApp.register(sensible)
-          privateApp.get("/test-only/browser-session", async (_request, reply) =>
-            reply.header("cache-control", "no-store").type("text/html").send(
-              '<!doctype html><meta charset="utf-8"><title>Disposable auth media test</title><video playsinline controls></video>',
-            ),
+        privateApp.get("/test-only/browser-session", async (_request, reply) =>
+          reply.header("cache-control", "no-store").type("text/html").send(
+            '<!doctype html><meta charset="utf-8"><title>Disposable auth media test</title><video playsinline controls></video>',
+          ),
+        )
+        privateApp.post("/test-only/active-profile/:profileId", async (request, reply) => {
+          const user = await requireUser(request, reply, actualAuth)
+          if (!user) return
+          const { profileId } = request.params as { profileId: string }
+          if (!(await canAccessProfile(progressDatabase!.db, user.id, profileId))) return reply.forbidden()
+          if (!user.sessionId) return reply.unauthorized()
+          activeProfileBySession.set(user.sessionId, profileId)
+          return reply.code(204).send()
+        })
+        const browserLibrary = new JellyfinLibraryAdapter(
+          baseUrl,
+          folderA,
+          async (profileId) => profileGrants.get(profileId) ?? null,
+        )
+        registerJellyfinRoutes(privateApp, {
+          auth: actualAuth,
+          db: progressDatabase.db,
+          jellyfin: browserLibrary,
+        } as RouteContext)
+        privateApp.all("/api/auth/*", async (request, reply) => {
+          const headers = fromNodeHeaders(request.headers)
+          const hasBody = !["GET", "HEAD"].includes(request.method)
+          const body = hasBody
+            ? Buffer.isBuffer(request.body)
+              ? request.body.toString("utf8")
+              : typeof request.body === "string"
+                ? request.body
+                : JSON.stringify(request.body)
+            : undefined
+          const response = await actualAuth.handler(
+            new Request(new URL(request.url, authOrigin), {
+              method: request.method,
+              headers,
+              body,
+            }),
           )
-          privateApp.post("/test-only/active-profile/:profileId", async (request, reply) => {
-            const user = await requireUser(request, reply, actualAuth)
-            if (!user) return
-            const { profileId } = request.params as { profileId: string }
-            if (!(await canAccessProfile(progressDatabase!.db, user.id, profileId))) return reply.forbidden()
-            if (!user.sessionId) return reply.unauthorized()
-            activeProfileBySession.set(user.sessionId, profileId)
-            return reply.code(204).send()
+          reply.code(response.status)
+          response.headers.forEach((value, name) => {
+            if (name !== "set-cookie") reply.header(name, value)
           })
-          const browserLibrary = new JellyfinLibraryAdapter(
-            baseUrl,
-            folderA,
-            async (profileId) => profileGrants.get(profileId) ?? null,
-          )
-          registerJellyfinRoutes(privateApp, {
-            auth: actualAuth,
-            db: progressDatabase.db,
-            jellyfin: browserLibrary,
-          } as RouteContext)
-          privateApp.all("/api/auth/*", async (request, reply) => {
-            const headers = fromNodeHeaders(request.headers)
-            const hasBody = !["GET", "HEAD"].includes(request.method)
-            const body = hasBody
-              ? Buffer.isBuffer(request.body)
-                ? request.body.toString("utf8")
-                : typeof request.body === "string"
-                  ? request.body
-                  : JSON.stringify(request.body)
-              : undefined
-            const response = await actualAuth.handler(
-              new Request(new URL(request.url, authOrigin), {
-                method: request.method,
-                headers,
-                body,
-              }),
-            )
-            reply.code(response.status)
-            response.headers.forEach((value, name) => {
-              if (name !== "set-cookie") reply.header(name, value)
-            })
-            const cookies = response.headers.getSetCookie()
-            if (cookies.length > 0) reply.header("set-cookie", cookies)
-            return reply.send(Buffer.from(await response.arrayBuffer()))
-          })
+          const cookies = response.headers.getSetCookie()
+          if (cookies.length > 0) reply.header("set-cookie", cookies)
+          return reply.send(Buffer.from(await response.arrayBuffer()))
+        })
 
-          registerPrivateJellyfinPlaybackRoutes(privateApp, {
-            auth: actualAuth,
-            db: progressDatabase.db,
-            playback: privatePlayback,
-          })
-          if (process.env.STREAMSPACE_PRIVATE_JELLYFIN_UI_SMOKE === "1") {
-            const distDirectory = join(fileURLToPath(new URL("../../..", import.meta.url)), "apps/web/dist")
-            const pagePath = join(distDirectory, "dev/private-jellyfin-library-smoke.html")
-            let pageHtml: Buffer
-            try {
-              pageHtml = await readFile(pagePath)
-            } catch {
-              throw new Error("The production-built private Library page is missing; run the opted-in web asset build first.")
-            }
-            privateApp.get("/dev/private-jellyfin-library-smoke.html", async (_request, reply) =>
-              reply.header("cache-control", "no-store").type("text/html").send(pageHtml),
-            )
-            privateApp.get("/assets/*", async (request, reply) => {
-              const asset = (request.params as { "*": string })["*"]
-              if (!asset || !/^[A-Za-z0-9._/-]+$/.test(asset) || asset.split("/").includes("..")) {
-                return reply.notFound()
-              }
-              let body: Buffer
-              try {
-                body = await readFile(join(distDirectory, "assets", asset))
-              } catch {
-                return reply.notFound()
-              }
-              const contentType = asset.endsWith(".js")
-                ? "text/javascript; charset=utf-8"
-                : asset.endsWith(".css")
-                  ? "text/css; charset=utf-8"
-                  : asset.endsWith(".svg")
-                    ? "image/svg+xml"
-                    : asset.endsWith(".woff2")
-                      ? "font/woff2"
-                      : "application/octet-stream"
-              return reply.header("cache-control", "no-store").type(contentType).send(body)
-            })
+        registerPrivateJellyfinPlaybackRoutes(privateApp, {
+          auth: actualAuth,
+          db: progressDatabase.db,
+          playback: privatePlayback,
+        })
+        if (process.env.STREAMSPACE_PRIVATE_JELLYFIN_UI_SMOKE === "1") {
+          const distDirectory = join(fileURLToPath(new URL("../../..", import.meta.url)), "apps/web/dist")
+          const pagePath = join(distDirectory, "dev/private-jellyfin-library-smoke.html")
+          let pageHtml: Buffer
+          try {
+            pageHtml = await readFile(pagePath)
+          } catch {
+            throw new Error("The production-built private Library page is missing; run the opted-in web asset build first.")
           }
+          privateApp.get("/dev/private-jellyfin-library-smoke.html", async (_request, reply) =>
+            reply.header("cache-control", "no-store").type("text/html").send(pageHtml),
+          )
+          privateApp.get("/assets/*", async (request, reply) => {
+            const asset = (request.params as { "*": string })["*"]
+            if (!asset || !/^[A-Za-z0-9._/-]+$/.test(asset) || asset.split("/").includes("..")) {
+              return reply.notFound()
+            }
+            let body: Buffer
+            try {
+              body = await readFile(join(distDirectory, "assets", asset))
+            } catch {
+              return reply.notFound()
+            }
+            const contentType = asset.endsWith(".js")
+              ? "text/javascript; charset=utf-8"
+              : asset.endsWith(".css")
+                ? "text/css; charset=utf-8"
+                : asset.endsWith(".svg")
+                  ? "image/svg+xml"
+                  : asset.endsWith(".woff2")
+                    ? "font/woff2"
+                    : "application/octet-stream"
+            return reply.header("cache-control", "no-store").type(contentType).send(body)
+          })
+        }
 
       }
 
