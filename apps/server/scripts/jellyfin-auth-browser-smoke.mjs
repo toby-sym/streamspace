@@ -269,10 +269,11 @@ try {
         return true
       }`)
       if (!clickedAgain) throw new Error(`Chromium could not click the Library Play control after reload (${label}).`)
+      await new Promise((resolve) => setTimeout(resolve, 100))
       try {
         await page.waitFor("(() => { const video = document.querySelector('video'); return video && ((video.readyState >= 2 && video.videoWidth > 0) || video.error) })()", `${label} Jellyfin video response`, 20_000)
       } catch {
-        const state = await page.evaluate("(() => { const video = document.querySelector('video'); return video ? { readyState: video.readyState, paused: video.paused, width: video.videoWidth, error: video.error?.code ?? null, sourceAttached: Boolean(video.currentSrc) } : { missing: true } })()")
+        const state = await page.evaluate("(() => { const video = document.querySelector('video'); const button = [...document.querySelectorAll('button')].find((candidate) => candidate.textContent.includes('Play')); return video ? { readyState: video.readyState, paused: video.paused, width: video.videoWidth, error: video.error?.code ?? null, hasSource: Boolean(video.getAttribute('src') || video.currentSrc), buttonDisabled: button?.disabled ?? null, playingStatus: document.body.innerText.includes('Playing ') } : { missing: true, buttonPresent: Boolean(button) } })()")
         throw new Error(`${label} did not load the synthetic video (state ${JSON.stringify(state)}; private media status codes ${page.mediaResponses.join(',') || 'none'}; network failures ${page.networkFailures.slice(-3).join(',') || 'none'}).`)
       }
       const state = await page.evaluate("(() => { const video = document.querySelector('video'); return { readyState: video.readyState, paused: video.paused, width: video.videoWidth, error: video.error?.code ?? null } })()")
