@@ -54,8 +54,10 @@ const vite = launch("pnpm", ["--filter", "@conduit/web", "exec", "vite", "--host
 })
 let chrome
 let socket
+let phase = "starting the local UI fixture"
 try {
   await waitForHttp(`http://${host}:${webPort}/seerr-requests-smoke.html`, vite, "Seerr Requests UI fixture")
+  phase = "starting Chromium"
   chrome = launch(browserPath(), [
     "--headless=new",
     "--no-sandbox",
@@ -93,7 +95,8 @@ try {
     const item = pending.get(message.id)
     if (!item) return
     pending.delete(message.id)
-    message.error ? item.reject(new Error(message.error.message)) : item.resolve(message.result)
+    if (message.error) item.reject(new Error(message.error.message))
+    else item.resolve(message.result)
   })
   const send = (method, params = {}) => new Promise((resolve, reject) => {
     const id = ++nextId
@@ -125,6 +128,7 @@ try {
     return start
   }
 
+  phase = "checking a mapped profile in the real browser"
   let start = await visit(profiles.mapped, "Mapped Fixture")
   await waitFor("document.body.innerText.includes('Ready to read this profile')", "real Seerr readiness in the UI")
   await waitFor("document.body.innerText.includes('This Seerr account has no requests yet.')", "the real Seerr empty own-request state")
@@ -142,12 +146,14 @@ try {
   })) {
     throw new Error("A provider cookie or identity appeared in browser request headers")
   }
+  phase = "checking unlinked-profile guidance"
   start = await visit(profiles.unlinked, "Unlinked Fixture")
   await waitFor("document.body.innerText.includes('is not linked to a Seerr account')", "unlinked-profile setup guidance")
   if (requests.slice(start).some((request) => new URL(request.url).pathname.endsWith("/seerr/requests"))) {
     throw new Error("An unlinked profile requested upstream status")
   }
 
+  phase = "checking expired-profile unlink recovery"
   start = await visit(profiles.expired, "Expired Fixture")
   await waitFor("document.body.innerText.includes('linked Seerr session expired')", "expired-profile guidance")
   const unlinkSelector = "button"
@@ -158,6 +164,9 @@ try {
     throw new Error("The browser submitted a content request while checking profile status")
   }
   console.log("PASS real Chromium Add to Library UI: persisted mapped session showed real Seerr readiness and its own empty list; unlinked profile received setup guidance; expired profile was explicitly unlinked and readiness cleared. Browser used only a disposable Streamspace test session; Seerr credentials stayed server-side; no content request was submitted.")
+} catch {
+  console.error(`Seerr browser smoke failed during ${phase}`)
+  throw new Error("Seerr browser smoke failed")
 } finally {
   socket?.close()
   for (const child of children.reverse()) if (child.exitCode === null) child.kill("SIGTERM")
