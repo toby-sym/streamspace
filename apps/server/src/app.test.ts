@@ -84,3 +84,38 @@ describe("CORS", () => {
     expect(manualResponse.json()).toEqual({ message: "Create the first owner from the Conduit server CLI" })
   })
 })
+
+
+describe("optional Jellyfin route startup", () => {
+  const apps: Awaited<ReturnType<typeof buildApp>>[] = []
+
+  afterEach(async () => {
+    await Promise.all(apps.splice(0).map((app) => app.close()))
+  })
+
+  it("keeps the Jellyfin route absent by default", async () => {
+    const app = await buildApp(config, {} as Database)
+    apps.push(app)
+    expect(app.hasRoute({ method: "GET", url: "/v1/profiles/:profileId/jellyfin/library" })).toBe(false)
+  })
+
+  it("registers profile-gated metadata routes only with complete explicit grants", async () => {
+    const app = await buildApp({
+      ...config,
+      jellyfin: {
+        url: "https://jellyfin.example.test",
+        libraryId: "authorized-fixture-library",
+        profileGrants: {
+          "00000000-0000-4000-8000-000000000001": {
+            userId: "fixture-jellyfin-user",
+            accessToken: "synthetic-server-only-token-12345",
+          },
+        },
+        allowPrivateComposeHttp: false,
+      },
+    }, {} as Database)
+    apps.push(app)
+    expect(app.hasRoute({ method: "GET", url: "/v1/profiles/:profileId/jellyfin/library" })).toBe(true)
+    expect(app.hasRoute({ method: "POST", url: "/v1/profiles/:profileId/jellyfin/library/:itemId/playback-capability" })).toBe(true)
+  })
+})
