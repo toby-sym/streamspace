@@ -84,6 +84,25 @@ describe("RequestsView", () => {
     expect(host.textContent).not.toContain("Profile One Movie")
   })
 
+  it("renders the profile's read-only request status and labels synthetic nonempty fixtures", async () => {
+    mocks.api.mockImplementation(async (path: string) => {
+      if (path.endsWith("/seerr/connection")) return { state: "ready-for-read", canUnlink: true }
+      if (path.endsWith("/seerr/requests")) return {
+        state: "ready-for-read",
+        requests: [{ type: "movie", title: "Synthetic Fixture Movie", availability: "pending", requestStatus: "pending-approval" }],
+        hasMore: false,
+        syntheticFixture: true,
+      }
+      return undefined
+    })
+    await render("profile-one", "Profile One")
+    await vi.waitFor(() => expect(host.textContent).toContain("Synthetic Fixture Movie"))
+    expect(host.textContent).toContain("Synthetic test fixture — not a real Seerr request.")
+    expect(host.textContent).toContain("Pending Approval")
+    expect([...host.querySelectorAll("button")].some((button) => /submit request|request now/i.test(button.textContent ?? ""))).toBe(false)
+    expect(mocks.api).toHaveBeenCalledWith("/v1/profiles/profile-one/seerr/requests")
+  })
+
   it("shows empty and profile-unlinked states without offering a request action", async () => {
     mocks.api.mockImplementation(async (path: string) => {
       if (path.endsWith("/seerr/connection")) return { state: "profile-unlinked", canUnlink: false }
@@ -170,6 +189,7 @@ describe("RequestsView", () => {
     let searchCount = 0
     mocks.api.mockImplementation(async (path: string, options?: RequestInit) => {
       if (path.endsWith("/seerr/connection")) return { state: "ready-for-read", canUnlink: false }
+      if (path.endsWith("/seerr/requests") && options?.method !== "POST") return { state: "ready-for-read", requests: [], hasMore: false }
       if (options?.method === "POST") {
         return { state: "queued", mediaId: 1, mediaType: "movie", availability: "pending", requestStatus: "pending-approval" }
       }
@@ -180,7 +200,7 @@ describe("RequestsView", () => {
     await search("fixture movie")
     await vi.waitFor(() => expect(host.textContent).toContain("Fixture Movie"))
     expect(host.querySelector("h1")?.textContent).toBe("Add to Library")
-    expect(mocks.api).toHaveBeenCalledTimes(2)
+    expect(mocks.api).toHaveBeenCalledTimes(3)
     expect(host.textContent).toContain("This local mock does not contact Seerr")
     expect([...host.querySelectorAll("button")].some((button) => button.textContent?.includes("Simulate request"))).toBe(true)
 
@@ -194,7 +214,7 @@ describe("RequestsView", () => {
       "/v1/profiles/profile-one/seerr/requests",
       expect.objectContaining({ method: "POST", body: JSON.stringify({ mediaId: 1, mediaType: "movie" }) }),
     )
-    expect(mocks.api.mock.calls[2][1]?.body).not.toContain("userId")
+    expect(mocks.api.mock.calls.at(-1)?.[1]?.body).not.toContain("userId")
 
     await act(async () => {
       ;[...host.querySelectorAll("button")].find((button) => button.textContent?.includes("Refresh status"))!.click()
@@ -231,7 +251,7 @@ describe("RequestsView", () => {
       await Promise.resolve()
     })
     await vi.waitFor(() => expect(host.textContent).toContain("not retried"))
-    expect(mocks.api).toHaveBeenCalledTimes(3)
-    expect(mocks.api.mock.calls[2][1]?.method).toBe("POST")
+    expect(mocks.api).toHaveBeenCalledTimes(4)
+    expect(mocks.api.mock.calls.at(-1)?.[1]?.method).toBe("POST")
   })
 })
