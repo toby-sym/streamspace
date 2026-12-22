@@ -261,24 +261,33 @@ try {
     }
     const savedAAfterReload = await reloadLibrary(profileId)
     if (!savedAAfterReload || savedAAfterReload.positionMs < 9500 || savedAAfterReload.positionMs < savedA - 500) throw new Error("Profile A's saved position did not survive reload.")
-    const clickPlay = async () => {
+    const clickPlay = async (label) => {
       const clickedAgain = await page.evaluate(`() => {
         const button = [...document.querySelectorAll('button')].find((candidate) => candidate.textContent.includes('Play'))
         if (!button) return false
         button.click()
         return true
       }`)
-      if (!clickedAgain) throw new Error("Chromium could not click the Library Play control after reload.")
-      await page.waitFor("(() => { const video = document.querySelector('video'); return video && video.readyState >= 2 && video.videoWidth > 0 })()", "the reloaded profile's Jellyfin video")
+      if (!clickedAgain) throw new Error(`Chromium could not click the Library Play control after reload (${label}).`)
+      try {
+        await page.waitFor("(() => { const video = document.querySelector('video'); return video && ((video.readyState >= 2 && video.videoWidth > 0) || video.error) })()", `${label} Jellyfin video response`, 20_000)
+      } catch {
+        const state = await page.evaluate("(() => { const video = document.querySelector('video'); return video ? { readyState: video.readyState, paused: video.paused, width: video.videoWidth, error: video.error?.code ?? null, sourceAttached: Boolean(video.currentSrc) } : { missing: true } })()")
+        throw new Error(`${label} did not load the synthetic video (state ${JSON.stringify(state)}; private media status codes ${page.mediaResponses.join(',') || 'none'}; network failures ${page.networkFailures.slice(-3).join(',') || 'none'}).`)
+      }
+      const state = await page.evaluate("(() => { const video = document.querySelector('video'); return { readyState: video.readyState, paused: video.paused, width: video.videoWidth, error: video.error?.code ?? null } })()")
+      if (state.error !== null || state.width === 0) {
+        throw new Error(`${label} could not decode the synthetic Jellyfin video (state ${JSON.stringify(state)}; private media status codes ${page.mediaResponses.join(',') || 'none'}; network failures ${page.networkFailures.slice(-3).join(',') || 'none'}).`)
+      }
     }
-    await clickPlay()
+    await clickPlay("Profile A first resume")
     await page.waitFor("document.querySelector('video').currentTime >= 9.2", "profile A resume after reload")
     const resumedA = await page.evaluate("document.querySelector('video').currentTime")
     if (resumedA < 9.2 || resumedA > 15) throw new Error("Profile A did not resume near its own saved position.")
 
     const initialB = await reloadLibrary(secondProfileId)
     if (initialB !== null) throw new Error("Profile B inherited Profile A's Jellyfin watch progress.")
-    await clickPlay()
+    await clickPlay("Profile B first playback")
     await page.evaluate("document.querySelector('video').currentTime = 20")
     await page.waitFor("document.querySelector('video').currentTime >= 19.5", "profile B's distinct seek")
     await page.evaluate("document.querySelector('video').pause()")
@@ -291,7 +300,7 @@ try {
     if (!resumedARecord || resumedARecord.positionMs < 9500 || resumedARecord.positionMs > 15_000) {
       throw new Error("Profile A's progress changed when Profile B watched the same item.")
     }
-    await clickPlay()
+    await clickPlay("Profile A resume after Profile B")
     await page.waitFor("document.querySelector('video').currentTime >= 9.2", "profile A's independent resume after Profile B")
     const finalA = await page.evaluate("document.querySelector('video').currentTime")
     if (finalA < 9.2 || finalA > 15) throw new Error("Profile A did not keep its own resume point after Profile B playback.")
