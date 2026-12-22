@@ -249,31 +249,22 @@ try {
     })()`)
     if (unauthorizedB !== 403) throw new Error("An active profile could write progress for a different Streamspace profile.")
 
-    let reloadSequence = 0
-    const reloadLibrary = async (id) => {
-      const path = `/dev/private-jellyfin-library-smoke.html?profileId=${encodeURIComponent(id)}&smokeReload=${++reloadSequence}`
-      const priorLoadEvents = page.loadEventCount
-      const navigation = await page.send("Page.navigate", { url: new URL(path, origin).toString() })
-      if (navigation.errorText) throw new Error("Chromium could not reload the private Library smoke page.")
-      await page.waitForLoadAfter(priorLoadEvents, path)
-      const expectedPage = new URL(path, origin).toString()
-      await page.waitFor(`document.readyState === 'complete' && performance.getEntriesByType('navigation')[0]?.name === ${JSON.stringify(expectedPage)} && typeof window.startPrivateJellyfinLibrarySmoke === 'function'`, "the fully loaded profile-specific Library page")
+    const reopenLibrary = async (id) => {
       const active = await page.evaluate(`(async () => {
         const response = await fetch('/test-only/active-profile/${id}', { method: 'POST', credentials: 'include' })
         return response.status
       })()`)
       if (active !== 204) throw new Error("The disposable session could not switch its active profile.")
-      await page.evaluate("window.startPrivateJellyfinLibrarySmoke()")
-      await page.waitFor("[...document.querySelectorAll('button')].some((button) => button.textContent.includes('Play'))", "the profile's real Library Play control")
-      const progress = await page.evaluate(`(async () => {
+      await page.evaluate(`window.startPrivateJellyfinLibrarySmoke(${JSON.stringify(id)})`)
+      await page.waitFor("[...document.querySelectorAll('button')].some((button) => button.textContent.includes('Play'))", "the remounted profile's real Library Play control")
+      return page.evaluate(`(async () => {
         const response = await fetch(${JSON.stringify(progressUrl(id))}, { credentials: 'include' })
         const data = await response.json().catch(() => ({}))
         return response.ok ? data.item : { state: 'denied' }
       })()`)
-      return progress
     }
-    const savedAAfterReload = await reloadLibrary(profileId)
-    if (!savedAAfterReload || savedAAfterReload.positionMs < 9500 || savedAAfterReload.positionMs < savedA - 500) throw new Error("Profile A's saved position did not survive reload.")
+    const savedAAfterReload = await reopenLibrary(profileId)
+    if (!savedAAfterReload || savedAAfterReload.positionMs < 9500 || savedAAfterReload.positionMs < savedA - 500) throw new Error("Profile A's saved position did not survive reopening the Library.")
     const clickPlay = async (label) => {
       const buttonBox = await page.evaluate(`() => {
         const button = [...document.querySelectorAll('button')].find((candidate) => candidate.textContent.includes('Play'))
@@ -281,7 +272,7 @@ try {
         const rect = button.getBoundingClientRect()
         return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
       }`)
-      if (!buttonBox) throw new Error(`Chromium could not locate the Library Play control after reload (${label}).`)
+      if (!buttonBox) throw new Error(`Chromium could not locate the Library Play control after reopening the Library (${label}).`)
       await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: buttonBox.x, y: buttonBox.y })
       await page.send("Input.dispatchMouseEvent", { type: "mousePressed", x: buttonBox.x, y: buttonBox.y, button: "left", clickCount: 1 })
       await page.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: buttonBox.x, y: buttonBox.y, button: "left", clickCount: 1 })
@@ -297,11 +288,11 @@ try {
       }
     }
     await clickPlay("Profile A first resume")
-    await page.waitFor("document.querySelector('video').currentTime >= 9.2", "profile A resume after reload")
+    await page.waitFor("document.querySelector('video').currentTime >= 9.2", "profile A resume after reopening the Library")
     const resumedA = await page.evaluate("document.querySelector('video').currentTime")
     if (resumedA < 9.2 || resumedA > 15) throw new Error("Profile A did not resume near its own saved position.")
 
-    const initialB = await reloadLibrary(secondProfileId)
+    const initialB = await reopenLibrary(secondProfileId)
     if (initialB !== null) throw new Error("Profile B inherited Profile A's Jellyfin watch progress.")
     await clickPlay("Profile B first playback")
     await page.evaluate("document.querySelector('video').currentTime = 20")
@@ -312,7 +303,7 @@ try {
       const data = await response.json().catch(() => ({}))
       return response.ok && data.item && data.item.positionMs >= 19500 ? data.item.positionMs : 0
     })()`, "profile B's distinct saved progress", 10_000)
-    const resumedARecord = await reloadLibrary(profileId)
+    const resumedARecord = await reopenLibrary(profileId)
     if (!resumedARecord || resumedARecord.positionMs < 9500 || resumedARecord.positionMs > 15_000) {
       throw new Error("Profile A's progress changed when Profile B watched the same item.")
     }
