@@ -597,7 +597,7 @@ try {
     browseAuthServer.get("/dev/jellyfin-browse-library-smoke.html", async (_request, reply) =>
       reply.header("cache-control", "no-store").type("text/html").send(browseHtml))
     browseAuthServer.get("/assets/*", async (request, reply) =>
-      serveBuiltAsset((request.params as { "*": string })["*"], reply))
+      serveBuiltAsset(join("assets", (request.params as { "*": string })["*"]), reply))
 
     browseAuthServer.all("/api/auth/*", async (request, reply) => {
       const headers = fromNodeHeaders(request.headers)
