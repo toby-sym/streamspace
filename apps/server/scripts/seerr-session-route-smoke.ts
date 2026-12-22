@@ -229,7 +229,7 @@ try {
           ? request.body
           : JSON.stringify(request.body)
       : undefined
-    const response = await auth.handler(new Request(new URL(request.url, authUrl), {
+    const response = await auth.handler(new Request(new URL(request.url, authOrigin), {
       method: request.method,
       headers: fromNodeHeaders(request.headers),
       body,
