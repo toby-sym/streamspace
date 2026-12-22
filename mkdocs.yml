@@ -59,6 +59,7 @@ nav:
       - Development: development.md
       - Jellyfin and Seerr development: jellyfin-seerr-development.md
       - Jellyfin browser delivery readiness: jellyfin-browser-delivery-readiness.md
+      - Private Jellyfin runtime composition: jellyfin-private-app-composition.md
       - Local Streamspace smoke: local-smoke.md
       - Streamspace Seerr API slice: seerr-development.md
       - Large catalog grid checks: large-catalog-grid.md

@@ -2,7 +2,7 @@ name: Private Jellyfin playback smoke
 
 on:
   push:
-    branches: [feature/private-jellyfin-playback, feature/private-jellyfin-library-ui, feature/private-jellyfin-built-assets]
+    branches: [feature/private-jellyfin-playback, feature/private-jellyfin-library-ui, feature/private-jellyfin-built-assets, feature/jellyfin-private-runtime-composition]
 
 permissions:
   contents: read
@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   chromium-cookie-jar:
-    if: github.repository == 'toby-sym/streamspace' && (github.ref == 'refs/heads/feature/private-jellyfin-playback' || github.ref == 'refs/heads/feature/private-jellyfin-library-ui' || github.ref == 'refs/heads/feature/private-jellyfin-built-assets')
+    if: github.repository == 'toby-sym/streamspace' && (github.ref == 'refs/heads/feature/private-jellyfin-playback' || github.ref == 'refs/heads/feature/private-jellyfin-library-ui' || github.ref == 'refs/heads/feature/private-jellyfin-built-assets' || github.ref == 'refs/heads/feature/jellyfin-private-runtime-composition')
     runs-on: ubuntu-22.04
     timeout-minutes: 35
     steps:

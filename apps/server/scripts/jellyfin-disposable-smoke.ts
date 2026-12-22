@@ -25,6 +25,7 @@ import { JellyfinLibraryAdapter } from "../src/jellyfin/library.js"
 import { PrivateJellyfinPlaybackAdapter, registerPrivateJellyfinPlaybackRoutes } from "../src/jellyfin/private-playback.js"
 import { registerJellyfinRoutes } from "../src/route-modules/jellyfin-routes.js"
 import { canAccessProfile, requireUser } from "../src/route-modules/helpers.js"
+import { startPrivateIngress } from "../src/private-ingress.js"
 
 const image = "docker.io/jellyfin/jellyfin:12.4@sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771"
 const minimumAvailableBytes = 8 * 1024 ** 3
@@ -758,133 +759,162 @@ try {
         password: loginPasswordHash,
       })
 
-      actualAuthEntry = Fastify({ https: { key: privateKey, cert: privateCert } })
-      await actualAuthEntry.register(sensible)
-      actualAuthEntry.get("/test-only/browser-session", async (_request, reply) =>
-        reply.header("cache-control", "no-store").type("text/html").send(
-          '<!doctype html><meta charset="utf-8"><title>Disposable auth media test</title><video playsinline controls></video>',
-        ),
-      )
-      actualAuthEntry.post("/test-only/active-profile/:profileId", async (request, reply) => {
-        const user = await requireUser(request, reply, actualAuth)
-        if (!user) return
-        const { profileId } = request.params as { profileId: string }
-        if (!(await canAccessProfile(progressDatabase!.db, user.id, profileId))) return reply.forbidden()
-        if (!user.sessionId) return reply.unauthorized()
-        activeProfileBySession.set(user.sessionId, profileId)
-        return reply.code(204).send()
-      })
-      const browserLibrary = new JellyfinLibraryAdapter(
-        baseUrl,
-        folderA,
-        async (profileId) => profileGrants.get(profileId) ?? null,
-      )
-      registerJellyfinRoutes(actualAuthEntry, {
-        auth: actualAuth,
-        db: progressDatabase.db,
-        jellyfin: browserLibrary,
-      } as RouteContext)
-      actualAuthEntry.all("/api/auth/*", async (request, reply) => {
-        const headers = fromNodeHeaders(request.headers)
-        const hasBody = !["GET", "HEAD"].includes(request.method)
-        const body = hasBody
-          ? Buffer.isBuffer(request.body)
-            ? request.body.toString("utf8")
-            : typeof request.body === "string"
-              ? request.body
-              : JSON.stringify(request.body)
-          : undefined
-        const response = await actualAuth.handler(
-          new Request(new URL(request.url, authOrigin), {
-            method: request.method,
-            headers,
-            body,
-          }),
-        )
-        reply.code(response.status)
-        response.headers.forEach((value, name) => {
-          if (name !== "set-cookie") reply.header(name, value)
-        })
-        const cookies = response.headers.getSetCookie()
-        if (cookies.length > 0) reply.header("set-cookie", cookies)
-        return reply.send(Buffer.from(await response.arrayBuffer()))
-      })
-
-      let actualAuthForwarded = 0
-      let actualAuthRangeRequests = 0
-      const privatePlayback = new PrivateJellyfinPlaybackAdapter({
-        jellyfinOrigin: baseUrl,
-        libraryId: folderA,
-        grantForProfile: async (profileId) => profileGrants.get(profileId) ?? null,
-        isActiveProfile: async (sessionId, profileId) => activeProfileBySession.get(sessionId) === profileId,
-        fetchImpl: async (input, init) => {
-          const url = new URL(input instanceof Request ? input.url : String(input))
-          if (url.pathname.endsWith("/stream") && init?.method === "GET") {
-            actualAuthForwarded += 1
-            if (new Headers(init.headers).has("range")) actualAuthRangeRequests += 1
-          }
-          const response = await fetch(input, init)
-          if (url.pathname.endsWith("/PlaybackInfo")) {
-            const info = await response.clone().json().catch(() => undefined) as { MediaSources?: Array<{ Container?: unknown; SupportsDirectPlay?: unknown; MediaStreams?: Array<{ Type?: unknown; Codec?: unknown }> }> } | undefined
-            const sources = (info?.MediaSources ?? []).map((source) => ({
-              container: typeof source.Container === "string" ? source.Container : "missing",
-              directPlay: source.SupportsDirectPlay === true,
-              tracks: (source.MediaStreams ?? []).map((track) => [String(track.Type ?? ""), String(track.Codec ?? "")]),
-            }))
-            console.log(`Synthetic PlaybackInfo metadata: ${JSON.stringify(sources)}`)
-          }
-          if (url.pathname.endsWith("/Items") && url.searchParams.get("ParentId") === folderA) {
-            const items = await response.clone().json().catch(() => undefined) as { Items?: Array<{ Id?: unknown; Type?: unknown; Container?: unknown; MediaStreams?: Array<{ Type?: unknown; Codec?: unknown }> }> } | undefined
-            const item = items?.Items?.find((candidate) => candidate.Id === movieA.id.slice("jellyfin:".length))
-            if (item) {
-              const tracks = (item.MediaStreams ?? []).map((track) => [String(track.Type ?? ""), String(track.Codec ?? "")])
-              console.log(`Synthetic library metadata: container=${String(item.Container ?? "missing")}; tracks=${JSON.stringify(tracks)}`)
-            }
-          }
-          return response
-        },
-      })
-      registerPrivateJellyfinPlaybackRoutes(actualAuthEntry, {
-        auth: actualAuth,
-        db: progressDatabase.db,
-        playback: privatePlayback,
-      })
-      if (process.env.STREAMSPACE_PRIVATE_JELLYFIN_UI_SMOKE === "1") {
-        const distDirectory = join(fileURLToPath(new URL("../../..", import.meta.url)), "apps/web/dist")
-        const pagePath = join(distDirectory, "dev/private-jellyfin-library-smoke.html")
-        let pageHtml: Buffer
-        try {
-          pageHtml = await readFile(pagePath)
-        } catch {
-          throw new Error("The production-built private Library page is missing; run the opted-in web asset build first.")
-        }
-        actualAuthEntry.get("/dev/private-jellyfin-library-smoke.html", async (_request, reply) =>
-          reply.header("cache-control", "no-store").type("text/html").send(pageHtml),
-        )
-        actualAuthEntry.get("/assets/*", async (request, reply) => {
-          const asset = (request.params as { "*": string })["*"]
-          if (!asset || !/^[A-Za-z0-9._/-]+$/.test(asset) || asset.split("/").includes("..")) {
-            return reply.notFound()
-          }
-          let body: Buffer
-          try {
-            body = await readFile(join(distDirectory, "assets", asset))
-          } catch {
-            return reply.notFound()
-          }
-          const contentType = asset.endsWith(".js")
-            ? "text/javascript; charset=utf-8"
-            : asset.endsWith(".css")
-              ? "text/css; charset=utf-8"
-              : asset.endsWith(".svg")
-                ? "image/svg+xml"
-                : asset.endsWith(".woff2")
-                  ? "font/woff2"
-                  : "application/octet-stream"
-          return reply.header("cache-control", "no-store").type(contentType).send(body)
-        })
+      const usePrivateAppComposition = process.env.STREAMSPACE_PRIVATE_JELLYFIN_UI_SMOKE === "1"
+      if (usePrivateAppComposition && process.env.STREAMSPACE_PRIVATE_INGRESS_SMOKE !== "1") {
+        throw new Error("The production-built private Library UI requires the explicit disposable private-ingress mode.")
       }
-      const actualAuthOrigin = await actualAuthEntry.listen({ port: authPort, host: "127.0.0.1" })
+      const actualAuthOrigin = `https://127.0.0.1:${authPort}`
+      const configureAuthEntry = async (privateApp: FastifyInstance, registerSensible: boolean) => {
+        if (registerSensible) await privateApp.register(sensible)
+          privateApp.get("/test-only/browser-session", async (_request, reply) =>
+            reply.header("cache-control", "no-store").type("text/html").send(
+              '<!doctype html><meta charset="utf-8"><title>Disposable auth media test</title><video playsinline controls></video>',
+            ),
+          )
+          privateApp.post("/test-only/active-profile/:profileId", async (request, reply) => {
+            const user = await requireUser(request, reply, actualAuth)
+            if (!user) return
+            const { profileId } = request.params as { profileId: string }
+            if (!(await canAccessProfile(progressDatabase!.db, user.id, profileId))) return reply.forbidden()
+            if (!user.sessionId) return reply.unauthorized()
+            activeProfileBySession.set(user.sessionId, profileId)
+            return reply.code(204).send()
+          })
+          const browserLibrary = new JellyfinLibraryAdapter(
+            baseUrl,
+            folderA,
+            async (profileId) => profileGrants.get(profileId) ?? null,
+          )
+          registerJellyfinRoutes(privateApp, {
+            auth: actualAuth,
+            db: progressDatabase.db,
+            jellyfin: browserLibrary,
+          } as RouteContext)
+          privateApp.all("/api/auth/*", async (request, reply) => {
+            const headers = fromNodeHeaders(request.headers)
+            const hasBody = !["GET", "HEAD"].includes(request.method)
+            const body = hasBody
+              ? Buffer.isBuffer(request.body)
+                ? request.body.toString("utf8")
+                : typeof request.body === "string"
+                  ? request.body
+                  : JSON.stringify(request.body)
+              : undefined
+            const response = await actualAuth.handler(
+              new Request(new URL(request.url, authOrigin), {
+                method: request.method,
+                headers,
+                body,
+              }),
+            )
+            reply.code(response.status)
+            response.headers.forEach((value, name) => {
+              if (name !== "set-cookie") reply.header(name, value)
+            })
+            const cookies = response.headers.getSetCookie()
+            if (cookies.length > 0) reply.header("set-cookie", cookies)
+            return reply.send(Buffer.from(await response.arrayBuffer()))
+          })
+
+          let actualAuthForwarded = 0
+          let actualAuthRangeRequests = 0
+          const privatePlayback = new PrivateJellyfinPlaybackAdapter({
+            jellyfinOrigin: baseUrl,
+            libraryId: folderA,
+            grantForProfile: async (profileId) => profileGrants.get(profileId) ?? null,
+            isActiveProfile: async (sessionId, profileId) => activeProfileBySession.get(sessionId) === profileId,
+            fetchImpl: async (input, init) => {
+              const url = new URL(input instanceof Request ? input.url : String(input))
+              if (url.pathname.endsWith("/stream") && init?.method === "GET") {
+                actualAuthForwarded += 1
+                if (new Headers(init.headers).has("range")) actualAuthRangeRequests += 1
+              }
+              const response = await fetch(input, init)
+              if (url.pathname.endsWith("/PlaybackInfo")) {
+                const info = await response.clone().json().catch(() => undefined) as { MediaSources?: Array<{ Container?: unknown; SupportsDirectPlay?: unknown; MediaStreams?: Array<{ Type?: unknown; Codec?: unknown }> }> } | undefined
+                const sources = (info?.MediaSources ?? []).map((source) => ({
+                  container: typeof source.Container === "string" ? source.Container : "missing",
+                  directPlay: source.SupportsDirectPlay === true,
+                  tracks: (source.MediaStreams ?? []).map((track) => [String(track.Type ?? ""), String(track.Codec ?? "")]),
+                }))
+                console.log(`Synthetic PlaybackInfo metadata: ${JSON.stringify(sources)}`)
+              }
+              if (url.pathname.endsWith("/Items") && url.searchParams.get("ParentId") === folderA) {
+                const items = await response.clone().json().catch(() => undefined) as { Items?: Array<{ Id?: unknown; Type?: unknown; Container?: unknown; MediaStreams?: Array<{ Type?: unknown; Codec?: unknown }> }> } | undefined
+                const item = items?.Items?.find((candidate) => candidate.Id === movieA.id.slice("jellyfin:".length))
+                if (item) {
+                  const tracks = (item.MediaStreams ?? []).map((track) => [String(track.Type ?? ""), String(track.Codec ?? "")])
+                  console.log(`Synthetic library metadata: container=${String(item.Container ?? "missing")}; tracks=${JSON.stringify(tracks)}`)
+                }
+              }
+              return response
+            },
+          })
+          registerPrivateJellyfinPlaybackRoutes(privateApp, {
+            auth: actualAuth,
+            db: progressDatabase.db,
+            playback: privatePlayback,
+          })
+          if (process.env.STREAMSPACE_PRIVATE_JELLYFIN_UI_SMOKE === "1") {
+            const distDirectory = join(fileURLToPath(new URL("../../..", import.meta.url)), "apps/web/dist")
+            const pagePath = join(distDirectory, "dev/private-jellyfin-library-smoke.html")
+            let pageHtml: Buffer
+            try {
+              pageHtml = await readFile(pagePath)
+            } catch {
+              throw new Error("The production-built private Library page is missing; run the opted-in web asset build first.")
+            }
+            privateApp.get("/dev/private-jellyfin-library-smoke.html", async (_request, reply) =>
+              reply.header("cache-control", "no-store").type("text/html").send(pageHtml),
+            )
+            privateApp.get("/assets/*", async (request, reply) => {
+              const asset = (request.params as { "*": string })["*"]
+              if (!asset || !/^[A-Za-z0-9._/-]+$/.test(asset) || asset.split("/").includes("..")) {
+                return reply.notFound()
+              }
+              let body: Buffer
+              try {
+                body = await readFile(join(distDirectory, "assets", asset))
+              } catch {
+                return reply.notFound()
+              }
+              const contentType = asset.endsWith(".js")
+                ? "text/javascript; charset=utf-8"
+                : asset.endsWith(".css")
+                  ? "text/css; charset=utf-8"
+                  : asset.endsWith(".svg")
+                    ? "image/svg+xml"
+                    : asset.endsWith(".woff2")
+                      ? "font/woff2"
+                      : "application/octet-stream"
+              return reply.header("cache-control", "no-store").type(contentType).send(body)
+            })
+          }
+
+      }
+
+      if (usePrivateAppComposition) {
+        const privateApp = await startPrivateIngress(
+          {
+            STREAMSPACE_PRIVATE_INGRESS_HOST: "127.0.0.1",
+            STREAMSPACE_PRIVATE_INGRESS_PORT: String(authPort),
+          },
+          {
+            auth: actualAuth,
+            authSettings: DEFAULT_AUTH_SETTINGS,
+            config: actualAuthConfig,
+            db: progressDatabase.db,
+          } as RouteContext,
+          (entry) => configureAuthEntry(entry, false),
+          { https: { key: privateKey, cert: privateCert } },
+        )
+        if (!privateApp) throw new Error("The opt-in private Library listener did not start.")
+        actualAuthEntry = privateApp
+      } else {
+        actualAuthEntry = Fastify({ https: { key: privateKey, cert: privateCert }, trustProxy: false })
+        await configureAuthEntry(actualAuthEntry, true)
+        await actualAuthEntry.listen({ port: authPort, host: "127.0.0.1" })
+      }
       let ready = false
       for (let attempt = 0; attempt < 60; attempt += 1) {
         const status = await run("curl", [
