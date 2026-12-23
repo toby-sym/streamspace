@@ -501,7 +501,17 @@ try {
               browserFixtureMediaId: 731578,
               expectExisting: true,
             },
-            seerrFetch: fetch,
+            seerrFetch: async (request, init) => {
+              const response = await fetch(request, init)
+              const requestUrl = request instanceof Request ? request.url : String(request)
+              const path = new URL(requestUrl).pathname
+              if (path === "/api/v1/auth/local" || path === "/api/v1/auth/me") {
+                const operation = path.endsWith("/local") ? "login" : "identity"
+                const cookieIssued = response.headers.has("set-cookie")
+                console.log(`SAFE SEERR LINK HTTP: ${operation} status=${response.status} session-cookie-issued=${cookieIssued}`)
+              }
+              return response
+            },
           } : {}),
       })
     }
