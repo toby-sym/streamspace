@@ -786,14 +786,48 @@ def verify_local_radarr_import(
     candidate = next((value for value in candidates if isinstance(value, dict) and value.get("path") == movie["path"] + "/" + generated.name), None)
     if candidate is None:
         raise RuntimeError("Radarr did not identify the locally generated movie file for manual import")
-    candidate["movieId"] = movie["id"]
-    probe_json(probe, base_url, "/api/v3/manualimport", api_key, method="POST", body=[candidate], expected_status=200)
-    movie_files = probe_json(probe, base_url, f"/api/v3/moviefile?movieId={movie['id']}", api_key)
-    if not isinstance(movie_files, list) or not any(isinstance(value, dict) and value.get("path") == candidate["path"] for value in movie_files):
-        raise RuntimeError("Radarr did not record the file after its actual manual import")
+    manual_file = {
+        key: candidate[key]
+        for key in ("path", "folderName", "quality", "languages", "releaseGroup", "indexerFlags", "downloadId")
+        if key in candidate
+    }
+    manual_file["movieId"] = movie["id"]
+    command = probe_json(
+        probe,
+        base_url,
+        "/api/v3/command",
+        api_key,
+        method="POST",
+        body={"name": "ManualImport", "files": [manual_file], "importMode": "Move"},
+        expected_status=201,
+    )
+    if not isinstance(command, dict) or not isinstance(command.get("id"), int):
+        raise RuntimeError("Radarr did not accept the disposable ManualImport command")
+    movie_files: Any = []
+    for _attempt in range(45):
+        movie_files = probe_json(probe, base_url, f"/api/v3/moviefile?movieId={movie['id']}", api_key)
+        if isinstance(movie_files, list) and any(isinstance(value, dict) and isinstance(value.get("path"), str) for value in movie_files):
+            break
+        time.sleep(1)
+    imported_file = next(
+        (
+            value for value in movie_files
+            if isinstance(value, dict) and isinstance(value.get("path"), str)
+        ),
+        None,
+    ) if isinstance(movie_files, list) else None
+    if not imported_file:
+        raise RuntimeError("Radarr ManualImport command completed without recording the synthetic movie file")
+    if not imported_file["path"].startswith("/fixture/"):
+        raise RuntimeError("Radarr recorded the synthetic movie outside the disposable fixture mount")
+    imported_path = library_dir / imported_file["path"].removeprefix("/fixture/")
+    if not imported_path.resolve().is_relative_to(library_dir.resolve()) or not imported_path.is_file():
+        raise RuntimeError("Radarr recorded a movie file outside the disposable synthetic import directory")
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(imported, output_path)
+    shutil.copyfile(imported_path, output_path)
     digest = hashlib.sha256(output_path.read_bytes()).hexdigest()
+    if digest != hashlib.sha256(generated.read_bytes()).hexdigest():
+        raise RuntimeError("Radarr imported bytes differ from the generated synthetic H.264/AAC fixture")
     print(f"PASS real Radarr manual import: requested synthetic title received the generated H.264/AAC file; SHA-256 {digest}.")
     return digest
 
