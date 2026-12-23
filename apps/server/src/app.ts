@@ -16,7 +16,9 @@ import { SeerrSessionReadClient } from "./seerr/session-client.js"
 import { SeerrSessionLinkClient } from "./seerr/session-link-client.js"
 import { SeerrSessionRequestBoundary } from "./seerr/request-boundary.js"
 
-export async function buildApp(config: Config, db: Database) {
+/** Only the disposable integration harness overrides Seerr transport; normal startup uses global fetch. */
+export async function buildApp(config: Config, db: Database, options: { seerrFetch?: typeof fetch } = {}) {
+  const seerrFetch = options.seerrFetch ?? fetch
   const app = Fastify({ logger: true, trustProxy: config.trustProxy })
   if (config.jellyfinSetupIssue) {
     app.log.warn(
@@ -117,17 +119,17 @@ export async function buildApp(config: Config, db: Database) {
     : undefined
   const seerrResolver = seerrSessionStore?.createResolver()
   const seerrSessionRead = config.seerr && seerrResolver
-    ? new SeerrSessionReadClient(config.seerr.url, seerrResolver, fetch, config.seerr.allowPrivateComposeHttp)
+    ? new SeerrSessionReadClient(config.seerr.url, seerrResolver, seerrFetch, config.seerr.allowPrivateComposeHttp)
     : undefined
   const seerrSessionLink = config.seerr && seerrSessionStore
-    ? new SeerrSessionLinkClient(config.seerr.url, seerrSessionStore, fetch, undefined, config.seerr.allowPrivateComposeHttp)
+    ? new SeerrSessionLinkClient(config.seerr.url, seerrSessionStore, seerrFetch, undefined, config.seerr.allowPrivateComposeHttp)
     : undefined
   const seerrRequest = config.seerr && seerrResolver
     ? new SeerrSessionRequestBoundary(
         config.seerr.url,
         seerrResolver,
         true,
-        fetch,
+        seerrFetch,
         config.seerr.allowPrivateComposeHttp,
       )
     : undefined

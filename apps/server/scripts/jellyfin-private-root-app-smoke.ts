@@ -33,6 +33,8 @@ export async function runPrivateRootAppSmoke(input: {
   profileTwoId: string
   ownerId: string
   email: string
+  /** Disposable Docker-service bridge; omitted by normal startup and other smoke modes. */
+  seerrFetch?: typeof fetch
   jellyfin?: {
     origin: string
     libraryId: string
@@ -93,7 +95,7 @@ export async function runPrivateRootAppSmoke(input: {
     ...(input.seerr ? { seerr: { url: input.seerr.url, allowPrivateComposeHttp: false } } : {}),
   }
 
-  const app = await buildApp(config, input.db)
+  const app = await buildApp(config, input.db, { ...(input.seerrFetch ? { seerrFetch: input.seerrFetch } : {}) })
   let privateApp: Awaited<ReturnType<typeof buildPrivateJellyfinApp>> = null
   const seerrFixture = input.seerr ? undefined : createSeerrBrowserFixture(input.db, apiPort, input.profileOneId, input.profileTwoId)
   const env = {
