@@ -128,7 +128,7 @@ def json_request(
             and method.upper() == "POST"
             and isinstance(body, dict)
             and body.get("mediaType") == "movie"
-            and body.get("mediaId") in (731577, 731578)
+            and body.get("mediaId") in (731579, 731580)
             and set(body).issubset({"mediaType", "mediaId"})
         )
         if not quota_fixture_write:
@@ -411,17 +411,17 @@ def verify_disposable_movie_quota(
         SEERR_URL,
         "/api/v1/request",
         method="POST",
-        body={"mediaType": "movie", "mediaId": 731577},
+        body={"mediaType": "movie", "mediaId": 731579},
         cookie=cookie,
         probe_container=probe,
     )
     if first_status not in (200, 201):
-        raise RuntimeError("Disposable Seerr did not accept the first within-quota synthetic request")
+        raise RuntimeError(f"Disposable Seerr rejected the first within-quota synthetic request (HTTP {first_status})")
     second_status, _, _ = json_request(
         SEERR_URL,
         "/api/v1/request",
         method="POST",
-        body={"mediaType": "movie", "mediaId": 731578},
+        body={"mediaType": "movie", "mediaId": 731580},
         cookie=cookie,
         probe_container=probe,
     )
@@ -600,10 +600,10 @@ https.createServer({cert:fs.readFileSync('/run/metadata/server.pem'),key:fs.read
  fs.appendFileSync('/run/metadata/requests.log',`${req.method} ${pathname}\n`,{mode:0o600});
  if(req.method==='GET'&&/^\/3\/search\/(multi|movie)$/.test(pathname)){
   res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});
-  res.end(JSON.stringify({page:1,results:[{id:731577,media_type:'movie',title:'Streamspace Disposable Fixture',overview:'Locally generated request-smoke metadata.',release_date:'2026-01-01',adult:false,poster_path:null,backdrop_path:null,genre_ids:[],original_language:'en',popularity:0,vote_average:0,vote_count:0},{id:731578,media_type:'movie',title:'Streamspace Browser Disposable Fixture',overview:'Locally generated browser request-smoke metadata.',release_date:'2026-01-02',adult:false,poster_path:null,backdrop_path:null,genre_ids:[],original_language:'en',popularity:0,vote_average:0,vote_count:0}],total_pages:1,total_results:2}));
+  res.end(JSON.stringify({page:1,results:[{id:731577,media_type:'movie',title:'Streamspace Disposable Fixture',overview:'Locally generated request-smoke metadata.',release_date:'2026-01-01',adult:false,poster_path:null,backdrop_path:null,genre_ids:[],original_language:'en',popularity:0,vote_average:0,vote_count:0},{id:731578,media_type:'movie',title:'Streamspace Browser Disposable Fixture',overview:'Locally generated browser request-smoke metadata.',release_date:'2026-01-02',adult:false,poster_path:null,backdrop_path:null,genre_ids:[],original_language:'en',popularity:0,vote_average:0,vote_count:0},{id:731579,media_type:'movie',title:'Streamspace Quota First Fixture',overview:'Locally generated quota-smoke metadata.',release_date:'2026-01-03',adult:false,poster_path:null,backdrop_path:null,genre_ids:[],original_language:'en',popularity:0,vote_average:0,vote_count:0},{id:731580,media_type:'movie',title:'Streamspace Quota Second Fixture',overview:'Locally generated quota-smoke metadata.',release_date:'2026-01-04',adult:false,poster_path:null,backdrop_path:null,genre_ids:[],original_language:'en',popularity:0,vote_average:0,vote_count:0}],total_pages:1,total_results:4}));
  } else
- if(req.method==='GET'&&/^\/3\/movie\/(731577|731578)$/.test(pathname)){
-  const id=Number(pathname.split('/').pop());const title=id===731578?'Streamspace Browser Disposable Fixture':'Streamspace Disposable Fixture';
+ if(req.method==='GET'&&/^\/3\/movie\/(731577|731578|731579|731580)$/.test(pathname)){
+  const id=Number(pathname.split('/').pop());const title=({731577:'Streamspace Disposable Fixture',731578:'Streamspace Browser Disposable Fixture',731579:'Streamspace Quota First Fixture',731580:'Streamspace Quota Second Fixture'})[id];
   res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});
   res.end(JSON.stringify({id,adult:false,title,original_title:title,overview:'Locally generated request-smoke metadata.',release_date:id===731578?'2026-01-02':'2026-01-01',poster_path:null,backdrop_path:null,genres:[],original_language:'en',popularity:0,budget:0,production_companies:[],production_countries:[],release_dates:{results:[]},revenue:0,spoken_languages:[],status:'Released',video:false,vote_average:0,vote_count:0,credits:{cast:[],crew:[]},external_ids:{tvdb_id:null,imdb_id:null,facebook_id:null,freebase_id:null,freebase_mid:null,instagram_id:null,tvrage_id:null,twitter_id:null},videos:{results:[]},keywords:{keywords:[]}}));
  } else {res.writeHead(404,{'content-type':'application/json'});res.end('{}');}
@@ -1160,7 +1160,7 @@ def main() -> None:
             if local_metadata_write:
                 assert metadata_log is not None
                 metadata_calls = metadata_log.read_text(encoding="utf-8").splitlines()
-                allowed_metadata_calls = {"GET /3/search/multi", "GET /3/movie/731577", "GET /3/movie/731578"}
+                allowed_metadata_calls = {"GET /3/search/multi", "GET /3/movie/731577", "GET /3/movie/731578", "GET /3/movie/731579", "GET /3/movie/731580"}
                 if not metadata_calls or any(call not in allowed_metadata_calls for call in metadata_calls):
                     safe_calls = ",".join(metadata_calls[:10]) or "none"
                     raise RuntimeError(f"Pinned Seerr metadata fixture calls were outside the fixed synthetic title: {safe_calls}")
