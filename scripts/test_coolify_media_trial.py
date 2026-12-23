@@ -28,6 +28,11 @@ JELLYFIN_SETTINGS = (
     "STREAMSPACE_JELLYFIN_ALLOW_PRIVATE_COMPOSE_HTTP",
 )
 
+PRIVATE_INGRESS_SETTINGS = (
+    "STREAMSPACE_PRIVATE_INGRESS_HOST",
+    "STREAMSPACE_PRIVATE_INGRESS_PORT",
+)
+
 
 def compose_config(path: Path | str, overrides: dict[str, str] | None = None) -> dict:
     # Disposable values exist only in this child process and parsed output.
@@ -90,9 +95,16 @@ class CoolifyMediaTrialComposeTests(unittest.TestCase):
     def app_service_without_jellyfin_passthrough(self, services: dict, name: str) -> dict:
         service = dict(services[name])
         environment = dict(service.get("environment", {}))
-        for key in JELLYFIN_SETTINGS:
+        for key in (*JELLYFIN_SETTINGS, *PRIVATE_INGRESS_SETTINGS):
             environment.pop(key, None)
         service["environment"] = environment
+        if name == "web":
+            service["build"] = dict(service["build"])
+            build_args = dict(service["build"].get("args", {}))
+            build_args.pop("STREAMSPACE_PRIVATE_JELLYFIN_PLAYBACK", None)
+            service["build"]["args"] = build_args
+        if name == "server":
+            service["expose"] = [port for port in service.get("expose", []) if port != "3101"]
         return service
 
     def test_core_app_database_services_match_release_compose(self):
@@ -119,6 +131,43 @@ class CoolifyMediaTrialComposeTests(unittest.TestCase):
         self.assertEqual(server_environment["STREAMSPACE_JELLYFIN_LIBRARY_ID"], "")
         self.assertEqual(server_environment["STREAMSPACE_JELLYFIN_PROFILE_GRANTS_JSON"], "")
         self.assertEqual(server_environment["STREAMSPACE_JELLYFIN_ALLOW_PRIVATE_COMPOSE_HTTP"], "false")
+
+    def test_private_playback_is_off_by_default_and_private_bind_is_server_only(self):
+        server_environment = self.trial["services"]["server"]["environment"]
+        self.assertEqual(server_environment["STREAMSPACE_PRIVATE_INGRESS_HOST"], "")
+        self.assertEqual(server_environment["STREAMSPACE_PRIVATE_INGRESS_PORT"], "")
+        self.assertIn("3101", self.trial["services"]["server"]["expose"])
+        self.assertEqual(
+            self.trial["services"]["web"]["build"]["args"]["STREAMSPACE_PRIVATE_JELLYFIN_PLAYBACK"],
+            "false",
+        )
+        for name, service in self.trial["services"].items():
+            if name == "server":
+                continue
+            environment = service.get("environment", {})
+            for key in PRIVATE_INGRESS_SETTINGS:
+                self.assertNotIn(key, environment)
+
+    def test_private_listener_and_ui_opt_in_are_explicit_and_scoped(self):
+        overrides = {
+            "STREAMSPACE_PRIVATE_INGRESS_HOST": "0.0.0.0",
+            "STREAMSPACE_PRIVATE_INGRESS_PORT": "3101",
+            "STREAMSPACE_PRIVATE_JELLYFIN_PLAYBACK": "true",
+        }
+        rendered = compose_config(TRIAL, overrides)
+        server_environment = rendered["services"]["server"]["environment"]
+        self.assertEqual(server_environment["STREAMSPACE_PRIVATE_INGRESS_HOST"], "0.0.0.0")
+        self.assertEqual(server_environment["STREAMSPACE_PRIVATE_INGRESS_PORT"], "3101")
+        self.assertEqual(
+            rendered["services"]["web"]["build"]["args"]["STREAMSPACE_PRIVATE_JELLYFIN_PLAYBACK"],
+            "true",
+        )
+        self.assertFalse(rendered["services"]["server"].get("ports"))
+        for name, service in rendered["services"].items():
+            if name != "server":
+                environment = service.get("environment", {})
+                for key in PRIVATE_INGRESS_SETTINGS:
+                    self.assertNotIn(key, environment)
 
     def test_jellyfin_placeholders_reach_server_only(self):
         placeholders = {

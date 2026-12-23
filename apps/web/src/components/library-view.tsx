@@ -39,6 +39,7 @@ const PAGE_SIZE = 48
 export function LibraryView({
   profileId,
   profileName,
+  privateJellyfinPlayback = false,
   addons,
   onSelect,
   onMigrate,
@@ -47,6 +48,7 @@ export function LibraryView({
 }: {
   profileId: string
   profileName?: string
+  privateJellyfinPlayback?: boolean
   addons: InstalledAddon[]
   onSelect: (item: CatalogItem, progress?: WatchProgress) => void
   onMigrate?: () => void
@@ -173,7 +175,10 @@ export function LibraryView({
         description={profileName ? `Saved movies and series for ${profileName}.` : "Movies and series saved to this profile."}
       />
 
-      <JellyfinLibraryPreview profileId={profileId} />
+      <JellyfinLibraryPreview
+        profileId={profileId}
+        privatePlaybackEnabled={privateJellyfinPlayback}
+      />
 
       <div ref={libraryControlsRef} className="flex flex-wrap gap-3">
         <Select
