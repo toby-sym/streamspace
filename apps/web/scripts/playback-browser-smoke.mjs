@@ -562,7 +562,13 @@ async function testSeerrInRootApp(page, profileOneName, profileTwoName) {
     seerrCheckpoint("profile-one-search")
     const afterSearchPosts = page.requestEvents.filter((event) => event.method === 'POST' && /\/seerr\/requests(?:\?|$)/.test(new URL(event.url).pathname)).length
     if (afterSearchPosts !== beforeSearchPosts) throw new Error("The live Seerr UI submitted a request during search.")
-    const review = await page.evaluate(`(() => { const button = [...document.querySelectorAll('button')].find((candidate) => candidate.textContent?.includes('Review request')); if (!button) return false; button.click(); return true })()`)
+    const review = await page.evaluate(`(() => {
+      const item = [...document.querySelectorAll('li')].find((candidate) => candidate.querySelector('h2')?.textContent?.trim() === ${JSON.stringify(browserFixtureTitle)})
+      const button = [...(item?.querySelectorAll('button') ?? [])].find((candidate) => candidate.textContent?.includes('Review request'))
+      if (!button) return false
+      button.click()
+      return true
+    })()`)
     if (!review) throw new Error("The live request review action was missing.")
     seerrCheckpoint("profile-one-review-opened")
     await page.waitFor("document.querySelector('#seerr-confirm-request') && document.body.innerText.includes('This sends one request to Seerr')", "explicit request confirmation")
