@@ -588,13 +588,14 @@ def make_local_metadata_tls_fixture(root: Path) -> tuple[Path, Path, Path]:
     key = fixture / "server.key"
     log = fixture / "requests.log"
     log.touch(mode=0o600)
-    # A self-signed test CA certificate with the exact fixed TMDB host name.
-    # Seerr trusts it through NODE_EXTRA_CA_CERTS; TLS verification remains on.
+    # A self-signed test CA certificate for the two fixed metadata hostnames
+    # used by Seerr and Radarr. Both resolve only to this disposable fixture;
+    # TLS verification remains enabled in every service.
     subprocess.run(
         [
             "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
             "-keyout", str(key), "-out", str(cert), "-subj", "/CN=api.themoviedb.org",
-            "-addext", "subjectAltName=DNS:api.themoviedb.org",
+            "-addext", "subjectAltName=DNS:api.themoviedb.org,DNS:api.radarr.video",
             "-addext", "basicConstraints=critical,CA:TRUE",
             "-addext", "keyUsage=critical,digitalSignature,keyCertSign,keyEncipherment",
             "-addext", "extendedKeyUsage=serverAuth",
@@ -625,6 +626,10 @@ https.createServer({cert:fs.readFileSync('/run/metadata/server.pem'),key:fs.read
   const id=Number(pathname.split('/').pop());const title=({731577:'Streamspace Disposable Fixture',731578:'Streamspace Browser Disposable Fixture',731579:'Streamspace Quota First Fixture',731580:'Streamspace Quota Second Fixture'})[id];
   res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});
   res.end(JSON.stringify({id,adult:false,title,original_title:title,overview:'Locally generated request-smoke metadata.',release_date:id===731578?'2026-01-02':'2026-01-01',poster_path:null,backdrop_path:null,genres:[],original_language:'en',popularity:0,budget:0,production_companies:[],production_countries:[],release_dates:{results:[]},revenue:0,spoken_languages:[],status:'Released',video:false,vote_average:0,vote_count:0,credits:{cast:[],crew:[]},external_ids:{tvdb_id:null,imdb_id:null,facebook_id:null,freebase_id:null,freebase_mid:null,instagram_id:null,tvrage_id:null,twitter_id:null},videos:{results:[]},keywords:{keywords:[]}}));
+ } else
+ if(req.method==='GET'&&pathname==='/v1/movie/731578'){
+  res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});
+  res.end(JSON.stringify({tmdbId:731578,imdbId:'tt9999999',overview:'Locally generated request-smoke metadata.',title:'Streamspace Browser Disposable Fixture',originalTitle:'Streamspace Browser Disposable Fixture',originalLanguage:'en',year:2026,premier:'2026-01-02T00:00:00Z',inCinema:'2026-01-02T00:00:00Z',physicalRelease:'2026-01-03T00:00:00Z',digitalRelease:'2026-01-03T00:00:00Z',runtime:1,popularity:0,alternativeTitles:[],translations:[],credits:{cast:[],crew:[]},certifications:[],movieRatings:null,ratings:[{count:1,value:1}],genres:[],keywords:[],images:[],recommendations:[]}));
  } else {res.writeHead(404,{'content-type':'application/json'});res.end('{}');}
 }).listen(443,'0.0.0.0');
 """
@@ -636,14 +641,14 @@ https.createServer({cert:fs.readFileSync('/run/metadata/server.pem'),key:fs.read
         result = subprocess.run(
             [
                 "docker", "exec", probe, "node", "-e",
-                "fetch('https://api.themoviedb.org/3/movie/731577',{signal:AbortSignal.timeout(1000)}).then(r=>{process.stdout.write(String(r.status));if(r.status!==200)process.exitCode=2}).catch(()=>process.exit(2))",
+                "Promise.all(['https://api.themoviedb.org/3/movie/731577','https://api.radarr.video/v1/movie/731578'].map(url=>fetch(url,{signal:AbortSignal.timeout(1000)}))).then(async rs=>{const codes=rs.map(r=>r.status);process.stdout.write(codes.join(','));if(codes.some(code=>code!==200))process.exitCode=2}).catch(()=>process.exit(2))",
             ],
             capture_output=True,
             text=True,
             timeout=3,
             check=False,
         )
-        if result.returncode == 0 and result.stdout.strip() == "200":
+        if result.returncode == 0 and result.stdout.strip() == "200,200":
             return
         time.sleep(0.5)
     raise RuntimeError("Local TLS metadata fixture did not become ready")
@@ -675,7 +680,7 @@ def start_arr_service(
         f"PGID={os.getgid()}",
         "--env",
         "TZ=Etc/UTC",
-        *(["--add-host", f"api.themoviedb.org:{metadata_ip}"] if metadata_ip else []),
+        *(["--add-host", f"api.themoviedb.org:{metadata_ip}", "--add-host", f"api.radarr.video:{metadata_ip}"] if metadata_ip else []),
         *(
             [
                 "--env",
@@ -703,14 +708,14 @@ def verify_arr_metadata_fixture(container: str) -> None:
     result = subprocess.run(
         [
             "docker", "exec", container, "sh", "-lc",
-            "curl --silent --show-error --fail --output /dev/null --write-out '%{http_code}' https://api.themoviedb.org/3/movie/731578",
+            "curl --silent --show-error --fail --output /dev/null --write-out '%{http_code}' https://api.themoviedb.org/3/movie/731578 && curl --silent --show-error --fail --output /dev/null --write-out '%{http_code}' https://api.radarr.video/v1/movie/731578",
         ],
         capture_output=True,
         text=True,
         timeout=15,
         check=False,
     )
-    if result.returncode != 0 or result.stdout.strip() != "200":
+    if result.returncode != 0 or result.stdout.strip() != "200200":
         raise RuntimeError("Disposable Arr service could not reach the trusted local HTTPS metadata fixture")
 
 
@@ -1052,7 +1057,7 @@ def main() -> None:
             probe,
             "--network",
             internal,
-            *( ["--network-alias", "api.themoviedb.org"] if local_metadata_write else [] ),
+            *( ["--network-alias", "api.themoviedb.org", "--network-alias", "api.radarr.video"] if local_metadata_write else [] ),
             "--user",
             "0:0",
             "--entrypoint",
@@ -1398,7 +1403,7 @@ def main() -> None:
             if local_metadata_write:
                 assert metadata_log is not None
                 metadata_calls = metadata_log.read_text(encoding="utf-8").splitlines()
-                allowed_metadata_calls = {"GET /3/search/multi", "GET /3/movie/731577", "GET /3/movie/731578", "GET /3/movie/731579", "GET /3/movie/731580"}
+                allowed_metadata_calls = {"GET /3/search/multi", "GET /3/movie/731577", "GET /3/movie/731578", "GET /3/movie/731579", "GET /3/movie/731580", "GET /v1/movie/731578"}
                 if not metadata_calls or any(
                     call not in allowed_metadata_calls for call in metadata_calls
                 ):
@@ -1406,6 +1411,8 @@ def main() -> None:
                     raise RuntimeError(f"Pinned Seerr metadata fixture calls were outside the fixed synthetic title: {safe_calls}")
                 if arr_import_mode and metadata_calls.count("GET /3/movie/731578") < 2:
                     raise RuntimeError("The disposable Radarr request did not use the trusted local metadata fixture")
+                if arr_import_mode and "GET /v1/movie/731578" not in metadata_calls:
+                    raise RuntimeError("Pinned Radarr did not resolve the requested movie through its local metadata fixture")
                 print(f"PASS: pinned disposable Seerr used only the trusted local HTTPS metadata fixture ({len(metadata_calls)} fixed-title calls); no external metadata network was available.")
                 print("PASS: Seerr accepted one profile-bound request, returned pending status only to that profile, and reported the explicit duplicate without retrying the write.")
             else:
