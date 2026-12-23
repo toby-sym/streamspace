@@ -240,6 +240,26 @@ const apiServer = makeServer(async (request, response) => {
     json(response, { addons })
     return
   }
+  const jellyfinProfile = url.pathname.match(/^\/v1\/profiles\/([^/]+)\/jellyfin\/library$/)?.[1]
+  if (jellyfinProfile) {
+    // Hold Profile One's response so the smoke can switch profiles while its
+    // synthetic library request is still in flight.
+    if (jellyfinProfile === "local-playback-smoke-profile") {
+      await new Promise((resolve) => setTimeout(resolve, 900))
+    }
+    const items =
+      jellyfinProfile === "local-playback-smoke-profile"
+        ? [{ id: "jellyfin:fixture-one", type: "movie", name: "Profile One Jellyfin Fixture" }]
+        : jellyfinProfile === "local-playback-smoke-profile-two"
+          ? [{ id: "jellyfin:fixture-two", type: "movie", name: "Profile Two Jellyfin Fixture" }]
+          : undefined
+    if (!items) {
+      json(response, { message: "Forbidden" }, 403)
+      return
+    }
+    json(response, { state: "ready", items })
+    return
+  }
   if (url.pathname.endsWith("/progress/operations") && request.method === "POST") {
     const chunks = []
     for await (const chunk of request) chunks.push(chunk)
