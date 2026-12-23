@@ -665,6 +665,14 @@ async function selectProfile(page, currentProfileName, nextProfileName) {
     if (!button) throw new Error('The expected fixture profile switcher was unavailable.')
     button.click()
   })()`)
+  await page.waitFor("Boolean(document.querySelector('[role=listbox]'))", "the profile choices")
+  const targetIsVisible = await page.evaluate(`Boolean([...document.querySelectorAll('[role=option]')].find((candidate) => candidate.querySelector('span > span')?.textContent?.trim() === ${JSON.stringify(nextProfileName)}))`)
+  if (!targetIsVisible) {
+    await page.evaluate(`(() => {
+      const more = [...document.querySelectorAll('button')].find((button) => /^Show \\d+ more profiles$/.test(button.textContent?.trim() ?? ''))
+      more?.click()
+    })()`)
+  }
   await page.waitFor(
     `Boolean([...document.querySelectorAll('[role="option"]')].find((candidate) => candidate.querySelector('span > span')?.textContent?.trim() === ${JSON.stringify(nextProfileName)}))`,
     `${nextProfileName} in the profile switcher`,
