@@ -292,13 +292,19 @@ try {
 
     stage = "profile A request status after submission"
     const submittedStatus = await browserRequest(profileIds.first)
+    const submittedStatusBody = submittedStatus.json() as {
+      state?: string
+      requests?: Array<{ title?: string; requestStatus?: string; availability?: string }>
+    }
     if (
       submittedStatus.statusCode !== 200 ||
-      submittedStatus.json().state !== "ready-for-read" ||
-      !submittedStatus.json().requests.some((request: { title?: string; requestStatus?: string }) =>
+      submittedStatusBody.state !== "ready-for-read" ||
+      !submittedStatusBody.requests?.some((request) =>
         request.title === "Streamspace Disposable Fixture" && request.requestStatus === "pending-approval")
     ) {
-      throw new Error("Seerr did not return the mapped profile's own pending synthetic request")
+      const first = submittedStatusBody.requests?.[0]
+      stage = `profile A status state=${submittedStatusBody.state ?? "missing"} count=${submittedStatusBody.requests?.length ?? -1} first=${first?.title ?? "none"}/${first?.requestStatus ?? "none"}/${first?.availability ?? "none"}`
+      throw new Error("Seerr profile status did not match the pending synthetic request")
     }
 
     stage = "profile B request isolation after profile A submission"
