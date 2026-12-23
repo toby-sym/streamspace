@@ -1013,7 +1013,11 @@ def main() -> None:
             if local_metadata_write:
                 assert metadata_log is not None
                 metadata_calls = metadata_log.read_text(encoding="utf-8").splitlines()
-                if metadata_calls != ["GET /3/movie/731577", "GET /3/movie/731577"]:
+                if metadata_calls != [
+                    "GET /3/movie/731577",
+                    "GET /3/movie/731577",
+                    "GET /3/movie/731577",
+                ]:
                     raise RuntimeError("Pinned Seerr did not make exactly the expected local synthetic metadata calls")
                 print("PASS: pinned disposable Seerr used only the trusted local HTTPS metadata fixture (two fixed synthetic-title lookups); no external metadata network was available.")
                 print("PASS: Seerr accepted one profile-bound request, returned pending status only to that profile, and reported the explicit duplicate without retrying the write.")

@@ -80,6 +80,50 @@ describe("Seerr per-profile session read client", () => {
     })
   })
 
+  it("resolves a missing request title through the same mapped user session and keeps provider IDs private", async () => {
+    const calls: Array<{ path: string; cookie: string | null }> = []
+    const client = new SeerrSessionReadClient(
+      "https://seerr.example.test",
+      async () => ({ userId, sessionCookie: cookie }),
+      async (input, init) => {
+        const url = new URL(String(input))
+        calls.push({ path: url.pathname, cookie: new Headers(init?.headers).get("cookie") })
+        if (url.pathname.endsWith("/auth/me")) return new Response(JSON.stringify({ id: userId, permissions: 32 }))
+        if (url.pathname.endsWith("/api/v1/request")) {
+          return new Response(JSON.stringify({
+            pageInfo: { pages: 1 },
+            results: [{
+              status: 1,
+              type: "movie",
+              media: { tmdbId: 731577, mediaType: "movie", status: 2 },
+              requestedBy: { id: userId },
+            }],
+          }))
+        }
+        return new Response(JSON.stringify({ id: 731577, title: "Synthetic title resolved privately" }))
+      },
+    )
+
+    const result = await client.listOwnRequests("profile-a")
+    expect(result).toEqual({
+      state: "ready-for-read",
+      hasMore: false,
+      requests: [{
+        type: "movie",
+        title: "Synthetic title resolved privately",
+        availability: "pending",
+        requestStatus: "pending-approval",
+      }],
+    })
+    expect(calls.map(({ path }) => path)).toEqual([
+      "/api/v1/auth/me",
+      "/api/v1/request",
+      "/api/v1/movie/731577",
+    ])
+    expect(calls.every(({ cookie: sentCookie }) => sentCookie === cookie)).toBe(true)
+    expect(JSON.stringify(result)).not.toMatch(/tmdbId|731577|connect\.sid|fixture-private-session-cookie|seerr-user-private-a/i)
+  })
+
   it("returns safe unlinked, expired, and mismatched states without listing another user's requests", async () => {
     const fetchImpl = vi.fn(async (input: URL | RequestInfo) => {
       const url = new URL(String(input))
