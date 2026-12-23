@@ -297,12 +297,21 @@ patch the Seerr container or intercept TLS to simulate one. The official source
 for this implementation detail is
 [`server/api/themoviedb/index.ts`](https://github.com/seerr-team/seerr/blob/develop/server/api/themoviedb/index.ts).
 
-The pinned disposable-service run reached image download and container start,
-but the Seerr status endpoint returned no HTTP response after the runner's
-readiness window. Its Actions log did not preserve Seerr container state or
-startup logs, so the cause is unknown; no owner login, request-list or
-permission checks ran. Do not infer an API or permission failure from this
-result.
+An earlier pinned disposable-service attempt did not preserve enough
+startup evidence to diagnose Seerr readiness. Later disposable runs succeeded:
+Actions run [51337960548](https://github.com/toby-sym/streamspace/actions/runs/51337960548)
+verified two synthetic non-admin Seerr sessions, profile-bound own-request
+reads, mismatch/expiry denial, and the request-permission denial path; it did
+not accept a content request. Run
+[51337960606](https://github.com/toby-sym/streamspace/actions/runs/51337960606)
+verified the disposable Sonarr/Radarr service setup with empty synthetic root
+folders/profiles, no indexers/download clients, and no request. A separate
+normal-built browser run
+[51337960435](https://github.com/toby-sym/streamspace/actions/runs/51337960435)
+used a local Seerr-shaped fixture for the UI's synthetic queue-to-available
+journey, then the real disposable Jellyfin media path for playback. These
+results do not demonstrate a Seerr-to-arr request/import, and they do not
+remove the external TMDB metadata gate described above.
 
 For local wiring checks, run `python3 scripts/seerr_local_readiness.py` (or
 pass `--base-url http://127.0.0.1:5055` for another local port). It performs
