@@ -673,6 +673,21 @@ resource with a distinct Compose project and volume.
    disposable browser acceptance gate is green. A running Seerr container
    alone does not enable the integration.
 
+The viewer keeps the existing Streamspace login and active profile. Linking
+Seerr is a separate per-profile provider link; it does not create a second
+Streamspace account/login. Request submission uses that profile's linked
+non-admin Seerr session, checks the provider identity and movie/TV request
+permission, and sends only the confirmed title and (for TV) selected season
+numbers. It does not send an admin identity or quota override. Seerr remains
+responsible for its per-user/global request limits and duplicate decision;
+Streamspace surfaces a generic rejection or duplicate result and never retries
+an ambiguous write. The default remains off: do not set
+`STREAMSPACE_SEERR_REQUESTS_ENABLED=true` until private service reachability,
+profile links, and metadata egress are intentionally configured. Seerr resolves
+catalogue metadata through TMDB, so a real request may contact that provider;
+the disposable smoke replaces only the fixed metadata host with its local TLS
+fixture and cannot prove live-provider behavior.
+
 Disposable CI has exercised actual Jellyfin and Seerr service APIs and
 Sonarr/Radarr readiness with generated test identities. One normal-built app
 browser run also tested a synthetic Add to Library queue-to-available state,
