@@ -491,10 +491,9 @@ def make_local_metadata_tls_fixture(root: Path) -> tuple[Path, Path, Path]:
 def start_local_metadata_fixture(probe: str) -> None:
     server = r"""
 const fs=require('node:fs');const https=require('node:https');
-const log=fs.createWriteStream('/run/metadata/requests.log',{flags:'a',mode:0o600});
 https.createServer({cert:fs.readFileSync('/run/metadata/server.pem'),key:fs.readFileSync('/run/metadata/server.key')},(req,res)=>{
  const pathname=new URL(req.url||'/', 'https://api.themoviedb.org').pathname;
- log.write(`${req.method} ${pathname}\n`);
+ fs.appendFileSync('/run/metadata/requests.log',`${req.method} ${pathname}\n`,{mode:0o600});
  if(req.method==='GET'&&pathname==='/3/movie/731577'){
   res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});
   res.end(JSON.stringify({id:731577,adult:false,title:'Streamspace Disposable Fixture',original_title:'Streamspace Disposable Fixture',overview:'Locally generated request-smoke metadata.',release_date:'2026-01-01',poster_path:null,backdrop_path:null,genres:[],original_language:'en',popularity:0,budget:0,production_companies:[],production_countries:[],release_dates:{results:[]},revenue:0,spoken_languages:[],status:'Released',video:false,vote_average:0,vote_count:0,credits:{cast:[],crew:[]},external_ids:{tvdb_id:null,imdb_id:null,facebook_id:null,freebase_id:null,freebase_mid:null,instagram_id:null,tvrage_id:null,twitter_id:null},videos:{results:[]},keywords:{keywords:[]}}));
