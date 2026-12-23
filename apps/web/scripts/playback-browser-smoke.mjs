@@ -390,6 +390,9 @@ async function testPrivateRootApp(port) {
       if (!currentName) throw new Error("The authenticated app did not expose its active profile.")
       await selectProfile(page, currentName, profileOneName)
     }
+    if (process.env.STREAMSPACE_AUTH_BROWSER_SEERR_MODE === "live") {
+      console.log("SAFE SEERR BROWSER CHECKPOINT: root-profile-ready")
+    }
 
     if (process.env.STREAMSPACE_AUTH_BROWSER_SEERR_FIXTURE === "1" || process.env.STREAMSPACE_AUTH_BROWSER_SEERR_MODE === "live") {
       await testSeerrInRootApp(page, profileOneName, profileTwoName)
@@ -496,8 +499,10 @@ async function testSeerrInRootApp(page, profileOneName, profileTwoName) {
   await page.evaluate("document.querySelector('[data-section=requests]')?.click()")
   await page.waitFor("document.querySelector('[data-section=requests]')?.getAttribute('aria-current') === 'page' && Boolean(document.querySelector('#seerr-title-search'))", "the real Add to Library destination")
   if (live) {
+    seerrCheckpoint("add-to-library-open")
     const linkProfile = async (email, password, profileName) => {
       await page.waitFor("Boolean(document.querySelector('#seerr-link-email') && document.querySelector('#seerr-link-password'))", `${profileName}'s unlinked Seerr form`)
+      seerrCheckpoint(profileName === profileOneName ? "profile-one-form-ready" : "profile-two-form-ready")
       await page.evaluate(`(() => {
         const set = (selector, value) => {
           const input = document.querySelector(selector)
@@ -510,6 +515,7 @@ async function testSeerrInRootApp(page, profileOneName, profileTwoName) {
         set('#seerr-link-password', ${JSON.stringify(password)})
         document.querySelector('#seerr-link-password').closest('form').requestSubmit()
       })()`)
+      seerrCheckpoint(profileName === profileOneName ? "profile-one-link-submitted" : "profile-two-link-submitted")
       await page.waitFor("document.body.innerText.includes('This profile is linked to Seerr')", `${profileName}'s server-side Seerr session link`)
       if (await page.evaluate("document.querySelector('#seerr-link-password') !== null")) {
         throw new Error(`${profileName}'s password field was not cleared after the one-time link exchange.`)
