@@ -200,7 +200,7 @@ function createSeerrBrowserFixture(db: Database, apiPort: number, profileOneId: 
         state: "ready-for-read",
         requests: saved ? [{
           type: "movie",
-          title: "Synthetic Library Queue Fixture",
+          title: "Profile A Fixture",
           availability: saved.status === "approved" ? "available" : "pending",
           requestStatus: saved.status,
         }] : [],
@@ -225,7 +225,7 @@ function createSeerrBrowserFixture(db: Database, apiPort: number, profileOneId: 
         items: [{
           id: 81001,
           type: "movie",
-          title: profileId === profileOneId ? "Profile One Synthetic Request" : "Profile Two Synthetic Request",
+          title: "Profile A Fixture",
           availability: saved?.status === "approved" ? "available" : saved ? "pending" : "unknown",
           requestStatus: saved?.status ?? "not-requested",
         }],

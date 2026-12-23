@@ -460,7 +460,7 @@ async function testSeerrInRootApp(page, profileOneName, profileTwoName) {
     })()`)
   }
   await submitSearch("synthetic fixture")
-  await page.waitFor("document.body.innerText.includes('Profile One Synthetic Request') && document.body.innerText.includes('Not Requested')", "Profile One's synthetic title and initial status")
+  await page.waitFor("document.body.innerText.includes('Profile A Fixture') && document.body.innerText.includes('Not Requested')", "Profile One's synthetic title and initial status")
   if (page.requestEvents.some((event) => event.method === "POST" && /\/seerr\/requests(?:\?|$)/.test(new URL(event.url).pathname))) {
     throw new Error("Searching the real Add to Library screen submitted a request without an explicit action.")
   }
@@ -489,11 +489,13 @@ async function testSeerrInRootApp(page, profileOneName, profileTwoName) {
   await selectProfile(page, profileOneName, profileTwoName)
   await page.evaluate("document.querySelector('[data-section=requests]')?.click()")
   await page.waitFor("document.querySelector('[data-section=requests]')?.getAttribute('aria-current') === 'page' && Boolean(document.querySelector('#seerr-title-search'))", "Add to Library after switching profile")
-  if (await page.evaluate("document.body.innerText.includes('Synthetic Library Queue Fixture') || document.body.innerText.includes('Profile One Synthetic Request')")) {
+  if (await page.evaluate("document.body.innerText.includes('Profile A Fixture')")) {
     throw new Error("Profile One's synthetic Seerr state remained visible after switching to Profile Two.")
   }
   await submitSearch("synthetic fixture")
-  await page.waitFor("document.body.innerText.includes('Profile Two Synthetic Request') && document.body.innerText.includes('Not Requested')", "Profile Two's independent request state")
+  await page.waitFor("document.body.innerText.includes('Profile A Fixture') && document.body.innerText.includes('Not Requested')", "Profile Two's independent request state")
+  await page.evaluate("document.querySelector('[data-section=library]')?.click()")
+  await page.waitFor("document.querySelector('[data-section=library]')?.getAttribute('aria-current') === 'page' && document.body.innerText.includes('Profile A Fixture')", "the same pre-seeded Jellyfin title in Profile Two's Library")
   await selectProfile(page, profileTwoName, profileOneName)
 
   const requestPosts = page.requestEvents.filter((event) => event.method === "POST" && /\/seerr\/requests(?:\?|$)/.test(new URL(event.url).pathname))
