@@ -49,7 +49,7 @@ export async function runPrivateRootAppSmoke(input: {
   const password = randomBytes(24).toString("base64url")
   await input.db.insert(accounts).values({
     id: randomUUID(),
-    accountId: input.email,
+    accountId: input.ownerId,
     providerId: "credential",
     userId: input.ownerId,
     password: await hashPassword(password),
