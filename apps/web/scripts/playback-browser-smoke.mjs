@@ -1185,6 +1185,23 @@ try {
   }
   }
 } catch (error) {
+  if (process.env.STREAMSPACE_AUTH_BROWSER_USE_ROOT_APP === "1" && error instanceof Error) {
+    const safeFailureStages = new Map([
+      ["Profile One's server-side Seerr session link", "profile-one-seerr-link-confirmation"],
+      ["Profile Two's server-side Seerr session link", "profile-two-seerr-link-confirmation"],
+      ["the previously requested title imported into the local Radarr fixture", "imported-title-visible"],
+      ["the real available status from the imported Radarr file", "imported-title-available"],
+      ["Profile Two's independent empty request list", "profile-two-empty-list"],
+      ["Profile Two's independent status after Profile One's import", "profile-two-import-isolation"],
+      ["decoded playback from the actual root-app Library", "root-library-playback"],
+    ])
+    for (const [label, stage] of safeFailureStages) {
+      if (error.message.includes(`Timed out waiting for ${label}.`)) {
+        console.error(`SAFE ROOT BROWSER FAILURE: ${stage}`)
+        break
+      }
+    }
+  }
   console.error(
     process.env.STREAMSPACE_AUTH_BROWSER_USE_ROOT_APP === "1" && error instanceof Error
       ? error.stack ?? error.message
