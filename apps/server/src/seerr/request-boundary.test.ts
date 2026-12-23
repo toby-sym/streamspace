@@ -152,4 +152,26 @@ describe("default-off Seerr profile request boundary", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(2)
     expect(new URL(String(fetchImpl.mock.calls[1]?.[0])).pathname).toBe("/api/v1/request")
   })
+
+  it("preserves provider duplicate and quota/permission rejection without exposing details or retrying", async () => {
+    for (const [status, expected] of [[409, "duplicate"], [403, "provider-rejected"], [202, "provider-rejected"]] as const) {
+      const calls: Array<{ url: URL; init?: RequestInit }> = []
+      const boundary = new SeerrSessionRequestBoundary(
+        "https://seerr.example.test",
+        async () => ({ userId, sessionCookie: cookie }),
+        true,
+        async (resource, init) => {
+          const url = new URL(String(resource))
+          calls.push({ url, init })
+          return url.pathname.endsWith("/auth/me")
+            ? response(200, { id: userId, permissions: 32 })
+            : response(status, { message: "synthetic private provider detail" })
+        },
+      )
+
+      await expect(boundary.submit("profile-a", input)).resolves.toEqual({ state: expected })
+      expect(calls.filter(({ url }) => url.pathname.endsWith("/request"))).toHaveLength(1)
+      expect(JSON.stringify(calls)).not.toContain("synthetic private provider detail")
+    }
+  })
 })
