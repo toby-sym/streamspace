@@ -540,6 +540,7 @@ async function testSeerrInRootApp(page, profileOneName, profileTwoName) {
     const profileOnePassword = process.env.STREAMSPACE_AUTH_BROWSER_SEERR_PROFILE_ONE_PASSWORD
     const profileTwoEmail = process.env.STREAMSPACE_AUTH_BROWSER_SEERR_PROFILE_TWO_EMAIL
     const profileTwoPassword = process.env.STREAMSPACE_AUTH_BROWSER_SEERR_PROFILE_TWO_PASSWORD
+    const browserFixtureTitle = "Streamspace Browser Disposable Fixture"
     if (![profileOneEmail, profileOnePassword, profileTwoEmail, profileTwoPassword].every(Boolean)) {
       throw new Error("Disposable Seerr browser-link inputs were not provided.")
     }
@@ -556,8 +557,8 @@ async function testSeerrInRootApp(page, profileOneName, profileTwoName) {
       })()`)
     }
     const beforeSearchPosts = page.requestEvents.filter((event) => event.method === 'POST' && /\/seerr\/requests(?:\?|$)/.test(new URL(event.url).pathname)).length
-    await submitSearch("Streamspace Disposable Fixture")
-    await page.waitFor("document.body.innerText.includes('Streamspace Disposable Fixture') && document.body.innerText.includes('Not Requested')", "Profile One's real Seerr search result from local metadata")
+    await submitSearch(browserFixtureTitle)
+    await page.waitFor(`document.body.innerText.includes(${JSON.stringify(browserFixtureTitle)}) && document.body.innerText.includes('Not Requested')`, "Profile One's separate browser-flow Seerr search result from local metadata")
     seerrCheckpoint("profile-one-search")
     const afterSearchPosts = page.requestEvents.filter((event) => event.method === 'POST' && /\/seerr\/requests(?:\?|$)/.test(new URL(event.url).pathname)).length
     if (afterSearchPosts !== beforeSearchPosts) throw new Error("The live Seerr UI submitted a request during search.")
@@ -587,7 +588,7 @@ async function testSeerrInRootApp(page, profileOneName, profileTwoName) {
     seerrCheckpoint("profile-one-request-accepted")
     seerrCheckpoint("profile-one-explicit-request")
     await page.evaluate(`(() => [...document.querySelectorAll('button')].find((candidate) => candidate.textContent?.includes('Refresh requests'))?.click())()`)
-    await page.waitFor("document.body.innerText.includes('Streamspace Disposable Fixture') && document.body.innerText.includes('Pending Approval')", "Profile One's real pending request status")
+    await page.waitFor(`document.body.innerText.includes(${JSON.stringify(browserFixtureTitle)}) && document.body.innerText.includes('Pending Approval')`, "Profile One's real pending request status")
     seerrCheckpoint("profile-one-pending-status")
 
     await selectProfile(page, profileOneName, profileTwoName)
@@ -595,8 +596,8 @@ async function testSeerrInRootApp(page, profileOneName, profileTwoName) {
     await page.waitFor("document.querySelector('[data-section=requests]')?.getAttribute('aria-current') === 'page' && Boolean(document.querySelector('#seerr-title-search'))", "Add to Library after selecting Profile Two")
     await linkProfile(profileTwoEmail, profileTwoPassword, profileTwoName)
     await page.waitFor("document.body.innerText.includes('This Seerr account has no requests yet.')", "Profile Two's separate empty request list")
-    await submitSearch("Streamspace Disposable Fixture")
-    await page.waitFor("document.body.innerText.includes('Streamspace Disposable Fixture') && document.body.innerText.includes('Not Requested')", "Profile Two's independent real Seerr search status")
+    await submitSearch(browserFixtureTitle)
+    await page.waitFor(`document.body.innerText.includes(${JSON.stringify(browserFixtureTitle)}) && document.body.innerText.includes('Not Requested')`, "Profile Two's independent real Seerr search status")
     seerrCheckpoint("profile-two-isolated-status")
     if (page.requestUrls.some((value) => /[?&](?:api_key|token|access_token|session)=/i.test(value))) {
       throw new Error("The browser requested a Seerr URL containing credential-like query parameters.")
