@@ -484,7 +484,7 @@ async function testSeerrInRootApp(page, profileOneName, profileTwoName) {
   if (!refresh) throw new Error("The synthetic request did not expose a status refresh control.")
   await page.waitFor("document.body.innerText.includes('Available') && document.body.innerText.includes('Approved')", "the synthetic queued-to-ready status transition")
   await page.evaluate(`(() => [...document.querySelectorAll('button')].find((candidate) => candidate.textContent?.includes('Refresh requests'))?.click())()`)
-  await page.waitFor("document.body.innerText.includes('Synthetic test fixture — not a real Seerr request.') && document.body.innerText.includes('Synthetic Library Queue Fixture')", "the profile's synthetic request list")
+  await page.waitFor("document.body.innerText.includes('Synthetic test fixture — not a real Seerr request.') && document.body.innerText.includes('Profile A Fixture')", "the profile's synthetic request list")
 
   await selectProfile(page, profileOneName, profileTwoName)
   await page.evaluate("document.querySelector('[data-section=requests]')?.click()")
