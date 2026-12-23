@@ -502,15 +502,22 @@ try {
               expectExisting: true,
             },
             seerrFetch: async (request, init) => {
-              const response = await fetch(request, init)
               const requestUrl = request instanceof Request ? request.url : String(request)
               const path = new URL(requestUrl).pathname
               if (path === "/api/v1/auth/local" || path === "/api/v1/auth/me") {
                 const operation = path.endsWith("/local") ? "login" : "identity"
-                const cookieIssued = response.headers.has("set-cookie")
-                console.log(`SAFE SEERR LINK HTTP: ${operation} status=${response.status} session-cookie-issued=${cookieIssued}`)
+                try {
+                  const response = await fetch(request, init)
+                  const cookieIssued = response.headers.has("set-cookie")
+                  console.log(`SAFE SEERR LINK HTTP: ${operation} status=${response.status} session-cookie-issued=${cookieIssued}`)
+                  return response
+                } catch (error) {
+                  const errorName = error instanceof Error ? error.name : "UnknownError"
+                  console.log(`SAFE SEERR LINK HTTP: ${operation} transport-error=${errorName}`)
+                  throw error
+                }
               }
-              return response
+              return fetch(request, init)
             },
           } : {}),
       })
