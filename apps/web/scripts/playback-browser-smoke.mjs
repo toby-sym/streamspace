@@ -358,7 +358,7 @@ async function testPrivateRootApp(port) {
     await page.evaluate("document.querySelector('[data-section=discover]')?.click()")
     await page.waitFor("document.querySelector('[data-section=discover]')?.getAttribute('aria-current') === 'page'", "the normal Streaming destination")
     await page.evaluate("document.querySelector('[data-section=library]')?.click()")
-    await page.waitFor("document.querySelector('[data-section=library]')?.getAttribute('aria-current') === 'page' && document.querySelector('#jellyfin-library-heading')", "the real Library destination")
+    await page.waitFor("document.querySelector('[data-section=library]')?.getAttribute('aria-current') === 'page' && Boolean(document.querySelector('#jellyfin-library-heading'))", "the real Library destination")
     await page.waitFor("document.body.innerText.includes('Profile A Fixture')", "the mapped synthetic Jellyfin title in the real Library")
 
     const play = await page.evaluate(`(() => {
