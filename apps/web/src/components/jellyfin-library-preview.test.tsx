@@ -178,6 +178,10 @@ describe("Jellyfin library preview", () => {
       video.dispatchEvent(new Event("ended"))
       await new Promise((resolve) => setTimeout(resolve, 0))
     })
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      if (!host.textContent?.includes("Continue Watching") && host.textContent?.includes("Completed")) break
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 10)))
+    }
     expect(host.textContent).not.toContain("Continue Watching")
     expect(host.textContent).toContain("Completed")
   })

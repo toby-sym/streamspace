@@ -1,5 +1,6 @@
-import { parseTrustedHttpUrl } from "../url-security.js"
+import { parseSeerrUrl } from "./url.js"
 import type { SeerrAvailability, SeerrRequestStatus } from "./client.js"
+import type { SeerrProfileSearch } from "./client.js"
 
 /** A minimal, allowlisted view of one user's own Seerr requests. */
 export interface SeerrOwnRequest {
@@ -74,8 +75,9 @@ export class SeerrSessionReadClient {
     baseUrl: string,
     private readonly sessionForProfile: SeerrProfileSessionResolver,
     private readonly fetchImpl: SeerrSessionFetch = fetch,
+    allowPrivateComposeHttp = false,
   ) {
-    this.baseUrl = parseTrustedHttpUrl(baseUrl, "Seerr URL")
+    this.baseUrl = parseSeerrUrl(baseUrl, allowPrivateComposeHttp)
     this.baseUrl.pathname = `${this.baseUrl.pathname.replace(/\/$/, "")}/`
     this.baseUrl.search = ""
     this.baseUrl.hash = ""
@@ -158,6 +160,81 @@ export class SeerrSessionReadClient {
       requests,
       hasMore: pages > 1 || response.body.results.length > 20,
     }
+  }
+
+  /** Search and request status through this profile's own Seerr session. */
+  async searchForProfile(
+    profileId: string,
+    query: string,
+  ): Promise<SeerrProfileSearch | { state: Exclude<SeerrConnectionState, "ready-for-read"> }> {
+    const normalizedQuery = query.trim()
+    if (!normalizedQuery || normalizedQuery.length > 100) {
+      throw new Error("Seerr search query must be between 1 and 100 characters")
+    }
+    const checked = await this.checkedSession(profileId)
+    if (checked.state !== "ready-for-read") return { state: checked.state }
+
+    const searchUrl = new URL("api/v1/search", this.baseUrl)
+    searchUrl.searchParams.set("query", normalizedQuery)
+    searchUrl.searchParams.set("page", "1")
+    // Seerr validates the raw query string before URL decoding and rejects '+'.
+    // Encode spaces as %20 so ordinary multi-word title searches are accepted.
+    searchUrl.search = searchUrl.search.replace(/\+/g, "%20")
+    const requestsUrl = new URL("api/v1/request", this.baseUrl)
+    requestsUrl.searchParams.set("take", "100")
+    requestsUrl.searchParams.set("skip", "0")
+    requestsUrl.searchParams.set("filter", "all")
+    const [searchResponse, requestsResponse] = await Promise.all([
+      this.fetchJson(searchUrl, checked.grant.sessionCookie),
+      this.fetchJson(requestsUrl, checked.grant.sessionCookie),
+    ])
+    if (searchResponse.status === 401 || requestsResponse.status === 401) return { state: "session-expired" }
+    if (searchResponse.status === 403 || requestsResponse.status === 403) return { state: "no-request-permission" }
+    if (requestsResponse.status === 401) return { state: "session-expired" }
+    const searchBody = searchResponse.body
+    const requestBody = requestsResponse.body
+    if (!isObject(searchBody) || !Array.isArray(searchBody.results) || !isObject(requestBody) || !Array.isArray(requestBody.results)) {
+      throw new Error("Seerr returned an invalid search response")
+    }
+
+    const rawResults = searchBody.results
+    const statuses = new Map<string, SeerrRequestStatus[]>()
+    for (const value of requestBody.results) {
+      if (!isObject(value) || !isObject(value.media)) continue
+      const id = value.media.tmdbId
+      const type = seerrType(value.type) ?? seerrType(value.media.mediaType)
+      if (!positiveInteger(id)) continue
+      const key = type ? `${type}:${id}` : `unknown:${id}`
+      statuses.set(key, [...(statuses.get(key) ?? []), requestStatus(value.status)])
+    }
+    const pageInfo = isObject(requestBody.pageInfo) ? requestBody.pageInfo : undefined
+    const requestPages = pageInfo && typeof pageInfo.pages === "number" && Number.isFinite(pageInfo.pages)
+      ? pageInfo.pages
+      : 1
+    const totalResults = typeof searchBody.totalResults === "number" && Number.isFinite(searchBody.totalResults)
+      ? Math.max(0, searchBody.totalResults)
+      : rawResults.length
+    const items = rawResults.slice(0, 20).flatMap((value) => {
+      if (!isObject(value) || !positiveInteger(value.id)) return []
+      const type = seerrType(value.mediaType)
+      const title = nonEmptyString(value.title) ? value.title : value.name
+      if (!type || !nonEmptyString(title)) return []
+      const mediaInfo = isObject(value.mediaInfo) ? value.mediaInfo : undefined
+      const candidates = statuses.get(`${type}:${value.id}`) ?? statuses.get(`unknown:${value.id}`)
+      const uniqueStatuses = candidates ? [...new Set(candidates)] : []
+      const requestState = uniqueStatuses.length === 1
+        ? uniqueStatuses[0] ?? "unknown"
+        : uniqueStatuses.length > 1 || requestPages > 1 ? "unknown" as const : "not-requested" as const
+      return [{
+        id: value.id,
+        type,
+        title: title.trim().slice(0, 300),
+        ...(nonEmptyString(value.overview) ? { overview: value.overview.trim().slice(0, 500) } : {}),
+        availability: availability(mediaInfo?.status),
+        requestStatus: requestState,
+      }]
+    })
+    return { state: "ready", items, hasMore: totalResults > 20 }
   }
 
   private async checkedSession(profileId: string): Promise<CheckedSession> {

@@ -117,6 +117,35 @@ describe("configuration", () => {
     expect(rejectedPublicHttp.jellyfinSetupIssue).toBe("invalid")
   })
 
+  it("keeps Seerr profile requests disabled by default and validates the private service opt-in", () => {
+    expect(loadConfig(valid).seerr).toBeUndefined()
+    expect(loadConfig(valid).seerrSetupIssue).toBeUndefined()
+    const partial = loadConfig({ ...valid, STREAMSPACE_SEERR_REQUESTS_ENABLED: "true" })
+    expect(partial.seerr).toBeUndefined()
+    expect(partial.seerrSetupIssue).toBe("incomplete")
+
+    const enabled = loadConfig({
+      ...valid,
+      STREAMSPACE_SEERR_URL: "http://seerr:5055",
+      STREAMSPACE_SEERR_REQUESTS_ENABLED: "true",
+      STREAMSPACE_SEERR_ALLOW_PRIVATE_COMPOSE_HTTP: "true",
+    })
+    expect(enabled.seerr).toEqual({ url: "http://seerr:5055", allowPrivateComposeHttp: true })
+
+    const rejectedPublicHttp = loadConfig({
+      ...valid,
+      STREAMSPACE_SEERR_URL: "http://seerr.example.test:5055",
+      STREAMSPACE_SEERR_REQUESTS_ENABLED: "true",
+      STREAMSPACE_SEERR_ALLOW_PRIVATE_COMPOSE_HTTP: "true",
+    })
+    expect(rejectedPublicHttp.seerr).toBeUndefined()
+    expect(rejectedPublicHttp.seerrSetupIssue).toBe("invalid")
+
+    const invalidBoolean = loadConfig({ ...valid, STREAMSPACE_SEERR_REQUESTS_ENABLED: "yes" })
+    expect(invalidBoolean.seerr).toBeUndefined()
+    expect(invalidBoolean.seerrSetupIssue).toBe("invalid")
+  })
+
   it("rejects public HTTP origins in production", () => {
     expect(() =>
       loadConfig({
