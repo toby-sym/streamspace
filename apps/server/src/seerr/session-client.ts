@@ -177,6 +177,9 @@ export class SeerrSessionReadClient {
     const searchUrl = new URL("api/v1/search", this.baseUrl)
     searchUrl.searchParams.set("query", normalizedQuery)
     searchUrl.searchParams.set("page", "1")
+    // Seerr validates the raw query string before URL decoding and rejects '+'.
+    // Encode spaces as %20 so ordinary multi-word title searches are accepted.
+    searchUrl.search = searchUrl.search.replace(/\+/g, "%20")
     const requestsUrl = new URL("api/v1/request", this.baseUrl)
     requestsUrl.searchParams.set("take", "100")
     requestsUrl.searchParams.set("skip", "0")

@@ -5,6 +5,37 @@ const cookie = "connect.sid=fixture-private-session-cookie"
 const userId = "seerr-user-private-a"
 
 describe("Seerr per-profile session read client", () => {
+  it("encodes spaces in title queries the way Seerr's raw query validator accepts", async () => {
+    const calls: URL[] = []
+    const client = new SeerrSessionReadClient(
+      "https://seerr.example.test",
+      async () => ({ userId, sessionCookie: cookie }),
+      async (input) => {
+        const url = new URL(String(input))
+        calls.push(url)
+        if (url.pathname.endsWith("/auth/me")) {
+          return new Response(JSON.stringify({ id: userId, permissions: 32 }))
+        }
+        if (url.pathname.endsWith("/search")) {
+          return new Response(JSON.stringify({ totalResults: 1, results: [{
+            id: 731577,
+            mediaType: "movie",
+            title: "Streamspace Disposable Fixture",
+          }] }))
+        }
+        return new Response(JSON.stringify({ pageInfo: { pages: 1 }, results: [] }))
+      },
+    )
+
+    await expect(client.searchForProfile("profile-a", "Streamspace Disposable Fixture")).resolves.toMatchObject({
+      state: "ready",
+      items: [{ id: 731577, title: "Streamspace Disposable Fixture" }],
+    })
+    const search = calls.find((url) => url.pathname.endsWith("/search"))
+    expect(search?.search).toBe("?query=Streamspace%20Disposable%20Fixture&page=1")
+    expect(search?.search).not.toContain("+")
+  })
+
   it("checks the mapped session and returns only allowlisted own-request fields", async () => {
     const calls: Array<{ url: URL; init?: RequestInit }> = []
     const client = new SeerrSessionReadClient(
