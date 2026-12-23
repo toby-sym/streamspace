@@ -221,7 +221,7 @@ try {
   if (useLibraryUi) {
     await page.evaluate("document.querySelector('video').pause()")
     const progressUrl = (id) => `/private/jellyfin/${encodeURIComponent(id)}/${encodeURIComponent(itemId)}/progress`
-    const savedA = await page.waitFor(`(async () => {
+    await page.waitFor(`(async () => {
       const response = await fetch(${JSON.stringify(progressUrl(profileId))}, { credentials: 'include' })
       const data = await response.json().catch(() => ({}))
       return response.ok && data.item && data.item.positionMs >= 9500 ? data.item.positionMs : 0
