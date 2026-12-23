@@ -238,6 +238,38 @@ try {
   const app = Fastify()
   await app.register(sensible)
   const inboundRequests: Array<{ url: string; hasCookie: boolean }> = []
+  const linkTrace: string[] = []
+  const observedLinkFetch: typeof fetch = async (request, init) => {
+    const url = new URL(request instanceof Request ? request.url : String(request))
+    const path = url.pathname === "/api/v1/auth/local"
+      ? "auth-local"
+      : url.pathname === "/api/v1/auth/me"
+        ? "auth-me"
+        : "other"
+    try {
+      const response = await fetch(request, init)
+      if (path === "auth-local") {
+        const cookieHeaders = typeof response.headers.getSetCookie === "function"
+          ? response.headers.getSetCookie()
+          : [response.headers.get("set-cookie") ?? ""]
+        linkTrace.push(`auth-local:${response.status}:session-cookie=${cookieHeaders.some((value) => /(?:^|[,;]\s*)connect\.sid=/i.test(value)) ? "yes" : "no"}`)
+      } else if (path === "auth-me") {
+        const body = await response.clone().json().catch(() => null) as Record<string, unknown> | null
+        const validId = typeof body?.id === "string" || (typeof body?.id === "number" && Number.isSafeInteger(body.id))
+        const validPermissions = typeof body?.permissions === "number" && Number.isSafeInteger(body.permissions)
+        linkTrace.push(`auth-me:${response.status}:identity=${validId ? "valid" : "invalid"}:permissions=${validPermissions ? "number" : "missing"}:admin=${validPermissions && ((body!.permissions as number) & 2) !== 0 ? "yes" : "no"}`)
+      } else {
+        linkTrace.push(`unexpected-path:${response.status}`)
+      }
+      return response
+    } catch {
+      linkTrace.push(`${path}:transport-error`)
+      throw new Error("Disposable Seerr link fetch failed")
+    }
+  }
+  const sessionLink = input.linkCredentials
+    ? new SeerrSessionLinkClient(input.baseUrl, store, observedLinkFetch)
+    : undefined
   app.addHook("onRequest", async (request) => {
     inboundRequests.push({ url: request.url, hasCookie: Boolean(request.headers.cookie) })
   })
@@ -245,7 +277,7 @@ try {
     auth,
     db: database.db,
     seerrSessionRead: client,
-    ...(input.linkCredentials ? { seerrSessionLink: new SeerrSessionLinkClient(input.baseUrl, store) } : {}),
+    ...(sessionLink ? { seerrSessionLink: sessionLink } : {}),
   } as RouteContext)
   if (allowSyntheticRequest) registerSeerrRoutes(app, {
     auth,
@@ -282,7 +314,7 @@ try {
       if (linked.statusCode !== 200 || linked.json().state !== "linked") {
         const state = linked.json<{ state?: unknown }>().state
         const safeState = typeof state === "string" && /^[a-z-]{1,48}$/.test(state) ? state : "unknown"
-        stage = `profile link response status=${linked.statusCode} state=${safeState}`
+        stage = `profile link response status=${linked.statusCode} state=${safeState} trace=${linkTrace.join(",") || "no-upstream-call"}`
         throw new Error(`Owned Streamspace profile link returned status=${linked.statusCode} state=${safeState}`)
       }
       if (linked.body.includes(credentials.password) || linked.body.includes(credentials.email)) {
