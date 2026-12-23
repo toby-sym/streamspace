@@ -11,6 +11,8 @@ import { createDatabase } from "../src/db/index.js"
 import { householdMembers, households, profiles, seerrProfileSessions, users } from "../src/db/schema.js"
 import type { RouteContext } from "../src/route-modules/context.js"
 import { registerSeerrSessionRoutes } from "../src/route-modules/seerr-session-routes.js"
+import { registerSeerrRequestRoutes } from "../src/route-modules/seerr-request-routes.js"
+import { SeerrSessionRequestBoundary } from "../src/seerr/request-boundary.js"
 import { SeerrSessionReadClient } from "../src/seerr/session-client.js"
 import { SeerrProfileSessionStore } from "../src/seerr/session-store.js"
 
@@ -25,6 +27,8 @@ interface Input {
   container: string
   probeContainer: string
   grants: GrantInput[]
+  /** Test-only fixed synthetic movie ID, passed only by the disposable smoke. */
+  requestFixtureMediaId?: number
 }
 
 async function readInput(): Promise<Input> {
@@ -40,7 +44,8 @@ async function readInput(): Promise<Input> {
     typeof input.probeContainer !== "string" ||
     !/^streamspace-seerr-probe-[a-f0-9]{8}$/.test(input.probeContainer) ||
     !Array.isArray(input.grants) ||
-    input.grants.length !== 4
+    input.grants.length !== 4 ||
+    (input.requestFixtureMediaId !== undefined && input.requestFixtureMediaId !== 731577)
   ) {
     throw new Error("Invalid disposable route-smoke input")
   }
@@ -51,7 +56,7 @@ const input = await readInput()
 let postgres: StartedPostgreSqlContainer | undefined
 let database: ReturnType<typeof createDatabase> | undefined
 const apps: Array<Awaited<ReturnType<typeof Fastify>>> = []
-const routeFetches: Array<{ path: string; cookie: string | null; status: number | null }> = []
+const routeFetches: Array<{ path: string; method: string; cookie: string | null; status: number | null }> = []
 let stage = "PostgreSQL startup"
 
 function docker(action: "stop" | "start"): void {
@@ -162,10 +167,19 @@ try {
   database = createDatabase(postgres.getConnectionUri())
   store = new SeerrProfileSessionStore(database.db, encryptionKey, { enabled: true })
   const resolver = store.createResolver()
+  const allowSyntheticRequest = input.requestFixtureMediaId === 731577
   const upstreamFetch: typeof fetch = async (request, init) => {
     const url = new URL(String(request))
     const cookie = new Headers(init?.headers).get("cookie")
-    if (init?.method !== "GET") throw new Error("Disposable route smoke permits GET only")
+    const method = init?.method ?? "GET"
+    const requestBody = typeof init?.body === "string" ? JSON.parse(init.body) as unknown : undefined
+    if (
+      method !== "GET" &&
+      !(allowSyntheticRequest && method === "POST" && url.pathname === "/api/v1/request" &&
+        JSON.stringify(requestBody) === JSON.stringify({ mediaType: "movie", mediaId: 731577 }))
+    ) {
+      throw new Error("Disposable route smoke permits only the fixed synthetic request")
+    }
     try {
       const raw = execFileSync(
         "docker",
@@ -175,10 +189,10 @@ try {
           input.probeContainer,
           "node",
           "-e",
-          "let text='';for await(const part of process.stdin)text+=part;const input=JSON.parse(text);fetch(new URL(input.path,'http://seerr:5055'),{headers:{accept:'application/json',...(input.cookie?{cookie:input.cookie}:{})},redirect:'error',signal:AbortSignal.timeout(8000)}).then(async response=>{const body=await response.text();if(body.length>1048576)throw new Error('response too large');process.stdout.write(JSON.stringify({status:response.status,body}))}).catch(()=>{process.stdout.write(JSON.stringify({transportError:true}));process.exitCode=2})",
+          "let text='';for await(const part of process.stdin)text+=part;const input=JSON.parse(text);fetch(new URL(input.path,'http://seerr:5055'),{method:input.method,headers:{accept:'application/json',...(input.cookie?{cookie:input.cookie}:{}),...(input.body?{'content-type':'application/json'}:{})},...(input.body?{body:JSON.stringify(input.body)}:{}),redirect:'error',signal:AbortSignal.timeout(8000)}).then(async response=>{const body=await response.text();if(body.length>1048576)throw new Error('response too large');process.stdout.write(JSON.stringify({status:response.status,body}))}).catch(()=>{process.stdout.write(JSON.stringify({transportError:true}));process.exitCode=2})",
         ],
         {
-          input: JSON.stringify({ path: url.pathname + url.search, cookie }),
+          input: JSON.stringify({ path: url.pathname + url.search, method, body: requestBody, cookie }),
           encoding: "utf8",
           timeout: 12_000,
           stdio: ["pipe", "pipe", "ignore"],
@@ -188,10 +202,10 @@ try {
       if (result.transportError || typeof result.status !== "number" || typeof result.body !== "string") {
         throw new Error("Disposable Seerr network probe failed")
       }
-      routeFetches.push({ path: url.pathname, cookie, status: result.status })
+      routeFetches.push({ path: url.pathname, method, cookie, status: result.status })
       return new Response(result.body, { status: result.status, headers: { "content-type": "application/json" } })
     } catch {
-      routeFetches.push({ path: url.pathname, cookie, status: null })
+      routeFetches.push({ path: url.pathname, method, cookie, status: null })
       throw new Error("Disposable Seerr upstream request failed")
     }
   }
@@ -206,6 +220,11 @@ try {
     auth,
     db: database.db,
     seerrSessionRead: client,
+  } as RouteContext)
+  if (allowSyntheticRequest) registerSeerrRequestRoutes(app, {
+    auth,
+    db: database.db,
+    seerrRequest: new SeerrSessionRequestBoundary(input.baseUrl, resolver, true, upstreamFetch),
   } as RouteContext)
   apps.push(app)
 
@@ -252,6 +271,61 @@ try {
         throw new Error("Seerr session material appeared in a Streamspace response")
       }
     }
+  }
+
+  if (allowSyntheticRequest) {
+    stage = "profile A synthetic Seerr request submission"
+    const submit = await app.inject({
+      method: "POST",
+      url: `/v1/profiles/${profileIds.first}/seerr/requests`,
+      headers: { authorization: "Bearer disposable-streamspace-login" },
+      payload: { mediaId: input.requestFixtureMediaId, mediaType: "movie" },
+    })
+    if (submit.statusCode !== 200 || submit.json().state !== "submitted") {
+      throw new Error("Mapped profile did not submit the fixed synthetic Seerr request")
+    }
+    for (const grant of input.grants) {
+      if (submit.body.includes(grant.sessionCookie) || submit.body.includes(grant.userId)) {
+        throw new Error("Seerr session material appeared in the synthetic request response")
+      }
+    }
+
+    stage = "profile A request status after submission"
+    const submittedStatus = await browserRequest(profileIds.first)
+    if (
+      submittedStatus.statusCode !== 200 ||
+      submittedStatus.json().state !== "ready-for-read" ||
+      !submittedStatus.json().requests.some((request: { title?: string; requestStatus?: string }) =>
+        request.title === "Streamspace Disposable Fixture" && request.requestStatus === "pending-approval")
+    ) {
+      throw new Error("Seerr did not return the mapped profile's own pending synthetic request")
+    }
+
+    stage = "profile B request isolation after profile A submission"
+    const otherProfileStatus = await browserRequest(profileIds.second)
+    if (
+      otherProfileStatus.statusCode !== 200 ||
+      otherProfileStatus.json().state !== "ready-for-read" ||
+      otherProfileStatus.json().requests.length !== 0
+    ) {
+      throw new Error("A second Seerr profile saw a request made by the first profile")
+    }
+
+    stage = "Seerr duplicate request handling without retry"
+    const duplicate = await app.inject({
+      method: "POST",
+      url: `/v1/profiles/${profileIds.first}/seerr/requests`,
+      headers: { authorization: "Bearer disposable-streamspace-login" },
+      payload: { mediaId: input.requestFixtureMediaId, mediaType: "movie" },
+    })
+    if (duplicate.statusCode !== 200 || duplicate.json().state !== "duplicate") {
+      throw new Error("Seerr duplicate was not safely surfaced to Streamspace")
+    }
+    const writeAttempts = routeFetches.filter(({ path, method, status }) => path === "/api/v1/request" && method === "POST" && status !== null)
+    if (writeAttempts.length !== 2 || writeAttempts.some(({ cookie }) => !cookie)) {
+      throw new Error("Synthetic request path retried or lost the mapped user session")
+    }
+    console.log("PASS: real pinned Seerr accepted one local-metadata synthetic request for the mapped profile, showed only that profile's pending status, kept the other profile empty, and returned duplicate on the single explicit repeat.")
   }
 
   stage = "profile mismatch, expiry, unlink, and ownership denial"
