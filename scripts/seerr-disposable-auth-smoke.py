@@ -459,6 +459,9 @@ def run_session_route_smoke(
         )
         detail = f" during {safe_stage}" if safe_stage else ""
         checkpoints = {
+            "root-sign-in-form-ready",
+            "root-sign-in-submitted",
+            "root-sign-in-complete",
             "root-profile-ready",
             "add-to-library-open",
             "profile-one-form-ready",

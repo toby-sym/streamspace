@@ -356,6 +356,10 @@ async function testJellyfinBackedSource(port) {
 }
 
 async function testPrivateRootApp(port) {
+  const seerrLive = process.env.STREAMSPACE_AUTH_BROWSER_SEERR_MODE === "live"
+  const seerrCheckpoint = (label) => {
+    if (seerrLive) console.log(`SAFE SEERR BROWSER CHECKPOINT: ${label}`)
+  }
   const page = await openPage(
     port,
     `${origin}/`,
@@ -364,6 +368,7 @@ async function testPrivateRootApp(port) {
   )
   try {
     await page.waitFor("Boolean(document.querySelector('#auth-email') && document.querySelector('#auth-password') && !document.querySelector('#auth-email').disabled)", "the ready Streamspace sign-in form")
+    seerrCheckpoint("root-sign-in-form-ready")
     const email = process.env.STREAMSPACE_AUTH_BROWSER_EMAIL
     const password = process.env.STREAMSPACE_AUTH_BROWSER_PASSWORD
     if (!email || !password) throw new Error("Disposable root-app sign-in inputs were not provided.")
@@ -379,8 +384,10 @@ async function testPrivateRootApp(port) {
       set('#auth-password', ${JSON.stringify(password)})
       document.querySelector('form')?.requestSubmit()
     })()`)
+    seerrCheckpoint("root-sign-in-submitted")
     await page.waitFor("Boolean(document.querySelector('[data-section=library]') && !document.querySelector('#auth-email'))", "the authenticated Streamspace root app", 20_000)
     console.log("PASS root app sign-in: real Streamspace entry accepted the disposable Better Auth account.")
+    seerrCheckpoint("root-sign-in-complete")
 
     const initialProfile = await page.evaluate("document.querySelector('[aria-label^=\"Switch profile, current profile\"]')?.getAttribute('aria-label')")
     const profileOneName = "Fixture Profile"
