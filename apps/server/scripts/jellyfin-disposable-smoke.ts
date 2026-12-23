@@ -26,6 +26,7 @@ import { PrivateJellyfinPlaybackAdapter, registerPrivateJellyfinPlaybackRoutes }
 import { registerJellyfinRoutes } from "../src/route-modules/jellyfin-routes.js"
 import { canAccessProfile, requireUser } from "../src/route-modules/helpers.js"
 import { startPrivateIngress } from "../src/private-ingress.js"
+import { runPrivateRootAppSmoke } from "./jellyfin-private-root-app-smoke.js"
 
 const image = "docker.io/jellyfin/jellyfin:12.4@sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771"
 const minimumAvailableBytes = 8 * 1024 ** 3
@@ -768,7 +769,8 @@ try {
         jellyfinOrigin: baseUrl,
         libraryId: folderA,
         grantForProfile: async (profileId) => profileGrants.get(profileId) ?? null,
-        isActiveProfile: async (sessionId, profileId) => activeProfileBySession.get(sessionId) === profileId,
+        isAuthorizedSessionProfile: async (sessionId, userId, profileId) =>
+          userId === ownerId && activeProfileBySession.get(sessionId) === profileId,
         fetchImpl: async (input, init) => {
           const url = new URL(input instanceof Request ? input.url : String(input))
           if (url.pathname.endsWith("/stream") && init?.method === "GET") {
@@ -1254,6 +1256,23 @@ try {
         STREAMSPACE_PLAYBACK_SMOKE_PROFILE_TWO_ID: profileTwoId,
       },
     )
+
+    if (process.env.STREAMSPACE_PRIVATE_ROOT_APP_SMOKE === "1") {
+      const sharedLibraryProfile = await createRestrictedUser("streamspace-root-app-profile-two", folderA)
+      await runPrivateRootAppSmoke({
+        db: progressDatabase.db,
+        databaseUrl: postgresContainer.getConnectionUri(),
+        profileOneId,
+        profileTwoId,
+        ownerId,
+        email: "jellyfin-browser-smoke@example.test",
+        jellyfinOrigin: baseUrl,
+        jellyfinLibraryId: folderA,
+        profileOneGrant: { userId: profileA.id, accessToken: profileA.token },
+        profileTwoGrant: { userId: sharedLibraryProfile.id, accessToken: sharedLibraryProfile.token },
+        itemId: movieA.id.slice("jellyfin:".length),
+      })
+    }
 
     const savedProgress = await progressDatabase.db.select().from(watchProgress)
     const firstProfilePosition = savedProgress.find((row) => row.profileId === profileOneId && row.videoId === "local-playback-smoke-episode")?.positionMs
