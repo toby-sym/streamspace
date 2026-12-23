@@ -1117,7 +1117,6 @@ def main() -> None:
             )
     except Exception:
         print(f"Sanitized Seerr smoke stopped at stage: {stage}")
-    except Exception:
         for container in (seerr, probe):
             if container in containers:
                 sanitized_startup_diagnostics(container)
