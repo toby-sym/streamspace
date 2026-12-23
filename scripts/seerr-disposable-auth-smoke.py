@@ -691,6 +691,22 @@ def start_arr_service(
     return f"http://{service['alias']}:{service['port']}", config_dir, library_dir
 
 
+def verify_arr_metadata_fixture(container: str) -> None:
+    """Prove an Arr container can reach the private HTTPS metadata fixture."""
+    result = subprocess.run(
+        [
+            "docker", "exec", container, "sh", "-lc",
+            "curl --silent --show-error --fail --output /dev/null --write-out '%{http_code}' https://api.themoviedb.org/3/movie/731578",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=15,
+        check=False,
+    )
+    if result.returncode != 0 or result.stdout.strip() != "200":
+        raise RuntimeError("Disposable Arr service could not reach the trusted local HTTPS metadata fixture")
+
+
 def verify_local_radarr_import(
     probe: str,
     service: dict[str, Any],
@@ -1038,6 +1054,8 @@ def main() -> None:
                     container_ip(probe, internal) if local_metadata_write else None,
                 )
                 wait_for_arr(probe, arr_url, service["name"])
+                if local_metadata_write:
+                    verify_arr_metadata_fixture(container)
                 docker("stop", container)
                 api_key = secure_arr_config(config_dir / "config.xml")
                 docker("start", container)
@@ -1076,6 +1094,8 @@ def main() -> None:
                 download_clients = probe_json(probe, service_url, "/api/v3/downloadclient", service_key)
                 if indexers != [] or download_clients != []:
                     raise RuntimeError(f"Disposable {configured_service['name']} unexpectedly has indexers or download clients")
+            assert metadata_log is not None
+            metadata_log.write_text("", encoding="utf-8")
             radarr = next((entry for entry in arr_services if entry[0]["slug"] == "radarr"), None)
             if not radarr:
                 raise RuntimeError("Disposable Seerr import proof has no configured Radarr instance")
