@@ -72,6 +72,9 @@ class DevToolsPage {
   requestUrls = []
   requestEvents = []
   responseEvents = []
+  runtimeExceptions = []
+  failedRequests = []
+  requestById = new Map()
 
   constructor(socket) {
     this.socket = socket
@@ -79,6 +82,7 @@ class DevToolsPage {
       const message = JSON.parse(event.data)
       if (message.method === "Network.requestWillBeSent") {
         this.requestUrls.push(message.params.request.url)
+        this.requestById.set(message.params.requestId, message.params.request.url)
         this.requestEvents.push({ method: message.params.request.method, url: message.params.request.url })
       }
       if (message.method === "Network.responseReceived") {
@@ -87,6 +91,23 @@ class DevToolsPage {
           url: message.params.response.url,
           headers: message.params.response.headers,
         })
+      }
+      if (message.method === "Runtime.exceptionThrown") {
+        const exception = message.params.exceptionDetails
+        this.runtimeExceptions.push({
+          text: String(exception?.text ?? "Browser runtime exception").slice(0, 160),
+          url: exception?.url ? safePageUrl(exception.url) : undefined,
+        })
+        this.runtimeExceptions = this.runtimeExceptions.slice(-5)
+      }
+      if (message.method === "Network.loadingFailed") {
+        const url = this.requestById.get(message.params.requestId)
+        this.failedRequests.push({
+          url: url ? safePageUrl(url) : "unknown request",
+          error: String(message.params.errorText ?? "request failed").slice(0, 100),
+        })
+        this.failedRequests = this.failedRequests.slice(-5)
+        this.requestById.delete(message.params.requestId)
       }
       if (message.id === undefined) return
       const pending = this.pending.get(message.id)
@@ -130,11 +151,26 @@ class DevToolsPage {
       if (ready) return ready
       await new Promise((resolve) => setTimeout(resolve, 200))
     }
-    throw new Error(`Timed out waiting for ${label}.`)
+    let pageState = "unavailable"
+    try {
+      pageState = await this.evaluate(`JSON.stringify({ url: location.origin + location.pathname, title: document.title, readyState: document.readyState, bodyText: (document.body?.innerText ?? '').slice(0, 180), searchInput: Boolean(document.querySelector('input[aria-label="Search or paste a link"]')) })`)
+    } catch {
+      // Keep the original timeout as the primary failure if the page disappeared.
+    }
+    throw new Error(`Timed out waiting for ${label}. Page state: ${pageState}. Recent browser exceptions: ${JSON.stringify(this.runtimeExceptions)}. Recent failed requests: ${JSON.stringify(this.failedRequests)}.`)
   }
 
   async close() {
     this.socket.close()
+  }
+}
+
+function safePageUrl(value) {
+  try {
+    const url = new URL(value)
+    return url.origin
+  } catch {
+    return "invalid URL"
   }
 }
 
