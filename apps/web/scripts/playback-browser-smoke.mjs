@@ -492,6 +492,7 @@ async function testSeerrInRootApp(page, profileOneName, profileTwoName) {
   const profileOneId = process.env.STREAMSPACE_AUTH_BROWSER_PROFILE_ID
   const profileTwoId = process.env.STREAMSPACE_AUTH_BROWSER_SECOND_PROFILE_ID
   const live = process.env.STREAMSPACE_AUTH_BROWSER_SEERR_MODE === "live"
+  const seerrCheckpoint = (label) => console.log(`SAFE SEERR BROWSER CHECKPOINT: ${label}`)
   await page.evaluate("document.querySelector('[data-section=requests]')?.click()")
   await page.waitFor("document.querySelector('[data-section=requests]')?.getAttribute('aria-current') === 'page' && Boolean(document.querySelector('#seerr-title-search'))", "the real Add to Library destination")
   if (live) {
@@ -522,6 +523,7 @@ async function testSeerrInRootApp(page, profileOneName, profileTwoName) {
       throw new Error("Disposable Seerr browser-link inputs were not provided.")
     }
     await linkProfile(profileOneEmail, profileOnePassword, profileOneName)
+    seerrCheckpoint("profile-one-link")
     await page.waitFor("document.body.innerText.includes('This Seerr account has no requests yet.')", "Profile One's own empty request list")
     const submitSearch = async (query) => {
       await page.evaluate(`(() => {
@@ -535,6 +537,7 @@ async function testSeerrInRootApp(page, profileOneName, profileTwoName) {
     const beforeSearchPosts = page.requestEvents.filter((event) => event.method === 'POST' && /\/seerr\/requests(?:\?|$)/.test(new URL(event.url).pathname)).length
     await submitSearch("Streamspace Disposable Fixture")
     await page.waitFor("document.body.innerText.includes('Streamspace Disposable Fixture') && document.body.innerText.includes('Not Requested')", "Profile One's real Seerr search result from local metadata")
+    seerrCheckpoint("profile-one-search")
     const afterSearchPosts = page.requestEvents.filter((event) => event.method === 'POST' && /\/seerr\/requests(?:\?|$)/.test(new URL(event.url).pathname)).length
     if (afterSearchPosts !== beforeSearchPosts) throw new Error("The live Seerr UI submitted a request during search.")
     const review = await page.evaluate(`(() => { const button = [...document.querySelectorAll('button')].find((candidate) => candidate.textContent?.includes('Review request')); if (!button) return false; button.click(); return true })()`)
@@ -542,8 +545,10 @@ async function testSeerrInRootApp(page, profileOneName, profileTwoName) {
     await page.waitFor("document.querySelector('#seerr-confirm-request') && document.body.innerText.includes('This sends one request to Seerr')", "explicit request confirmation")
     await page.evaluate(`(() => [...document.querySelectorAll('button')].find((candidate) => candidate.textContent?.trim() === 'Submit request')?.click())()`)
     await page.waitFor("document.body.innerText.includes('Seerr accepted the request')", "the actual disposable Seerr submission")
+    seerrCheckpoint("profile-one-explicit-request")
     await page.evaluate(`(() => [...document.querySelectorAll('button')].find((candidate) => candidate.textContent?.includes('Refresh requests'))?.click())()`)
     await page.waitFor("document.body.innerText.includes('Streamspace Disposable Fixture') && document.body.innerText.includes('Pending Approval')", "Profile One's real pending request status")
+    seerrCheckpoint("profile-one-pending-status")
 
     await selectProfile(page, profileOneName, profileTwoName)
     await page.evaluate("document.querySelector('[data-section=requests]')?.click()")
@@ -552,6 +557,7 @@ async function testSeerrInRootApp(page, profileOneName, profileTwoName) {
     await page.waitFor("document.body.innerText.includes('This Seerr account has no requests yet.')", "Profile Two's separate empty request list")
     await submitSearch("Streamspace Disposable Fixture")
     await page.waitFor("document.body.innerText.includes('Streamspace Disposable Fixture') && document.body.innerText.includes('Not Requested')", "Profile Two's independent real Seerr search status")
+    seerrCheckpoint("profile-two-isolated-status")
     if (page.requestUrls.some((value) => /[?&](?:api_key|token|access_token|session)=/i.test(value))) {
       throw new Error("The browser requested a Seerr URL containing credential-like query parameters.")
     }

@@ -458,6 +458,21 @@ def run_session_route_smoke(
             None,
         )
         detail = f" during {safe_stage}" if safe_stage else ""
+        checkpoints = {
+            "profile-one-link",
+            "profile-one-search",
+            "profile-one-explicit-request",
+            "profile-one-pending-status",
+            "profile-two-isolated-status",
+        }
+        completed = [
+            line.removeprefix("SAFE SEERR BROWSER CHECKPOINT: ")
+            for line in result.stdout.splitlines()
+            if line.startswith("SAFE SEERR BROWSER CHECKPOINT: ")
+            and line.removeprefix("SAFE SEERR BROWSER CHECKPOINT: ") in checkpoints
+        ]
+        if completed:
+            print("Sanitized real-browser Seerr checkpoints passed: " + ", ".join(completed))
         raise RuntimeError(f"Disposable Seerr-to-Streamspace session route smoke failed{detail}")
     print(result.stdout.strip())
 
