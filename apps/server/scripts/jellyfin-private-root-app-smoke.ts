@@ -97,7 +97,7 @@ export async function runPrivateRootAppSmoke(input: {
   }
 
   input.onStage?.("building-root-app")
-  const app = await buildApp(config, input.db, { ...(input.seerrFetch ? { seerrFetch: input.seerrFetch } : {}) })
+  const app = await buildApp(config, input.db, input.seerrFetch ? { seerrFetch: input.seerrFetch } : undefined)
   let privateApp: Awaited<ReturnType<typeof buildPrivateJellyfinApp>> = null
   const seerrFixture = input.seerr ? undefined : createSeerrBrowserFixture(input.db, apiPort, input.profileOneId, input.profileTwoId)
   const env = {
