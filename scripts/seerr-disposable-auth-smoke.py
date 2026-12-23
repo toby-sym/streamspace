@@ -643,7 +643,8 @@ https.createServer({cert:fs.readFileSync('/run/metadata/server.pem'),key:fs.read
 
 
 def start_arr_service(
-    service: dict[str, Any], container: str, root: Path, network: str
+    service: dict[str, Any], container: str, root: Path, network: str,
+    metadata_cert: Path | None = None,
 ) -> tuple[str, Path, Path]:
     config_dir = root / service["slug"] / "config"
     library_dir = root / service["slug"] / "library"
@@ -666,6 +667,16 @@ def start_arr_service(
         f"PGID={os.getgid()}",
         "--env",
         "TZ=Etc/UTC",
+        *(
+            [
+                "--env",
+                "SSL_CERT_FILE=/run/metadata/server.pem",
+                "--volume",
+                f"{metadata_cert}:/run/metadata/server.pem:ro",
+            ]
+            if metadata_cert
+            else []
+        ),
         "--volume",
         f"{config_dir}:/config",
         "--volume",
@@ -1016,7 +1027,13 @@ def main() -> None:
             for service in ARR_SERVICES:
                 container = f"streamspace-seerr-{run_id}-{service['slug']}"
                 containers.append(container)
-                arr_url, config_dir, library_dir = start_arr_service(service, container, root, internal)
+                arr_url, config_dir, library_dir = start_arr_service(
+                    service,
+                    container,
+                    root,
+                    internal,
+                    metadata_cert if local_metadata_write else None,
+                )
                 wait_for_arr(probe, arr_url, service["name"])
                 docker("stop", container)
                 api_key = secure_arr_config(config_dir / "config.xml")
@@ -1309,9 +1326,13 @@ def main() -> None:
                 assert metadata_log is not None
                 metadata_calls = metadata_log.read_text(encoding="utf-8").splitlines()
                 allowed_metadata_calls = {"GET /3/search/multi", "GET /3/movie/731577", "GET /3/movie/731578", "GET /3/movie/731579", "GET /3/movie/731580"}
-                if not metadata_calls or any(call not in allowed_metadata_calls for call in metadata_calls):
+                if not metadata_calls or any(
+                    call not in allowed_metadata_calls for call in metadata_calls
+                ):
                     safe_calls = ",".join(metadata_calls[:10]) or "none"
                     raise RuntimeError(f"Pinned Seerr metadata fixture calls were outside the fixed synthetic title: {safe_calls}")
+                if arr_import_mode and metadata_calls.count("GET /3/movie/731578") < 2:
+                    raise RuntimeError("The disposable Radarr request did not use the trusted local metadata fixture")
                 print(f"PASS: pinned disposable Seerr used only the trusted local HTTPS metadata fixture ({len(metadata_calls)} fixed-title calls); no external metadata network was available.")
                 print("PASS: Seerr accepted one profile-bound request, returned pending status only to that profile, and reported the explicit duplicate without retrying the write.")
             else:
