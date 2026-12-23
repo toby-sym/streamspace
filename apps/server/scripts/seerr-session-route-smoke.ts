@@ -198,12 +198,19 @@ try {
     const cookie = new Headers(init?.headers).get("cookie")
     const method = init?.method ?? "GET"
     const requestBody = typeof init?.body === "string" ? JSON.parse(init.body) as unknown : undefined
+    const localLogin = method === "POST" && url.pathname === "/api/v1/auth/local" &&
+      input.linkCredentials?.some((credential) =>
+        requestBody && typeof requestBody === "object" &&
+        (requestBody as { email?: unknown }).email === credential.email &&
+        (requestBody as { password?: unknown }).password === credential.password,
+      ) === true
     if (
-      method !== "GET" &&
+      url.origin !== input.baseUrl ||
+      (method !== "GET" && !localLogin &&
       !(allowSyntheticRequest && method === "POST" && url.pathname === "/api/v1/request" &&
-        JSON.stringify(requestBody) === JSON.stringify({ mediaType: "movie", mediaId: 731577 }))
+        JSON.stringify(requestBody) === JSON.stringify({ mediaType: "movie", mediaId: 731577 })))
     ) {
-      throw new Error("Disposable route smoke permits only the fixed synthetic request")
+      throw new Error("Disposable route smoke permits only fixed Seerr session and synthetic request paths")
     }
     try {
       const raw = execFileSync(
@@ -214,7 +221,7 @@ try {
           input.probeContainer,
           "node",
           "-e",
-          "let text='';for await(const part of process.stdin)text+=part;const input=JSON.parse(text);fetch(new URL(input.path,'http://seerr:5055'),{method:input.method,headers:{accept:'application/json',...(input.cookie?{cookie:input.cookie}:{}),...(input.body?{'content-type':'application/json'}:{})},...(input.body?{body:JSON.stringify(input.body)}:{}),redirect:'error',signal:AbortSignal.timeout(8000)}).then(async response=>{const body=await response.text();if(body.length>1048576)throw new Error('response too large');process.stdout.write(JSON.stringify({status:response.status,body}))}).catch(()=>{process.stdout.write(JSON.stringify({transportError:true}));process.exitCode=2})",
+          "let text='';for await(const part of process.stdin)text+=part;const input=JSON.parse(text);fetch(new URL(input.path,'http://seerr:5055'),{method:input.method,headers:{accept:'application/json',...(input.cookie?{cookie:input.cookie}:{}),...(input.body?{'content-type':'application/json'}:{})},...(input.body?{body:JSON.stringify(input.body)}:{}),redirect:'error',signal:AbortSignal.timeout(8000)}).then(async response=>{const body=await response.text();if(body.length>1048576)throw new Error('response too large');const setCookies=typeof response.headers.getSetCookie==='function'?response.headers.getSetCookie():[response.headers.get('set-cookie')||''];process.stdout.write(JSON.stringify({status:response.status,body,setCookies}))}).catch(()=>{process.stdout.write(JSON.stringify({transportError:true}));process.exitCode=2})",
         ],
         {
           input: JSON.stringify({ path: url.pathname + url.search, method, body: requestBody, cookie }),
@@ -223,12 +230,14 @@ try {
           stdio: ["pipe", "pipe", "ignore"],
         },
       )
-      const result = JSON.parse(raw) as { status?: number; body?: string; transportError?: boolean }
+      const result = JSON.parse(raw) as { status?: number; body?: string; setCookies?: string[]; transportError?: boolean }
       if (result.transportError || typeof result.status !== "number" || typeof result.body !== "string") {
         throw new Error("Disposable Seerr network probe failed")
       }
       routeFetches.push({ path: url.pathname, method, cookie, status: result.status })
-      return new Response(result.body, { status: result.status, headers: { "content-type": "application/json" } })
+      const headers = new Headers({ "content-type": "application/json" })
+      for (const setCookie of result.setCookies ?? []) headers.append("set-cookie", setCookie)
+      return new Response(result.body, { status: result.status, headers })
     } catch {
       routeFetches.push({ path: url.pathname, method, cookie, status: null })
       throw new Error("Disposable Seerr upstream request failed")
@@ -247,7 +256,7 @@ try {
         ? "auth-me"
         : "other"
     try {
-      const response = await fetch(request, init)
+      const response = await upstreamFetch(request, init)
       if (path === "auth-local") {
         const cookieHeaders = typeof response.headers.getSetCookie === "function"
           ? response.headers.getSetCookie()
