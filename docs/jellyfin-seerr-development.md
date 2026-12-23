@@ -274,28 +274,38 @@ privacy approval. No delivery topology is selected or implemented here.
 
 ## Seerr request smoke gate and private wiring
 
-The real request path has not been exercised. The existing browser mock and
-`SeerrClient` tests do not prove that a Streamspace profile can create a
-request in Seerr. The documented `POST /api/v1/request` accepts Seerr's
-`connect.sid` session cookie and requires the requesting Seerr user to have
-`REQUEST`. `ADMIN` and `AUTO_APPROVE` automatically approve requests, and
-`ignoreQuota` requires `MANAGE_REQUESTS`; those elevated permissions must not
-be used for a profile smoke. The request response includes `requestedBy`, so a
-test must compare its user ID with the mapped synthetic Seerr account. See the
+The profile request path has now been exercised through the actual pinned
+Seerr v3.5.2 service and the Streamspace server route in Actions run
+[51360130518](https://github.com/toby-sym/streamspace/actions/runs/51360130518).
+The test used two disposable non-admin Seerr sessions and encrypted Streamspace
+profile mappings. One profile submitted a fixed synthetic movie; only that
+profile received its pending title/status, the other profile stayed empty, and
+an explicit repeat returned a duplicate result without automatic retry. The
+test also covered unmapped, expired, mismatched, non-owned profile, unlink, and
+service outage cases. Session cookies and provider IDs stayed server-side.
+
+Seerr v3.5.2 always resolves requests through its fixed TMDB client before
+creating a request. The disposable test therefore runs Seerr on an internal
+Docker network with no external egress and provides only a locally generated
+HTTPS fixture for `api.themoviedb.org`. Seerr trusts a temporary test
+certificate through `NODE_EXTRA_CA_CERTS`, so normal TLS and host verification
+remain enabled. The fixture returns metadata for one allowlisted synthetic ID
+and records only method/path; it does not serve an external catalog. The test
+proves real Seerr request/status and duplicate behavior against synthetic
+metadata, not TMDB, real media acquisition, or an ARR import. The pinned source
+for Seerr's fixed metadata client is
+[`server/api/themoviedb/index.ts`](https://github.com/seerr-team/seerr/blob/v3.5.2/server/api/themoviedb/index.ts).
+
+The user-facing request flow is still not enabled in the normal app. Normal
+startup does not construct the Seerr request boundary, and there is no secure
+per-profile Seerr session-link flow yet. That remains the smallest activation
+gate: define and implement how a profile links its own least-privilege Seerr
+session, then expose the request action only behind an explicit off-by-default
+setting. Do not use a shared admin key, permit `ignoreQuota`/`userId` overrides,
+or retry a write whose outcome is unknown. See the
 [official request endpoint](https://docs.seerr.dev/api/create-new-request/),
 [API authentication](https://docs.seerr.dev/api/seerr-api/), and
 [user permission and quota settings](https://docs.seerr.dev/using-seerr/settings/users/).
-
-There is a second unclosed test gate: Seerr resolves a requested title through
-TMDB before it can create the request. Seerr's current TMDB client uses its
-own fixed API endpoint and bundled key; the documented request API does not
-offer a metadata fixture parameter. Sending that operation from CI would make
-an external metadata request, which this test excludes. Until Seerr provides a
-supported test endpoint override (or Toby separately authorizes the narrow
-outbound metadata call), do not call the POST a real vertical test and do not
-patch the Seerr container or intercept TLS to simulate one. The official source
-for this implementation detail is
-[`server/api/themoviedb/index.ts`](https://github.com/seerr-team/seerr/blob/develop/server/api/themoviedb/index.ts).
 
 An earlier pinned disposable-service attempt did not preserve enough
 startup evidence to diagnose Seerr readiness. Later disposable runs succeeded:
@@ -334,11 +344,12 @@ For a later disposable run, the minimum safe setup is:
    `MANAGE_REQUESTS` permission. Give each a distinct profile mapping. Test
    using each identity's own authenticated Seerr session; do not submit with
    the shared admin API key or an undocumented impersonation header.
-3. Obtain an explicit test-only metadata stub seam before sending a successful
-   request. Then test a synthetic movie and selected TV seasons, duplicate,
-   denied/quota-limited, unavailable, and ambiguous-timeout cases. Assert
-   `requestedBy` matches the active profile and do not automatically retry a
-   write whose outcome is unknown.
+3. The pinned disposable request test now covers one synthetic movie, mapped
+   request ownership, pending status, duplicate, profile isolation, and no
+   automatic retry. Before any production enablement, add tests for selected TV
+   seasons, explicit quotas, unavailable service, and ambiguous timeout. Assert
+   the upstream user matches the active profile and never retry a write whose
+   outcome is unknown.
 4. Tear down only the job's named services and temporary files. Keep generated
    passwords, session cookies, database credentials, and any API key out of
    artifacts and logs.
