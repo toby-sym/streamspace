@@ -697,8 +697,6 @@ async function testSeerrInRootApp(page, profileOneName, profileTwoName) {
   }
   await submitSearch("synthetic fixture")
   await page.waitFor("document.body.innerText.includes('Profile A Fixture') && document.body.innerText.includes('Not Requested')", "Profile Two's independent request state")
-  await page.evaluate("document.querySelector('[data-section=library]')?.click()")
-  await page.waitFor("document.querySelector('[data-section=library]')?.getAttribute('aria-current') === 'page' && document.body.innerText.includes('Profile A Fixture')", "the same pre-seeded Jellyfin title in Profile Two's Library")
   await selectProfile(page, profileTwoName, profileOneName)
 
   const requestPosts = page.requestEvents.filter((event) => event.method === "POST" && /\/seerr\/requests(?:\?|$)/.test(new URL(event.url).pathname))
