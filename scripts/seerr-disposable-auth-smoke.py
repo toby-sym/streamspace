@@ -492,6 +492,10 @@ def run_session_route_smoke(
             "profile-two-form-ready",
             "profile-two-link-submitted",
             "profile-two-isolated-status",
+            "profile-two-checks-complete",
+            "streaming-after-seerr",
+            "signout-menu-ready",
+            "root-signout-complete",
         }
         completed = [
             line.removeprefix("SAFE SEERR BROWSER CHECKPOINT: ")
