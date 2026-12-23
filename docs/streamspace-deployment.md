@@ -661,11 +661,17 @@ resource with a distinct Compose project and volume.
    Ordinary Streaming must remain usable when private access is absent.
 6. Internal service names are `jellyfin:8096`, `seerr:5055`, `sonarr:8989`,
    and `radarr:7878`, reachable only on the Compose network. The current server
-   has no `STREAMSPACE_SEERR_URL` or other production Seerr configuration
-   variable, profile-linking flow, or request-write route. Seerr routes and
-   session storage are injectable/test-only unless explicitly wired by future
-   work. Do not infer that a running Seerr container enables Add to Library
-   requests.
+   `compose.coolify.media-trial.yaml` passes Seerr settings only to the server;
+   `STREAMSPACE_SEERR_REQUESTS_ENABLED=false` and an empty URL keep the profile
+   link, search, status, and request routes disabled by default. For a private
+   Compose test only, `STREAMSPACE_SEERR_URL=http://seerr:5055` requires the
+   separate `STREAMSPACE_SEERR_ALLOW_PRIVATE_COMPOSE_HTTP=true` opt-in. No
+   public HTTP Seerr URL is accepted. Request status, profile link, and writes
+   use a linked non-admin profile session encrypted with
+   `ADDON_ENCRYPTION_KEY`; no shared admin account is used for requests. Do not
+   enable real acquisition or change this setting on production until the
+   disposable browser acceptance gate is green. A running Seerr container
+   alone does not enable the integration.
 
 Disposable CI has exercised actual Jellyfin and Seerr service APIs and
 Sonarr/Radarr readiness with generated test identities. One normal-built app

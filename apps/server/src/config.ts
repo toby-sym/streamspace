@@ -29,6 +29,12 @@ export interface Config {
   }
   /** Safe category only; raw optional integration settings are never retained for logs. */
   jellyfinSetupIssue?: "incomplete" | "invalid"
+  /** Seerr profile sessions and request routes are absent unless explicitly enabled. */
+  seerr?: {
+    url: string
+    allowPrivateComposeHttp: boolean
+  }
+  seerrSetupIssue?: "incomplete" | "invalid"
 }
 
 export const DESKTOP_ORIGINS = [
@@ -87,6 +93,34 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     jellyfinSetupIssue = "incomplete"
   }
 
+  const seerrUrl = env.STREAMSPACE_SEERR_URL?.trim() || undefined
+  const seerrEnabledValue = env.STREAMSPACE_SEERR_REQUESTS_ENABLED?.trim() ?? "false"
+  const seerrPrivateHttpValue = env.STREAMSPACE_SEERR_ALLOW_PRIVATE_COMPOSE_HTTP?.trim() ?? "false"
+  const seerrFlagsValid = ["true", "false"].includes(seerrEnabledValue) &&
+    ["true", "false"].includes(seerrPrivateHttpValue)
+  const seerrEnabled = seerrEnabledValue === "true"
+  const seerrPrivateHttp = seerrPrivateHttpValue === "true"
+  let seerr: Config["seerr"]
+  let seerrSetupIssue: Config["seerrSetupIssue"]
+  if (!seerrFlagsValid) {
+    seerrSetupIssue = "invalid"
+  } else if (seerrEnabled) {
+    if (!seerrUrl) {
+      seerrSetupIssue = "incomplete"
+    } else {
+      try {
+        if (!(seerrPrivateHttp && seerrUrl === "http://seerr:5055")) {
+          parseTrustedHttpUrl(seerrUrl, "Seerr URL")
+        }
+        seerr = { url: seerrUrl, allowPrivateComposeHttp: seerrPrivateHttp }
+      } catch {
+        seerrSetupIssue = "invalid"
+      }
+    }
+  } else if (seerrPrivateHttp) {
+    seerrSetupIssue = "incomplete"
+  }
+
   if (bootstrapMode === "setup-token" && !bootstrapToken) {
     throw new Error("CONDUIT_BOOTSTRAP_TOKEN is required when CONDUIT_BOOTSTRAP_MODE is setup-token")
   }
@@ -110,6 +144,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     simklClientId,
     jellyfin,
     jellyfinSetupIssue,
+    seerr,
+    seerrSetupIssue,
   }
 }
 

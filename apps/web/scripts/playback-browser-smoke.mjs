@@ -391,8 +391,18 @@ async function testPrivateRootApp(port) {
       await selectProfile(page, currentName, profileOneName)
     }
 
-    if (process.env.STREAMSPACE_AUTH_BROWSER_SEERR_FIXTURE === "1") {
+    if (process.env.STREAMSPACE_AUTH_BROWSER_SEERR_FIXTURE === "1" || process.env.STREAMSPACE_AUTH_BROWSER_SEERR_MODE === "live") {
       await testSeerrInRootApp(page, profileOneName, profileTwoName)
+    }
+    if (process.env.STREAMSPACE_AUTH_BROWSER_SEERR_ONLY === "1") {
+      await page.evaluate("document.querySelector('[data-section=discover]')?.click()")
+      await page.waitFor("document.querySelector('[data-section=discover]')?.getAttribute('aria-current') === 'page' && document.querySelector('h1')?.textContent === 'Streaming'", "ordinary Streaming after the Seerr flow")
+      await page.evaluate("document.querySelector('[aria-label^=\\\"Switch profile, current profile\\\"]')?.click()")
+      await page.waitFor("Boolean([...document.querySelectorAll('button')].find((button) => button.textContent?.trim() === 'Log out'))", "sign-out after Seerr flow")
+      await page.evaluate("[...document.querySelectorAll('button')].find((button) => button.textContent?.trim() === 'Log out')?.click()")
+      await page.waitFor("Boolean(document.querySelector('#auth-email'))", "real Streamspace sign-out after Seerr request")
+      console.log("PASS normal built Streamspace app: signed in with Better Auth, linked two profiles to separate disposable non-admin Seerr accounts, searched local metadata, confirmed one request, verified per-profile status isolation, and signed out. No external metadata or media acquisition was used.")
+      return
     }
 
     await page.evaluate("document.querySelector('[data-section=discover]')?.click()")
@@ -481,8 +491,76 @@ async function testPrivateRootApp(port) {
 async function testSeerrInRootApp(page, profileOneName, profileTwoName) {
   const profileOneId = process.env.STREAMSPACE_AUTH_BROWSER_PROFILE_ID
   const profileTwoId = process.env.STREAMSPACE_AUTH_BROWSER_SECOND_PROFILE_ID
+  const live = process.env.STREAMSPACE_AUTH_BROWSER_SEERR_MODE === "live"
   await page.evaluate("document.querySelector('[data-section=requests]')?.click()")
   await page.waitFor("document.querySelector('[data-section=requests]')?.getAttribute('aria-current') === 'page' && Boolean(document.querySelector('#seerr-title-search'))", "the real Add to Library destination")
+  if (live) {
+    const linkProfile = async (email, password, profileName) => {
+      await page.waitFor("Boolean(document.querySelector('#seerr-link-email') && document.querySelector('#seerr-link-password'))", `${profileName}'s unlinked Seerr form`)
+      await page.evaluate(`(() => {
+        const set = (selector, value) => {
+          const input = document.querySelector(selector)
+          const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+          setter.call(input, value)
+          input.dispatchEvent(new Event('input', { bubbles: true }))
+          input.dispatchEvent(new Event('change', { bubbles: true }))
+        }
+        set('#seerr-link-email', ${JSON.stringify(email)})
+        set('#seerr-link-password', ${JSON.stringify(password)})
+        document.querySelector('#seerr-link-password').closest('form').requestSubmit()
+      })()`)
+      await page.waitFor("document.body.innerText.includes('This profile is linked to Seerr')", `${profileName}'s server-side Seerr session link`)
+      if (await page.evaluate("document.querySelector('#seerr-link-password') !== null")) {
+        throw new Error(`${profileName}'s password field was not cleared after the one-time link exchange.`)
+      }
+    }
+    const profileOneEmail = process.env.STREAMSPACE_AUTH_BROWSER_SEERR_PROFILE_ONE_EMAIL
+    const profileOnePassword = process.env.STREAMSPACE_AUTH_BROWSER_SEERR_PROFILE_ONE_PASSWORD
+    const profileTwoEmail = process.env.STREAMSPACE_AUTH_BROWSER_SEERR_PROFILE_TWO_EMAIL
+    const profileTwoPassword = process.env.STREAMSPACE_AUTH_BROWSER_SEERR_PROFILE_TWO_PASSWORD
+    if (![profileOneEmail, profileOnePassword, profileTwoEmail, profileTwoPassword].every(Boolean)) {
+      throw new Error("Disposable Seerr browser-link inputs were not provided.")
+    }
+    await linkProfile(profileOneEmail, profileOnePassword, profileOneName)
+    await page.waitFor("document.body.innerText.includes('This Seerr account has no requests yet.')", "Profile One's own empty request list")
+    const submitSearch = async (query) => {
+      await page.evaluate(`(() => {
+        const input = document.querySelector('#seerr-title-search')
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+        setter.call(input, ${JSON.stringify(query)})
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+        input.closest('form').requestSubmit()
+      })()`)
+    }
+    const beforeSearchPosts = page.requestEvents.filter((event) => event.method === 'POST' && /\/seerr\/requests(?:\?|$)/.test(new URL(event.url).pathname)).length
+    await submitSearch("Streamspace Disposable Fixture")
+    await page.waitFor("document.body.innerText.includes('Streamspace Disposable Fixture') && document.body.innerText.includes('Not Requested')", "Profile One's real Seerr search result from local metadata")
+    const afterSearchPosts = page.requestEvents.filter((event) => event.method === 'POST' && /\/seerr\/requests(?:\?|$)/.test(new URL(event.url).pathname)).length
+    if (afterSearchPosts !== beforeSearchPosts) throw new Error("The live Seerr UI submitted a request during search.")
+    const review = await page.evaluate(`(() => { const button = [...document.querySelectorAll('button')].find((candidate) => candidate.textContent?.includes('Review request')); if (!button) return false; button.click(); return true })()`)
+    if (!review) throw new Error("The live request review action was missing.")
+    await page.waitFor("document.querySelector('#seerr-confirm-request') && document.body.innerText.includes('This sends one request to Seerr')", "explicit request confirmation")
+    await page.evaluate(`(() => [...document.querySelectorAll('button')].find((candidate) => candidate.textContent?.trim() === 'Submit request')?.click())()`)
+    await page.waitFor("document.body.innerText.includes('Seerr accepted the request')", "the actual disposable Seerr submission")
+    await page.evaluate(`(() => [...document.querySelectorAll('button')].find((candidate) => candidate.textContent?.includes('Refresh requests'))?.click())()`)
+    await page.waitFor("document.body.innerText.includes('Streamspace Disposable Fixture') && document.body.innerText.includes('Pending Approval')", "Profile One's real pending request status")
+
+    await selectProfile(page, profileOneName, profileTwoName)
+    await page.evaluate("document.querySelector('[data-section=requests]')?.click()")
+    await page.waitFor("document.querySelector('[data-section=requests]')?.getAttribute('aria-current') === 'page' && Boolean(document.querySelector('#seerr-title-search'))", "Add to Library after selecting Profile Two")
+    await linkProfile(profileTwoEmail, profileTwoPassword, profileTwoName)
+    await page.waitFor("document.body.innerText.includes('This Seerr account has no requests yet.')", "Profile Two's separate empty request list")
+    await submitSearch("Streamspace Disposable Fixture")
+    await page.waitFor("document.body.innerText.includes('Streamspace Disposable Fixture') && document.body.innerText.includes('Not Requested')", "Profile Two's independent real Seerr search status")
+    if (page.requestUrls.some((value) => /[?&](?:api_key|token|access_token|session)=/i.test(value))) {
+      throw new Error("The browser requested a Seerr URL containing credential-like query parameters.")
+    }
+    const livePosts = page.requestEvents.filter((event) => event.method === 'POST' && /\/seerr\/requests(?:\?|$)/.test(new URL(event.url).pathname))
+    if (livePosts.length !== 1 || !new URL(livePosts[0].url).pathname.includes(`/profiles/${profileOneId}/seerr/requests`)) {
+      throw new Error("The browser did not make exactly one explicitly confirmed request for Profile One.")
+    }
+    return
+  }
   await page.waitFor("document.body.innerText.includes('Ready to read this profile’s request status')", "the mapped synthetic Seerr profile connection")
   await page.waitFor("document.body.innerText.includes('This Seerr account has no requests yet.')", "the initial empty request list")
 

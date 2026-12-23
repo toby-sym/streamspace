@@ -11,10 +11,13 @@ import { createDatabase } from "../src/db/index.js"
 import { householdMembers, households, profiles, seerrProfileSessions, users } from "../src/db/schema.js"
 import type { RouteContext } from "../src/route-modules/context.js"
 import { registerSeerrSessionRoutes } from "../src/route-modules/seerr-session-routes.js"
+import { registerSeerrRoutes } from "../src/route-modules/seerr-routes.js"
 import { registerSeerrRequestRoutes } from "../src/route-modules/seerr-request-routes.js"
 import { SeerrSessionRequestBoundary } from "../src/seerr/request-boundary.js"
 import { SeerrSessionReadClient } from "../src/seerr/session-client.js"
 import { SeerrProfileSessionStore } from "../src/seerr/session-store.js"
+import { SeerrSessionLinkClient } from "../src/seerr/session-link-client.js"
+import { runPrivateRootAppSmoke } from "./jellyfin-private-root-app-smoke.js"
 
 interface GrantInput {
   profileId: string
@@ -29,6 +32,10 @@ interface Input {
   grants: GrantInput[]
   /** Test-only fixed synthetic movie ID, passed only by the disposable smoke. */
   requestFixtureMediaId?: number
+  /** Disposable user credentials, accepted only in the fixed local-metadata smoke mode. */
+  linkCredentials?: Array<{ profileId: string; email: string; password: string }>
+  /** Two new mapped Seerr users reserved for the real built-app browser smoke. */
+  browserCredentials?: Array<{ email: string; password: string }>
 }
 
 async function readInput(): Promise<Input> {
@@ -45,7 +52,19 @@ async function readInput(): Promise<Input> {
     !/^streamspace-seerr-probe-[a-f0-9]{8}$/.test(input.probeContainer) ||
     !Array.isArray(input.grants) ||
     input.grants.length !== 4 ||
-    (input.requestFixtureMediaId !== undefined && input.requestFixtureMediaId !== 731577)
+    (input.requestFixtureMediaId !== undefined && input.requestFixtureMediaId !== 731577) ||
+    (input.linkCredentials !== undefined && (
+      input.requestFixtureMediaId !== 731577 ||
+      !Array.isArray(input.linkCredentials) ||
+      input.linkCredentials.length !== 3 ||
+      input.linkCredentials.some((value) => typeof value.profileId !== "string" || typeof value.email !== "string" || typeof value.password !== "string")
+    ))
+    || (input.browserCredentials !== undefined && (
+      input.requestFixtureMediaId !== 731577 ||
+      !Array.isArray(input.browserCredentials) ||
+      input.browserCredentials.length !== 2 ||
+      input.browserCredentials.some((value) => typeof value.email !== "string" || typeof value.password !== "string")
+    ))
   ) {
     throw new Error("Invalid disposable route-smoke input")
   }
@@ -102,6 +121,9 @@ try {
     mismatch: input.grants[2]!.profileId,
     expired: input.grants[3]!.profileId,
     unlinked: randomUUID(),
+    noPermission: randomUUID(),
+    browserFirst: randomUUID(),
+    browserSecond: randomUUID(),
     outside: randomUUID(),
   }
   await database.db.insert(users).values([
@@ -122,6 +144,9 @@ try {
     { id: profileIds.mismatch, householdId, name: "Mismatched disposable profile" },
     { id: profileIds.expired, householdId, name: "Expired disposable profile" },
     { id: profileIds.unlinked, householdId, name: "Unlinked disposable profile" },
+    { id: profileIds.noPermission, householdId, name: "No-permission disposable profile" },
+    { id: profileIds.browserFirst, householdId, name: "Fixture Profile" },
+    { id: profileIds.browserSecond, householdId, name: "Fixture Profile Two" },
     { id: profileIds.outside, householdId: otherHouseholdId, name: "Outside household profile" },
   ])
 
@@ -220,6 +245,13 @@ try {
     auth,
     db: database.db,
     seerrSessionRead: client,
+    ...(input.linkCredentials ? { seerrSessionLink: new SeerrSessionLinkClient(input.baseUrl, store) } : {}),
+  } as RouteContext)
+  if (allowSyntheticRequest) registerSeerrRoutes(app, {
+    auth,
+    db: database.db,
+    seerrSessionRead: client,
+    seerrRequest: new SeerrSessionRequestBoundary(input.baseUrl, resolver, true, upstreamFetch),
   } as RouteContext)
   if (allowSyntheticRequest) registerSeerrRequestRoutes(app, {
     auth,
@@ -238,6 +270,23 @@ try {
     url: `/v1/profiles/${profileId}/seerr/connection`,
     headers: { authorization: "Bearer disposable-streamspace-login" },
   })
+  if (input.linkCredentials) {
+    stage = "profile A and B link through normal Streamspace profile routes"
+    for (const credentials of input.linkCredentials) {
+      const linked = await app.inject({
+        method: "POST",
+        url: `/v1/profiles/${credentials.profileId}/seerr/connection`,
+        headers: { authorization: "Bearer disposable-streamspace-login" },
+        payload: { email: credentials.email, password: credentials.password },
+      })
+      if (linked.statusCode !== 200 || linked.json().state !== "linked") {
+        throw new Error("Owned Streamspace profile did not link its synthetic Seerr account")
+      }
+      if (linked.body.includes(credentials.password) || linked.body.includes(credentials.email)) {
+        throw new Error("Seerr link response exposed submitted credentials")
+      }
+    }
+  }
   stage = "persisted profile A and B readiness"
   const readinessA = await browserReadiness(profileIds.first)
   const readinessB = await browserReadiness(profileIds.second)
@@ -250,6 +299,13 @@ try {
     readinessB.body.includes(input.grants[1]!.userId)
   ) {
     throw new Error("Persisted Seerr profile readiness was not safely mapped")
+  }
+  if (input.linkCredentials) {
+    stage = "linked profile without request permission remains preview-only"
+    const noPermission = await browserReadiness(profileIds.noPermission)
+    if (noPermission.statusCode !== 200 || noPermission.json().state !== "no-request-permission") {
+      throw new Error("A real linked Seerr profile without request permission was not denied")
+    }
   }
   stage = "profile A and B persisted request reads"
   const first = await browserRequest(profileIds.first)
@@ -274,6 +330,22 @@ try {
   }
 
   if (allowSyntheticRequest) {
+    stage = "linked profile search through the authenticated Streamspace endpoint"
+    const search = await app.inject({
+      method: "GET",
+      url: `/v1/profiles/${profileIds.first}/seerr/search?q=Streamspace%20Disposable%20Fixture`,
+      headers: { authorization: "Bearer disposable-streamspace-login" },
+    })
+    const searchBody = search.json() as { state?: string; submissionMode?: string; items?: Array<{ id: number; title: string }> }
+    if (
+      search.statusCode !== 200 ||
+      searchBody.state !== "ready" ||
+      searchBody.submissionMode !== "live" ||
+      !searchBody.items?.some((item) => item.id === 731577 && item.title === "Streamspace Disposable Fixture")
+    ) {
+      throw new Error("Linked profile did not receive the fixed local-metadata search through Streamspace")
+    }
+
     stage = "profile A synthetic Seerr request submission"
     const submit = await app.inject({
       method: "POST",
@@ -397,10 +469,26 @@ try {
   if (routeFetches.some(({ path }) => /user\/\d+\/requests/.test(path))) {
     throw new Error("A profile route put the mapped Seerr identity in an upstream request path")
   }
+  if (input.browserCredentials) {
+    stage = "actual built web app and Better Auth browser Seerr journey"
+    await runPrivateRootAppSmoke({
+      db: database.db,
+      databaseUrl: postgres.getConnectionUri(),
+      profileOneId: profileIds.browserFirst,
+      profileTwoId: profileIds.browserSecond,
+      ownerId,
+      email: "seerr-route-owner@example.test",
+      seerr: {
+        url: input.baseUrl,
+        profileOne: input.browserCredentials[0]!,
+        profileTwo: input.browserCredentials[1]!,
+      },
+    })
+  }
   const firstCookieUsed = routeFetches.filter((call) => call.cookie === input.grants[0]!.sessionCookie).map((call) => call.path)
   const secondCookieUsed = routeFetches.filter((call) => call.cookie === input.grants[1]!.sessionCookie).map((call) => call.path)
   if (
-    firstCookieUsed.length !== (allowSyntheticRequest ? 10 : 3) ||
+    firstCookieUsed.length !== (allowSyntheticRequest ? 13 : 3) ||
     secondCookieUsed.length !== (allowSyntheticRequest ? 9 : 7) ||
     firstCookieUsed.some((path) => !path.endsWith("/auth/me") && !path.endsWith("/request") && !path.endsWith("/movie/731577")) ||
     secondCookieUsed.some((path) => !path.endsWith("/auth/me") && !path.endsWith("/request"))
