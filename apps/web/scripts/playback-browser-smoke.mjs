@@ -568,7 +568,22 @@ async function testSeerrInRootApp(page, profileOneName, profileTwoName) {
     seerrCheckpoint("profile-one-confirmation-ready")
     await page.evaluate(`(() => [...document.querySelectorAll('button')].find((candidate) => candidate.textContent?.trim() === 'Submit request')?.click())()`)
     seerrCheckpoint("profile-one-submit-clicked")
-    await page.waitFor("document.body.innerText.includes('Seerr accepted the request')", "the actual disposable Seerr submission")
+    await page.waitFor(
+      "['Seerr accepted the request', 'Seerr rejected this request.', 'Seerr reports this title or season is already requested.', 'The request was not submitted.', 'Could not confirm whether the request was accepted.'].some((message) => document.body.innerText.includes(message))",
+      "the disposable Seerr request outcome",
+      20_000,
+    )
+    const requestOutcome = await page.evaluate(`(() => {
+      const body = document.body.innerText
+      if (body.includes('Seerr accepted the request')) return 'accepted'
+      if (body.includes('Seerr rejected this request.')) return 'provider-rejected'
+      if (body.includes('Seerr reports this title or season is already requested.')) return 'duplicate'
+      if (body.includes('The request was not submitted.')) return 'not-submitted'
+      if (body.includes('Could not confirm whether the request was accepted.')) return 'unknown'
+      return 'unresolved'
+    })()`)
+    seerrCheckpoint(`profile-one-request-${requestOutcome}`)
+    if (requestOutcome !== "accepted") throw new Error("The disposable Seerr request did not reach the accepted state.")
     seerrCheckpoint("profile-one-request-accepted")
     seerrCheckpoint("profile-one-explicit-request")
     await page.evaluate(`(() => [...document.querySelectorAll('button')].find((candidate) => candidate.textContent?.includes('Refresh requests'))?.click())()`)
