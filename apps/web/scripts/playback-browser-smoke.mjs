@@ -415,10 +415,13 @@ async function testPrivateRootApp(port) {
     if (process.env.STREAMSPACE_AUTH_BROWSER_SEERR_ONLY === "1") {
       await page.evaluate("document.querySelector('[data-section=discover]')?.click()")
       await page.waitFor("document.querySelector('[data-section=discover]')?.getAttribute('aria-current') === 'page' && document.querySelector('h1')?.textContent === 'Streaming'", "ordinary Streaming after the Seerr flow")
+      seerrCheckpoint("streaming-after-seerr")
       await page.evaluate("document.querySelector('[aria-label^=\\\"Switch profile, current profile\\\"]')?.click()")
       await page.waitFor("Boolean([...document.querySelectorAll('button')].find((button) => button.textContent?.trim() === 'Log out'))", "sign-out after Seerr flow")
+      seerrCheckpoint("signout-menu-ready")
       await page.evaluate("[...document.querySelectorAll('button')].find((button) => button.textContent?.trim() === 'Log out')?.click()")
       await page.waitFor("Boolean(document.querySelector('#auth-email'))", "real Streamspace sign-out after Seerr request")
+      seerrCheckpoint("root-signout-complete")
       console.log("PASS normal built Streamspace app: signed in with Better Auth, linked two profiles to separate disposable non-admin Seerr accounts, searched local metadata, confirmed one request, verified per-profile status isolation, and signed out. No external metadata or media acquisition was used.")
       return
     }
@@ -612,6 +615,7 @@ async function testSeerrInRootApp(page, profileOneName, profileTwoName) {
     if (livePosts.length !== 1 || !new URL(livePosts[0].url).pathname.includes(`/profiles/${profileOneId}/seerr/requests`)) {
       throw new Error("The browser did not make exactly one explicitly confirmed request for Profile One.")
     }
+    seerrCheckpoint("profile-two-checks-complete")
     return
   }
   await page.waitFor("document.body.innerText.includes('Ready to read this profile’s request status')", "the mapped synthetic Seerr profile connection")
