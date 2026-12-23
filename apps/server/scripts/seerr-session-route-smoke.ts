@@ -280,7 +280,9 @@ try {
         payload: { email: credentials.email, password: credentials.password },
       })
       if (linked.statusCode !== 200 || linked.json().state !== "linked") {
-        throw new Error("Owned Streamspace profile did not link its synthetic Seerr account")
+        const state = linked.json<{ state?: unknown }>().state
+        const safeState = typeof state === "string" && /^[a-z-]{1,48}$/.test(state) ? state : "unknown"
+        throw new Error(`Owned Streamspace profile link returned status=${linked.statusCode} state=${safeState}`)
       }
       if (linked.body.includes(credentials.password) || linked.body.includes(credentials.email)) {
         throw new Error("Seerr link response exposed submitted credentials")
