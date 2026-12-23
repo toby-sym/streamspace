@@ -371,7 +371,8 @@ async function testPrivateRootApp(port) {
     await page.waitFor("(() => { const video = document.querySelector('video'); return video && video.readyState >= 2 && !video.paused && video.videoWidth > 0 && video.currentTime > 0.5 })()", "decoded playback from the actual root-app Library", 30_000)
     const mediaUrl = await page.evaluate("document.querySelector('video').currentSrc")
     const parsedMediaUrl = new URL(mediaUrl)
-    if (parsedMediaUrl.origin !== origin || !/^\/private\/jellyfin\/[0-9a-f-]+\/[A-Za-z0-9-]+$/i.test(parsedMediaUrl.pathname) || parsedMediaUrl.search) {
+    const expectedMediaPath = `/private/jellyfin/${encodeURIComponent(process.env.STREAMSPACE_AUTH_BROWSER_PROFILE_ID)}/${encodeURIComponent(`jellyfin:${process.env.STREAMSPACE_AUTH_BROWSER_ITEM_ID}`)}`
+    if (parsedMediaUrl.origin !== origin || parsedMediaUrl.pathname !== expectedMediaPath || parsedMediaUrl.search) {
       throw new Error("Root-app playback did not use the fixed same-origin private item route.")
     }
     if (page.requestUrls.some((value) => /[?&](?:api_key|token|access_token)=/i.test(value))) {
