@@ -568,17 +568,19 @@ try {
         ? "identity"
         : path.endsWith("/request")
           ? "requests"
-          : path.endsWith("/movie/731577")
-            ? "synthetic-movie"
-            : "other"
+          : path.endsWith("/search")
+            ? "search"
+            : path.endsWith("/movie/731577")
+              ? "synthetic-movie"
+              : "other"
       return `${method}:${endpoint}:${status ?? "offline"}`
     })
     .join(",")
   stage = `verified route session call counts first=${firstCookieUsed.length} [${safeCallKinds(firstActiveGrant.sessionCookie)}] second=${secondCookieUsed.length} [${safeCallKinds(secondActiveGrant.sessionCookie)}]`
   if (
-    firstCookieUsed.length !== (allowSyntheticRequest ? 13 : 3) ||
+    firstCookieUsed.length !== (allowSyntheticRequest ? 14 : 3) ||
     secondCookieUsed.length !== (allowSyntheticRequest ? 9 : 7) ||
-    firstCookieUsed.some((path) => !path.endsWith("/auth/me") && !path.endsWith("/request") && !path.endsWith("/movie/731577")) ||
+    firstCookieUsed.some((path) => !path.endsWith("/auth/me") && !path.endsWith("/request") && path !== "/api/v1/search" && !path.endsWith("/movie/731577")) ||
     secondCookieUsed.some((path) => !path.endsWith("/auth/me") && !path.endsWith("/request"))
   ) {
     throw new Error("Each mapped profile did not use its own Seerr session for the verified user and list endpoints")
