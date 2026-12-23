@@ -253,7 +253,7 @@ def sanitized_startup_diagnostics(container: str) -> None:
     print(f"Sanitized disposable container state ({container}): {state}")
 
     logs = subprocess.run(
-        ["docker", "logs", "--tail", "25", container],
+        ["docker", "logs", "--tail", "120", container],
         capture_output=True,
         text=True,
         check=False,
@@ -261,7 +261,10 @@ def sanitized_startup_diagnostics(container: str) -> None:
     if logs.returncode != 0:
         print(f"Sanitized disposable startup log tail ({container}): unavailable")
         return
-    lines = (logs.stdout + logs.stderr).splitlines()[-25:]
+    lines = (logs.stdout + logs.stderr).splitlines()
+    # Keep failure output useful without dumping routine request bodies or
+    # credentials. Only diagnostic-level lines are emitted from service logs.
+    lines = [line for line in lines if re.search(r"(?i)\b(warn|warning|error|exception|failed|failure)\b", line)][-30:]
     sensitive = re.compile(
         r"(?i)(authorization|cookie|access[_ -]?token|api[_ -]?key|password|secret)"
     )
@@ -271,7 +274,7 @@ def sanitized_startup_diagnostics(container: str) -> None:
             safe_lines.append("[redacted sensitive startup log line]")
         else:
             safe_lines.append(re.sub(r"https?://[^\s\"']+", "[URL redacted]", line)[:300])
-    print(f"Sanitized disposable startup log tail ({container}):")
+    print(f"Sanitized disposable diagnostic log lines ({container}):")
     for line in safe_lines:
         print(line)
 
@@ -1262,7 +1265,7 @@ def main() -> None:
             if denied_status != 403:
                 raise RuntimeError("Seerr did not deny the no-permission request before metadata lookup")
     
-        for container in (seerr, probe):
+        for container in containers:
             attached_networks = set(
                 docker(
                     "inspect",
