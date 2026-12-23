@@ -13,6 +13,7 @@ import subprocess
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 import xml.etree.ElementTree as ET
@@ -264,7 +265,11 @@ def sanitized_startup_diagnostics(container: str) -> None:
     lines = (logs.stdout + logs.stderr).splitlines()
     # Keep failure output useful without dumping routine request bodies or
     # credentials. Only diagnostic-level lines are emitted from service logs.
-    lines = [line for line in lines if re.search(r"(?i)\b(warn|warning|error|exception|failed|failure)\b", line)][-30:]
+    lines = [
+        line
+        for line in lines
+        if re.search(r"(?i)\b(warn|warning|error|exception|failed|failure)\b|tmdb|metadata|movie lookup", line)
+    ][-30:]
     sensitive = re.compile(
         r"(?i)(authorization|cookie|access[_ -]?token|api[_ -]?key|password|secret)"
     )
@@ -796,14 +801,20 @@ def probe_json(
     expected_status: int = 200,
 ) -> Any:
     extra_headers = {"X-Api-Key": api_key} if api_key else None
-    status, payload, _ = json_request(
-        base_url,
-        path,
-        method=method,
-        body=body,
-        extra_headers=extra_headers,
-        probe_container=probe,
-    )
+    try:
+        status, payload, _ = json_request(
+            base_url,
+            path,
+            method=method,
+            body=body,
+            extra_headers=extra_headers,
+            probe_container=probe,
+        )
+    except ConnectionError:
+        service = urllib.parse.urlsplit(base_url).hostname or "disposable service"
+        raise ConnectionError(
+            f"Disposable {service} API {method} {path.split('?')[0]} got no HTTP response"
+        ) from None
     if status != expected_status:
         raise RuntimeError(f"Disposable service API {method} {path.split('?')[0]} returned HTTP {status}")
     return payload
@@ -833,7 +844,10 @@ def secure_arr_config(config_path: Path) -> str:
     api_key = root.findtext("ApiKey")
     if not api_key:
         raise RuntimeError("Disposable Arr service did not generate an API key")
-    for key, value in (("AuthenticationMethod", "Forms"), ("AuthenticationRequired", "Enabled")):
+    for key, value in (
+        ("AuthenticationMethod", "Forms"),
+        ("AuthenticationRequired", "Enabled"),
+    ):
         element = root.find(key)
         if element is None:
             element = ET.SubElement(root, key)
@@ -1104,9 +1118,11 @@ def main() -> None:
 
         if not route_only or arr_import_mode:
             for service, arr_url, api_key, _library_dir in arr_services:
+                stage = f"configuring Seerr {service['name']} connection"
                 configure_seerr_arr(probe, owner_cookie, service, arr_url, api_key)
         if arr_import_mode:
             for configured_service, service_url, service_key, _library_dir in arr_services:
+                stage = f"checking disposable {configured_service['name']} safety settings"
                 indexers = probe_json(probe, service_url, "/api/v3/indexer", service_key)
                 download_clients = probe_json(probe, service_url, "/api/v3/downloadclient", service_key)
                 if indexers != [] or download_clients != []:
@@ -1116,6 +1132,7 @@ def main() -> None:
             radarr = next((entry for entry in arr_services if entry[0]["slug"] == "radarr"), None)
             if not radarr:
                 raise RuntimeError("Disposable Seerr import proof has no configured Radarr instance")
+            stage = "resolving fixed movie through disposable Radarr"
             lookup = probe_json(
                 probe,
                 radarr[1],
