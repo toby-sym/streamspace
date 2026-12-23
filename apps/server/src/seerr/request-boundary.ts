@@ -1,4 +1,4 @@
-import { parseTrustedHttpUrl } from "../url-security.js"
+import { parseSeerrUrl } from "./url.js"
 
 export type SeerrRequestKind = "movie" | "series"
 export type SeerrRequestBoundaryResult =
@@ -47,8 +47,9 @@ export class SeerrSessionRequestBoundary {
     private readonly sessionForProfile: SeerrRequestSessionResolver,
     private readonly enabled = false,
     private readonly fetchImpl: SeerrRequestFetch = fetch,
+    allowPrivateComposeHttp = false,
   ) {
-    this.baseUrl = parseTrustedHttpUrl(baseUrl, "Seerr URL")
+    this.baseUrl = parseSeerrUrl(baseUrl, allowPrivateComposeHttp)
     this.baseUrl.pathname = `${this.baseUrl.pathname.replace(/\/$/, "")}/`
     this.baseUrl.search = ""
     this.baseUrl.hash = ""

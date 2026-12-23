@@ -459,11 +459,13 @@ try {
         profileTwoId,
         ownerId,
         email: "jellyfin-browser-smoke@example.test",
-        jellyfinOrigin: baseUrl,
-        jellyfinLibraryId: folderA,
-        profileOneGrant: { userId: profileA.id, accessToken: profileA.token },
-        profileTwoGrant: { userId: sharedLibraryProfile.id, accessToken: sharedLibraryProfile.token },
-        itemId: movieA.id.slice("jellyfin:".length),
+        jellyfin: {
+          origin: baseUrl,
+          libraryId: folderA,
+          profileOneGrant: { userId: profileA.id, accessToken: profileA.token },
+          profileTwoGrant: { userId: sharedLibraryProfile.id, accessToken: sharedLibraryProfile.token },
+          itemId: movieA.id.slice("jellyfin:".length),
+        },
       })
     }
 
