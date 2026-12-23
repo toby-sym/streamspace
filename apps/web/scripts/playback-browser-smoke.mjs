@@ -382,7 +382,7 @@ async function testPrivateRootApp(port) {
     await page.evaluate("document.querySelector('video').currentTime = 10")
     await page.waitFor("document.querySelector('video').currentTime >= 9.5", "Profile One seek")
     await page.evaluate("document.querySelector('video').pause()")
-    const progressOnePath = `/private/jellyfin/${encodeURIComponent(process.env.STREAMSPACE_AUTH_BROWSER_PROFILE_ID)}/${encodeURIComponent(process.env.STREAMSPACE_AUTH_BROWSER_ITEM_ID)}/progress`
+    const progressOnePath = `/private/jellyfin/${encodeURIComponent(process.env.STREAMSPACE_AUTH_BROWSER_PROFILE_ID)}/${encodeURIComponent(`jellyfin:${process.env.STREAMSPACE_AUTH_BROWSER_ITEM_ID}`)}/progress`
     await page.waitFor(`(async () => { const response = await fetch(${JSON.stringify(progressOnePath)}, { credentials: 'include' }); const data = await response.json().catch(() => ({})); return response.ok && data.item && data.item.positionMs >= 9500 })()`, "Profile One's saved checkpoint")
 
     await selectProfile(page, profileOneName, profileTwoName)
@@ -394,7 +394,7 @@ async function testPrivateRootApp(port) {
     await page.waitFor("document.querySelector('video').currentTime >= 19.5", "Profile Two seek")
     await page.evaluate("document.querySelector('video').pause()")
     const profileTwoId = process.env.STREAMSPACE_AUTH_BROWSER_SECOND_PROFILE_ID
-    const progressTwoPath = `/private/jellyfin/${encodeURIComponent(profileTwoId)}/${encodeURIComponent(process.env.STREAMSPACE_AUTH_BROWSER_ITEM_ID)}/progress`
+    const progressTwoPath = `/private/jellyfin/${encodeURIComponent(profileTwoId)}/${encodeURIComponent(`jellyfin:${process.env.STREAMSPACE_AUTH_BROWSER_ITEM_ID}`)}/progress`
     await page.waitFor(`(async () => { const response = await fetch(${JSON.stringify(progressTwoPath)}, { credentials: 'include' }); const data = await response.json().catch(() => ({})); return response.ok && data.item && data.item.positionMs >= 19500 })()`, "Profile Two's saved checkpoint")
 
     await page.evaluate("location.reload()")
@@ -428,7 +428,8 @@ async function testPrivateRootApp(port) {
     await page.waitFor("Boolean(document.querySelector('#auth-email'))", "sign-out to the real sign-in screen")
     await page.send("Page.navigate", { url: `${origin}/` })
     await page.waitFor("Boolean(document.querySelector('#auth-email'))", "private entry after public sign-out")
-    const afterSignOut = await page.evaluate(`fetch(${JSON.stringify(`/private/jellyfin/${process.env.STREAMSPACE_AUTH_BROWSER_PROFILE_ID}/${process.env.STREAMSPACE_AUTH_BROWSER_ITEM_ID}`)}, { credentials: 'include', headers: { range: 'bytes=0-31' } }).then((response) => response.status)`)
+    const afterSignOutPath = `/private/jellyfin/${encodeURIComponent(process.env.STREAMSPACE_AUTH_BROWSER_PROFILE_ID)}/${encodeURIComponent(`jellyfin:${process.env.STREAMSPACE_AUTH_BROWSER_ITEM_ID}`)}`
+    const afterSignOut = await page.evaluate(`fetch(${JSON.stringify(afterSignOutPath)}, { credentials: 'include', headers: { range: 'bytes=0-31' } }).then((response) => response.status)`)
     if (afterSignOut !== 401) throw new Error("The private Range path remained available after signing out.")
 
     console.log("PASS real Streamspace root app: signed-in navigation reached Streaming and Library; both mapped profiles played the same generated H.264/AAC Jellyfin title, sought to distinct positions and resumed after reload; sign-out denied a later private Range request. This is a disposable Chromium/loopback test, not a physical iPhone or production-network check.")
