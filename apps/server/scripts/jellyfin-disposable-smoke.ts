@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto"
 import { mkdtemp, mkdir, rm, copyFile, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { spawn } from "node:child_process"
 import { setTimeout as delay } from "node:timers/promises"
@@ -30,8 +30,8 @@ let postgresContainer: StartedPostgreSqlContainer | undefined
 let progressDatabase: ReturnType<typeof createDatabase> | undefined
 let progressServer: FastifyInstance | undefined
 
-const profileOneId = randomUUID()
-const profileTwoId = randomUUID()
+const profileOneId = process.env.JELLYFIN_SMOKE_PROFILE_ONE_ID ?? randomUUID()
+const profileTwoId = process.env.JELLYFIN_SMOKE_PROFILE_TWO_ID ?? randomUUID()
 const profileThreeId = randomUUID()
 const progressApiToken = randomBytes(32).toString("base64url")
 
@@ -119,6 +119,13 @@ async function cleanup(): Promise<void> {
 
 try {
   let availableKiB = Number(process.env.JELLYFIN_SMOKE_AVAILABLE_KIB)
+  let jellyfinImagePresent = false
+  try {
+    await run("docker", ["image", "inspect", "--format", "{{.Id}}", image], { quiet: true })
+    jellyfinImagePresent = true
+  } catch {
+    jellyfinImagePresent = false
+  }
   if (!process.env.JELLYFIN_SMOKE_AVAILABLE_KIB) {
     try {
       const dockerRoot = await run("docker", ["info", "--format", "{{.DockerRootDir}}"])
@@ -130,13 +137,15 @@ try {
   }
   const availableBytes = availableKiB * 1024
   console.log(`Docker storage preflight: ${(availableBytes / 1024 ** 3).toFixed(1)} GiB available; ${(minimumAvailableBytes / 1024 ** 3).toFixed(0)} GiB required`)
-  if (!Number.isFinite(availableBytes) || availableBytes < minimumAvailableBytes) {
+  if (!jellyfinImagePresent && (!Number.isFinite(availableBytes) || availableBytes < minimumAvailableBytes)) {
     throw new Error("Runner storage preflight failed; Jellyfin image pull was not attempted")
   }
+  if (jellyfinImagePresent) console.log("Jellyfin smoke is reusing the exact image already pulled by the preceding disposable import job.")
 
   const mediaA = join(directory, "profile-a")
   const mediaB = join(directory, "profile-b")
-  const titleA = "Profile A Fixture"
+  const importedFixturePath = process.env.JELLYFIN_SMOKE_IMPORTED_FIXTURE_PATH
+  const titleA = process.env.JELLYFIN_SMOKE_IMPORTED_TITLE ?? "Profile A Fixture"
   const titleB = "Profile B Fixture"
   const movieDirectoryA = join(mediaA, `${titleA} (2024)`)
   const movieDirectoryB = join(mediaB, `${titleB} (2024)`)
@@ -150,11 +159,21 @@ try {
     mkdir(join(directory, "config")),
     mkdir(join(directory, "cache")),
   ])
-  await run("ffmpeg", [
-    "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=black:s=320x240:r=24:d=30",
-    "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=30", "-c:v", "libx264",
-    "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart", "-shortest", movieFileA,
-  ], { quiet: true })
+  if (importedFixturePath) {
+    const allowedRoot = process.env.RUNNER_TEMP ?? tmpdir()
+    if (!resolve(importedFixturePath).startsWith(`${resolve(allowedRoot)}/`)) {
+      throw new Error("Imported media fixture must stay under the disposable runner temp directory")
+    }
+    await copyFile(importedFixturePath, movieFileA)
+    const fixtureHash = await run("sha256sum", [importedFixturePath], { quiet: true })
+    console.log(`PASS imported fixture provenance: normal-app playback uses the exact Radarr-imported fixture bytes (${fixtureHash.split(" ")[0]}).`)
+  } else {
+    await run("ffmpeg", [
+      "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=black:s=320x240:r=24:d=30",
+      "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=30", "-c:v", "libx264",
+      "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart", "-shortest", movieFileA,
+    ], { quiet: true })
+  }
   await copyFile(movieFileA, movieFileB)
   await writeFile(join(movieDirectoryA, "movie.nfo"), `<movie><title>${titleA}</title><year>2024</year><lockdata>true</lockdata></movie>`)
   await writeFile(join(movieDirectoryB, "movie.nfo"), `<movie><title>${titleB}</title><year>2024</year><lockdata>true</lockdata></movie>`)
@@ -164,7 +183,7 @@ try {
   // normal bridge egress so this official startup check does not stall.
   await run("docker", ["network", "create", network])
   networkCreated = true
-  await run("docker", ["pull", image])
+  if (!jellyfinImagePresent) await run("docker", ["pull", image])
   await run("docker", [
     "run", "--detach", "--name", container, "--user", `${runnerUid}:${runnerGid}`, "--network", network,
     "--publish", `127.0.0.1:${port}:8096`,
@@ -277,7 +296,7 @@ try {
       throw error
     }
   }
-  const movieA = await fixtureOrDiagnose(adapterA, "profile-a", "Profile A Fixture", profileA.id, profileA.token, folderA, "/media/profile-a")
+  const movieA = await fixtureOrDiagnose(adapterA, "profile-a", titleA, profileA.id, profileA.token, folderA, "/media/profile-a")
   const movieB = await fixtureOrDiagnose(adapterB, "profile-b", "Profile B Fixture", profileB.id, profileB.token, folderB, "/media/profile-b")
   async function visibleItems(adapter: JellyfinLibraryAdapter, profileId: string) {
     try {
@@ -466,6 +485,24 @@ try {
           profileTwoGrant: { userId: sharedLibraryProfile.id, accessToken: sharedLibraryProfile.token },
           itemId: movieA.id.slice("jellyfin:".length),
         },
+        ...(process.env.JELLYFIN_SMOKE_SEERR_URL && process.env.JELLYFIN_SMOKE_SEERR_PROFILE_ONE_EMAIL &&
+          process.env.JELLYFIN_SMOKE_SEERR_PROFILE_ONE_PASSWORD && process.env.JELLYFIN_SMOKE_SEERR_PROFILE_TWO_EMAIL &&
+          process.env.JELLYFIN_SMOKE_SEERR_PROFILE_TWO_PASSWORD ? {
+            seerr: {
+              url: process.env.JELLYFIN_SMOKE_SEERR_URL,
+              profileOne: {
+                email: process.env.JELLYFIN_SMOKE_SEERR_PROFILE_ONE_EMAIL,
+                password: process.env.JELLYFIN_SMOKE_SEERR_PROFILE_ONE_PASSWORD,
+              },
+              profileTwo: {
+                email: process.env.JELLYFIN_SMOKE_SEERR_PROFILE_TWO_EMAIL,
+                password: process.env.JELLYFIN_SMOKE_SEERR_PROFILE_TWO_PASSWORD,
+              },
+              browserFixtureMediaId: 731578,
+              expectExisting: true,
+            },
+            seerrFetch: fetch,
+          } : {}),
       })
     }
 

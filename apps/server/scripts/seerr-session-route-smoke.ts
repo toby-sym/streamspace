@@ -38,6 +38,8 @@ interface Input {
   linkCredentials?: Array<{ profileId: string; email: string; password: string }>
   /** Two new mapped Seerr users reserved for the real built-app browser smoke. */
   browserCredentials?: Array<{ email: string; password: string }>
+  /** Stable synthetic profile IDs reused by the following imported-media UI pass. */
+  browserProfileIds?: [string, string]
 }
 
 async function readInput(): Promise<Input> {
@@ -57,6 +59,10 @@ async function readInput(): Promise<Input> {
     (input.requestFixtureMediaId !== undefined && input.requestFixtureMediaId !== 731577) ||
     (input.browserRequestFixtureMediaId !== undefined && (
       input.browserRequestFixtureMediaId !== 731578 || input.requestFixtureMediaId !== 731577 || !input.browserCredentials
+    )) ||
+    (input.browserProfileIds !== undefined && (
+      !Array.isArray(input.browserProfileIds) || input.browserProfileIds.length !== 2 ||
+      input.browserProfileIds.some((value) => typeof value !== "string" || !/^[0-9a-f-]{36}$/i.test(value))
     )) ||
     (input.linkCredentials !== undefined && (
       input.requestFixtureMediaId !== 731577 ||
@@ -127,8 +133,8 @@ try {
     expired: input.grants[3]!.profileId,
     unlinked: randomUUID(),
     noPermission: input.linkCredentials?.[2]?.profileId ?? randomUUID(),
-    browserFirst: randomUUID(),
-    browserSecond: randomUUID(),
+    browserFirst: input.browserProfileIds?.[0] ?? randomUUID(),
+    browserSecond: input.browserProfileIds?.[1] ?? randomUUID(),
     outside: randomUUID(),
   }
   await database.db.insert(users).values([
