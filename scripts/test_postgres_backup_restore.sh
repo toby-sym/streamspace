@@ -13,6 +13,16 @@ source_created=0
 restore_created=0
 
 cleanup() {
+  local exit_code=$?
+  if [[ "$exit_code" != "0" ]]; then
+    for container in "$source_container" "$restore_container"; do
+      if docker inspect "$container" >/dev/null 2>&1; then
+        echo "Disposable PostgreSQL diagnostic: $container"
+        docker inspect --format 'state={{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}}' "$container" || true
+        docker logs --tail 30 "$container" 2>&1 || true
+      fi
+    done
+  fi
   docker rm -f "$source_container" "$restore_container" >/dev/null 2>&1 || true
   if [[ "$source_created" == "1" ]]; then docker volume rm "$source_volume" >/dev/null 2>&1 || true; fi
   if [[ "$restore_created" == "1" ]]; then docker volume rm "$restore_volume" >/dev/null 2>&1 || true; fi
@@ -98,6 +108,7 @@ VALUES (
 );
 SQL
 
+echo "Creating source database backup."
 docker exec "$source_container" pg_dump -U conduit -d conduit --format=custom > "$tmp/streamspace-db.dump"
 test -s "$tmp/streamspace-db.dump"
 
@@ -135,6 +146,7 @@ export DATABASE_URL="postgresql://conduit:$password@127.0.0.1:$restore_port/cond
 pnpm --filter @conduit/server db:migrate
 unset DATABASE_URL
 
+echo "Checking restored and source database records."
 restored_record="$(docker exec "$restore_container" psql -X -U conduit -d conduit -At -F '|' -c \
   "SELECT p.name, l.name, w.position_ms FROM profile p JOIN library_item l ON l.profile_id = p.id JOIN watch_progress w ON w.profile_id = p.id AND w.media_id = l.media_id WHERE p.id = '70000000-0000-4000-8000-000000000002' AND l.media_id = 'backup-rehearsal-title'")"
 test "$restored_record" = "Backup rehearsal profile|Synthetic Saved Title|42000"
