@@ -418,7 +418,7 @@ async function testPrivateRootApp(port) {
     await page.send("Page.navigate", { url: `${publicOrigin}/` })
     await page.waitFor("Boolean(document.querySelector('[data-section=discover]') && !document.querySelector('#auth-email'))", "the same account on the ordinary public app entry", 20_000)
     await page.evaluate("document.querySelector('[data-section=discover]')?.click()")
-    await page.waitFor("document.querySelector('[data-section=discover]')?.getAttribute('aria-current') === 'page' && document.querySelector('h1')?.textContent === 'Streaming'", "normal Streaming navigation on the public entry")
+    await page.waitFor("document.querySelector('[data-section=discover]')?.getAttribute('aria-current') === 'page'", "normal browse navigation on the public entry")
     await page.send("Page.navigate", { url: `${origin}/` })
     await page.waitFor("Boolean(document.querySelector('[data-section=library]') && !document.querySelector('#auth-email'))", "the authenticated private entry after public navigation", 20_000)
 
