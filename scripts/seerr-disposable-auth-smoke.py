@@ -102,7 +102,6 @@ def open_local(
         headers.update(extra_headers)
     request = urllib.request.Request(url, data=data, headers=headers, method=method)
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    stage = "disposable service setup"
     try:
         with opener.open(request, timeout=timeout) as response:
             return response.status, response.read(1_048_577), response.headers.get_all("Set-Cookie") or []
@@ -800,6 +799,7 @@ def main() -> None:
     containers: list[str] = []
     networks: list[str] = []
     arr_services: list[tuple[dict[str, Any], str, str]] = []
+    stage = "disposable service setup"
     try:
         docker("network", "create", bridge)
         networks.append(bridge)
