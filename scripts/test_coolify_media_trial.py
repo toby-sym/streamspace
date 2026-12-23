@@ -27,6 +27,11 @@ JELLYFIN_SETTINGS = (
     "STREAMSPACE_JELLYFIN_PROFILE_GRANTS_JSON",
     "STREAMSPACE_JELLYFIN_ALLOW_PRIVATE_COMPOSE_HTTP",
 )
+SEERR_SETTINGS = (
+    "STREAMSPACE_SEERR_URL",
+    "STREAMSPACE_SEERR_REQUESTS_ENABLED",
+    "STREAMSPACE_SEERR_ALLOW_PRIVATE_COMPOSE_HTTP",
+)
 
 PRIVATE_INGRESS_SETTINGS = (
     "STREAMSPACE_PRIVATE_INGRESS_HOST",
@@ -51,6 +56,9 @@ def compose_config(path: Path | str, overrides: dict[str, str] | None = None) ->
             "STREAMSPACE_JELLYFIN_LIBRARY_ID": "",
             "STREAMSPACE_JELLYFIN_PROFILE_GRANTS_JSON": "",
             "STREAMSPACE_JELLYFIN_ALLOW_PRIVATE_COMPOSE_HTTP": "false",
+            "STREAMSPACE_SEERR_URL": "",
+            "STREAMSPACE_SEERR_REQUESTS_ENABLED": "false",
+            "STREAMSPACE_SEERR_ALLOW_PRIVATE_COMPOSE_HTTP": "false",
         }
     )
     if overrides:
@@ -95,7 +103,7 @@ class CoolifyMediaTrialComposeTests(unittest.TestCase):
     def app_service_without_jellyfin_passthrough(self, services: dict, name: str) -> dict:
         service = dict(services[name])
         environment = dict(service.get("environment", {}))
-        for key in (*JELLYFIN_SETTINGS, *PRIVATE_INGRESS_SETTINGS):
+        for key in (*JELLYFIN_SETTINGS, *SEERR_SETTINGS, *PRIVATE_INGRESS_SETTINGS):
             environment.pop(key, None)
         service["environment"] = environment
         if name == "web":
@@ -131,6 +139,27 @@ class CoolifyMediaTrialComposeTests(unittest.TestCase):
         self.assertEqual(server_environment["STREAMSPACE_JELLYFIN_LIBRARY_ID"], "")
         self.assertEqual(server_environment["STREAMSPACE_JELLYFIN_PROFILE_GRANTS_JSON"], "")
         self.assertEqual(server_environment["STREAMSPACE_JELLYFIN_ALLOW_PRIVATE_COMPOSE_HTTP"], "false")
+
+    def test_seerr_account_links_and_requests_are_off_by_default(self):
+        server_environment = self.trial["services"]["server"]["environment"]
+        self.assertEqual(server_environment["STREAMSPACE_SEERR_URL"], "")
+        self.assertEqual(server_environment["STREAMSPACE_SEERR_REQUESTS_ENABLED"], "false")
+        self.assertEqual(server_environment["STREAMSPACE_SEERR_ALLOW_PRIVATE_COMPOSE_HTTP"], "false")
+
+    def test_seerr_placeholders_reach_only_the_server_when_explicitly_enabled(self):
+        placeholders = {
+            "STREAMSPACE_SEERR_URL": "http://seerr:5055",
+            "STREAMSPACE_SEERR_REQUESTS_ENABLED": "true",
+            "STREAMSPACE_SEERR_ALLOW_PRIVATE_COMPOSE_HTTP": "true",
+        }
+        rendered = compose_config(TRIAL, placeholders)
+        server_environment = rendered["services"]["server"]["environment"]
+        for key, value in placeholders.items():
+            self.assertEqual(server_environment[key], value)
+        for name, service in rendered["services"].items():
+            if name != "server":
+                for key in SEERR_SETTINGS:
+                    self.assertNotIn(key, service.get("environment", {}))
 
     def test_private_playback_is_off_by_default_and_private_bind_is_server_only(self):
         server_environment = self.trial["services"]["server"]["environment"]

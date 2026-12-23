@@ -1,4 +1,4 @@
-import { parseTrustedHttpUrl } from "../url-security.js"
+import { parseSeerrUrl } from "./url.js"
 
 export type SeerrRequestKind = "movie" | "series"
 export type SeerrRequestBoundaryResult =
@@ -8,6 +8,7 @@ export type SeerrRequestBoundaryResult =
   | { state: "profile-session-mismatch" }
   | { state: "not-authorized" }
   | { state: "submitted" }
+  | { state: "provider-rejected" }
   | { state: "duplicate" }
   | { state: "outcome-unknown" }
 
@@ -46,8 +47,9 @@ export class SeerrSessionRequestBoundary {
     private readonly sessionForProfile: SeerrRequestSessionResolver,
     private readonly enabled = false,
     private readonly fetchImpl: SeerrRequestFetch = fetch,
+    allowPrivateComposeHttp = false,
   ) {
-    this.baseUrl = parseTrustedHttpUrl(baseUrl, "Seerr URL")
+    this.baseUrl = parseSeerrUrl(baseUrl, allowPrivateComposeHttp)
     this.baseUrl.pathname = `${this.baseUrl.pathname.replace(/\/$/, "")}/`
     this.baseUrl.search = ""
     this.baseUrl.hash = ""
@@ -112,6 +114,9 @@ export class SeerrSessionRequestBoundary {
     if (response.state !== "ready") return { state: "session-unavailable" }
     if (response.status === 201) return { state: "submitted" }
     if (response.status === 409) return { state: "duplicate" }
+    if (response.status === 202 || response.status === 400 || response.status === 403) {
+      return { state: "provider-rejected" }
+    }
     return { state: "session-unavailable" }
   }
 
@@ -142,9 +147,9 @@ export class SeerrSessionRequestBoundary {
       // The only POST attempt may have reached Seerr before the connection failed.
       return method === "POST" ? { state: "outcome-unknown" } : { state: "session-unavailable" }
     }
-    if (response.status === 401 || response.status === 403) return { state: "session-unavailable" }
-    if (method === "POST" && response.status === 409) {
-      return { state: "ready", status: 409, body: {} }
+    if (response.status === 401) return { state: "session-unavailable" }
+    if (method === "POST" && [202, 400, 403, 409].includes(response.status)) {
+      return { state: "ready", status: response.status, body: {} }
     }
     if (!response.ok) {
       return method === "POST"

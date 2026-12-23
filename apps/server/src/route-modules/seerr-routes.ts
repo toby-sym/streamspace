@@ -6,7 +6,8 @@ import { canAccessProfile, requireUser } from "./helpers.js"
 /** Register only when a server-side Seerr client is explicitly supplied. */
 export function registerSeerrRoutes(app: FastifyInstance, context: RouteContext) {
   const client = context.seerr
-  if (!client) return
+  const sessionClient = context.seerrSessionRead
+  if (!client && !sessionClient) return
 
   app.get(
     "/v1/profiles/:profileId/seerr/search",
@@ -26,8 +27,14 @@ export function registerSeerrRoutes(app: FastifyInstance, context: RouteContext)
       const { q } = request.query as { q: string }
       if (!(await canAccessProfile(context.db, user.id, profileId))) return reply.forbidden()
       try {
-        const result = await client.searchForProfile(profileId, q)
-        return result ?? { state: "profile-unlinked" as const }
+        const result = client
+          ? await client.searchForProfile(profileId, q)
+          : await sessionClient!.searchForProfile(profileId, q)
+        if (!result || result.state !== "ready") return result ?? { state: "profile-unlinked" as const }
+        return {
+          ...result,
+          ...(context.seerrRequest ? { submissionMode: "live" as const } : {}),
+        }
       } catch {
         // Never forward Seerr diagnostics or API-key-bearing request details.
         return reply.badGateway("Seerr search is unavailable")

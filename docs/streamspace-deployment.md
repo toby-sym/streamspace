@@ -612,18 +612,153 @@ import coverage; it is not an end-to-end UI export/import test.
 
 ## Optional private media-stack trial
 
-Prefer the existing Coolify resource only after a read-only check confirms its
-PostgreSQL container's actual volume and host backing mount. The runbook records
-its current settings as repository `toby-sym/streamspace`, branch `release`,
-base directory `/`, and Compose Location `/compose.yaml`; the live settings
-have not been independently inspected. The root `compose.yaml` on `main` is
-an upstream-image baseline. The opt-in file is on `main`, so applying it to
-the existing resource would change its source branch to `main` and Compose
-Location to `/compose.coolify.media-trial.yaml` while retaining the same
-Compose project and `streamspace-postgres` volume. That is a live resource
-change and is not authorized by this documentation task. If the current
-PostgreSQL mapping cannot be positively confirmed, use a separate staging
-resource with a distinct project and database volume as the fallback.
+The current `release` branch contains `compose.coolify.media-trial.yaml` at
+the repository root. The last verified release source is `6a4e1490`; its root
+`compose.yaml` and signed Fire TV publisher remain the normal release path.
+The trial file is separate and is not the recorded live Compose Location. The
+last recorded Coolify settings were repository `toby-sym/streamspace`, branch
+`release`, base directory `/`, and Compose Location `/compose.yaml`; these
+settings have not been independently rechecked in Coolify. No trial services,
+profile grants, private ingress, or media root have been activated or
+live-verified.
+
+Before using the existing Coolify resource, verify its PostgreSQL container,
+project label, named volume, and host backing filesystem with the read-only
+preflight below. Take a logical PostgreSQL backup and verify a restore in a
+separate PostgreSQL 17 instance before changing Compose Location. The recorded
+Coolify storage-volume backup was not restore-tested. If the database volume
+or restorable backup cannot be established, stop and use a separate staging
+resource with a distinct Compose project and volume.
+
+### Operator hookup sequence and current boundary
+
+1. Keep the existing app URL and Compose project. After the database-volume
+   preflight and backup-restore check pass, the trial resource would use source
+   branch `release`, base directory `/`, and Compose Location
+   `/compose.coolify.media-trial.yaml`. Do not change the root Compose file or
+   volume key. The trial file has no published admin-service ports; `web:8080`
+   remains the public app target.
+2. Verify the spare-drive mount on the Coolify host before setting
+   `STREAMSPACE_MEDIA_ROOT`. The path must already exist because Compose sets
+   `create_host_path: false`. Set `STREAMSPACE_MEDIA_UID` and
+   `STREAMSPACE_MEDIA_GID` to the verified owner (both default to `1000`),
+   then confirm the path is readable by those IDs. The current trial mounts
+   `/media` read-only in Jellyfin, Sonarr, and Radarr. There are no indexers or
+   download clients. This configuration cannot import or organize a title.
+3. Keep the existing required app settings in Coolify's private environment:
+   `POSTGRES_PASSWORD`, `BETTER_AUTH_SECRET`, `ADDON_ENCRYPTION_KEY`, and
+   `CONDUIT_URL`. Keep `CONDUIT_BOOTSTRAP_MODE=manual` and leave
+   `CONDUIT_BOOTSTRAP_TOKEN` unset after owner setup. Do not print or place
+   secret values in shell history, screenshots, or notes.
+4. Jellyfin browse/playback is opt-in. For a private Compose trial, the
+   server-only values are `STREAMSPACE_JELLYFIN_URL=http://jellyfin:8096`,
+   `STREAMSPACE_JELLYFIN_LIBRARY_ID`, and
+   `STREAMSPACE_JELLYFIN_PROFILE_GRANTS_JSON`; the last is keyed by Streamspace
+   profile UUID and contains a distinct least-privilege Jellyfin `userId` and
+   that user's `accessToken`. Set
+   `STREAMSPACE_JELLYFIN_ALLOW_PRIVATE_COMPOSE_HTTP=true` only for this exact
+   private service URL. Keep grants out of web/build arguments and browser
+   settings. The player controls are separately compiled in with
+   `STREAMSPACE_PRIVATE_JELLYFIN_PLAYBACK=true`; its default is `false`.
+   `STREAMSPACE_PRIVATE_INGRESS_HOST` and
+   `STREAMSPACE_PRIVATE_INGRESS_PORT` default empty, so the private listener
+   does not start. Do not set them until a distinct private HTTPS ingress has
+   been selected and verified.
+5. The private playback path uses same-origin `/private/jellyfin/...`
+   requests. A separate private HTTPS edge must serve the app from `web:8080`
+   and route only `/private/jellyfin/` to `server:3101`; it must present a
+   valid certificate for `streamspace.toby-sym.co.uk`. Private DNS on the
+   enrolled LAN/device must resolve that hostname to the private edge, while
+   public DNS keeps its existing app-only Cloudflare destination. The private
+   edge is not included in the trial Compose file, and no provider, private
+   route, certificate, or DNS answer is configured or verified here. Public
+   Cloudflare traffic must continue to reach only the ordinary web/API route;
+   public requests to the private path must return 404, including requests
+   with forged forwarded headers. Never publish port 3101 or route video
+   through the public Cloudflare Tunnel. Streamspace does not start a VPN.
+   Ordinary Streaming must remain usable when private access is absent.
+6. Internal service names are `jellyfin:8096`, `seerr:5055`, `sonarr:8989`,
+   and `radarr:7878`, reachable only on the Compose network. The current server
+   `compose.coolify.media-trial.yaml` passes Seerr settings only to the server;
+   `STREAMSPACE_SEERR_REQUESTS_ENABLED=false` and an empty URL keep the profile
+   link, search, status, and request routes disabled by default. For a private
+   Compose test only, `STREAMSPACE_SEERR_URL=http://seerr:5055` requires the
+   separate `STREAMSPACE_SEERR_ALLOW_PRIVATE_COMPOSE_HTTP=true` opt-in. No
+   public HTTP Seerr URL is accepted. Request status, profile link, and writes
+   use a linked non-admin profile session encrypted with
+   `ADDON_ENCRYPTION_KEY`; no shared admin account is used for requests. Do not
+   enable real acquisition or change this setting on production until the
+   disposable browser acceptance gate is green. A running Seerr container
+   alone does not enable the integration.
+
+The viewer keeps the existing Streamspace login and active profile. Linking
+Seerr is a separate per-profile provider link; it does not create a second
+Streamspace account/login. Request submission uses that profile's linked
+non-admin Seerr session, checks the provider identity and movie/TV request
+permission, and sends only the confirmed title and (for TV) selected season
+numbers. It does not send an admin identity or quota override. Seerr remains
+responsible for its per-user/global request limits and duplicate decision;
+Streamspace surfaces a generic rejection or duplicate result and never retries
+an ambiguous write. The default remains off: do not set
+`STREAMSPACE_SEERR_REQUESTS_ENABLED=true` until private service reachability,
+profile links, and metadata egress are intentionally configured. Seerr resolves
+catalogue metadata through TMDB, so a real request may contact that provider;
+the disposable smoke replaces only the fixed metadata host with its local TLS
+fixture and cannot prove live-provider behavior.
+
+The branch-only Seerr import smoke uses the pinned disposable Seerr, Radarr,
+Sonarr, and Jellyfin services on an internal-only Docker network. It signs in
+with two disposable non-admin Seerr users linked to separate Streamspace
+profiles. Its metadata hostnames resolve only to a local TLS fixture serving
+fixed synthetic title IDs; no external metadata lookup or media acquisition
+is made. The built Streamspace app submits one explicit Seerr request, checks
+profile isolation and duplicate handling, and verifies Seerr created exactly
+one matching Radarr movie. The smoke then generates a short H.264/AAC MP4,
+places it in the disposable Radarr library, and asks Radarr to run its real
+`ManualImport` command. It verifies the imported file hash, triggers Seerr's
+Radarr scan, and checks that the same profile sees the title as available.
+This proves a real disposable Seerr request and Radarr manual import with
+local test data; it does not prove indexer/download-client acquisition or an
+automatic Radarr search/import workflow.
+
+The final browser stage uses the normal production-built Streamspace UI with
+the exact Radarr-imported bytes in disposable Jellyfin. It checks mapped
+profile Library browse, browser decode and seek, profile-scoped resume after
+reload, and sign-out denial on a separate loopback-only private test entry.
+Public entry remains unable to serve the private media route. This is local
+CI evidence, not a Coolify deployment, a public/private DNS test, or physical
+iPhone playback. The normal Coolify trial file remains safe by default:
+Seerr request routes and private playback are off, and `/media` is read-only
+with no indexers or download clients. Do not use that stack to claim an
+import-capable setup.
+
+For an owner-operated import trial, first keep `STREAMSPACE_SEERR_REQUESTS_ENABLED=false`
+and confirm the current resource and data path. Seerr, Radarr, Sonarr, and
+Jellyfin must resolve each other by their private Compose service names
+(`seerr:5055`, `radarr:7878`, `sonarr:8989`, and `jellyfin:8096`). Connect
+Seerr to the intended Arr service using its private URL and API key in Seerr's
+private configuration; confirm the selected root folder and quality profile
+are the intended ones. The current media trial mounts the host path read-only,
+so a later locally generated/rights-cleared import requires a separately
+approved temporary writable staging path for Radarr and a matching read-only
+library path for Jellyfin. Do not change the live mount or add indexers or
+download clients for this check. Only after a deliberate private service and
+metadata-egress decision should the owner enable requests; users then link
+their own non-admin Seerr session to each Streamspace profile in the app.
+Keep the Streamspace login/profile as the only browser account and leave
+Jellyfin playback disabled until the separate private HTTPS ingress and
+profile grants are configured and verified.
+
+For a later rights-cleared browser trial, sign in once to Streamspace, select a
+mapped profile, open Library, play and seek the authorized item over the
+private entry, reload and check that profile's resume, switch profiles and
+verify independent progress, then sign out and confirm a later Range request
+is denied. Separately verify Add to Library's profile-scoped read status. Keep
+real request writes disabled until a supported profile-session/link lifecycle
+and permission model is implemented and any metadata egress is explicitly
+approved. Verify queue/import only after an authorized local item and private
+Sonarr/Radarr destination exist; do not add indexers or download clients for
+the synthetic test.
 
 ### Optional Jellyfin Library configuration
 
@@ -656,9 +791,12 @@ available, and the Library preview reports Jellyfin as not configured. If a
 configured profile grant is later rejected or expires, the preview shows a
 generic unavailable state with Retry; replace the server-side grant after
 checking that profile mapping. Jellyfin's capability endpoint returns only a
-capability label; it does not return a media URL or required headers. The web
-player is not connected to Jellyfin playback, so no production media-delivery
-path is enabled or proven.
+capability label; it does not return a media URL or required headers. The
+default web build keeps private playback controls off, and the default public
+API does not register the separate private listener. The private playback implementation has passed
+disposable Chromium playback/seek and profile-resume checks, but no private
+ingress or media-delivery route is enabled or verified on Coolify. This is not
+evidence of physical iPhone Safari playback.
 
 `compose.coolify.media-trial.yaml` is a separate, opt-in Compose definition.
 The release `compose.yaml`, main `compose.coolify.yaml`, public route, and
@@ -666,8 +804,9 @@ normal database startup are unchanged. It has no Compose profiles or includes,
 so Coolify only sees these services if an operator deliberately chooses this
 file as the Docker Compose Location. Coolify documents Git-based Compose
 locations and service/volume normalization; profile-selection behavior is not
-assumed. The current live resource is release-backed, and this file is on
-`main` only. No Coolify resource was changed.
+assumed. This optional file exists on the current `release` and `main` refs.
+No Coolify Compose Location or private-network setting was changed for this
+trial.
 
 The trial definition copies the deployed `postgres`, `server`, and `web`
 service configuration and adds optional Jellyfin environment passthrough on
