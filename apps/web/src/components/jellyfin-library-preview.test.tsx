@@ -38,11 +38,14 @@ describe("Jellyfin library preview", () => {
     host.remove()
   })
 
-  async function renderProfile(profileId: string) {
+  async function renderProfile(profileId: string, privatePlaybackEnabled = false) {
     await act(async () => {
       root.render(
         <QueryClientProvider client={client}>
-          <JellyfinLibraryPreview profileId={profileId} />
+          <JellyfinLibraryPreview
+            profileId={profileId}
+            privatePlaybackEnabled={privatePlaybackEnabled}
+          />
         </QueryClientProvider>,
       )
       await new Promise((resolve) => setTimeout(resolve, 25))
@@ -89,7 +92,7 @@ describe("Jellyfin library preview", () => {
       play = host.querySelector<HTMLButtonElement>("button")
     }
     expect(play?.textContent).toContain("Play")
-    expect(host.textContent).toContain("Private direct MP4 trial")
+    expect(host.textContent).toContain("configured private HTTPS entry")
     const video = host.querySelector<HTMLVideoElement>("video")!
     vi.spyOn(video, "load").mockImplementation(() => {})
     const playSpy = vi.spyOn(video, "play").mockResolvedValue()
@@ -98,6 +101,26 @@ describe("Jellyfin library preview", () => {
     expect(playSpy).toHaveBeenCalledOnce()
     expect(host.textContent).toContain("Playing Private Fixture Movie from this private Jellyfin trial.")
     expect(host.textContent).not.toContain("fixture-item")
+  })
+
+  it("gives private-network recovery guidance after a media load failure", async () => {
+    mocks.api.mockResolvedValue({
+      state: "ready",
+      items: [{ id: "jellyfin:fixture-item", type: "movie", name: "Private Fixture Movie" }],
+    })
+    await renderProfile(profileOne, true)
+    const video = host.querySelector<HTMLVideoElement>("video")!
+    vi.spyOn(video, "load").mockImplementation(() => {})
+    vi.spyOn(video, "play").mockResolvedValue()
+    const play = [...host.querySelectorAll<HTMLButtonElement>("button")]
+      .find((button) => button.textContent?.includes("Play"))
+    expect(play).toBeDefined()
+    await act(async () => play?.click())
+    await act(async () => video.dispatchEvent(new Event("error")))
+    expect(host.textContent).toContain("private-network connection")
+    expect(host.textContent).toContain("browser compatibility")
+    expect([...host.querySelectorAll("button")].some((button) => button.textContent?.includes("Try again"))).toBe(true)
+    expect(host.textContent).not.toContain("/private/jellyfin/")
   })
 
   it("updates Continue Watching from saved progress and removes a completed title", async () => {
@@ -140,9 +163,13 @@ describe("Jellyfin library preview", () => {
       await new Promise((resolve) => setTimeout(resolve, 0))
     })
     await act(async () => {
-      video.dispatchEvent(new Event("pause"))
-      await new Promise((resolve) => setTimeout(resolve, 0))
+      video.dispatchEvent(new Event("pause", { bubbles: true }))
+      await new Promise((resolve) => setTimeout(resolve, 20))
     })
+    expect(mocks.api.mock.calls.some(([path, options]) => (
+      path === `/private/jellyfin/${profileOne}/jellyfin%3Alive-progress/progress` &&
+      (options as RequestInit | undefined)?.method === "PUT"
+    ))).toBe(true)
     expect(host.textContent).toContain("Resume Progress Fixture")
     expect(host.textContent).toContain("0:12 of 1:00")
 
@@ -195,6 +222,9 @@ describe("Jellyfin library preview", () => {
     expect(host.textContent).not.toContain("Profile Two Movie")
 
     await renderProfile(profileTwo, true)
+    for (let attempt = 0; !host.textContent?.includes("Completed") && attempt < 50; attempt += 1) {
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 20)))
+    }
     expect(host.textContent).not.toContain("Continue Watching")
     expect(host.textContent).toContain("Completed")
     expect(host.textContent).toContain("Profile Two Movie")
