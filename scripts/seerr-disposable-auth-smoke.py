@@ -459,6 +459,10 @@ def run_session_route_smoke(
         )
         detail = f" during {safe_stage}" if safe_stage else ""
         checkpoints = {
+            "root-browser-setup-start",
+            "root-browser-found",
+            "root-browser-launched",
+            "root-browser-ready",
             "root-sign-in-form-ready",
             "root-sign-in-submitted",
             "root-sign-in-complete",
