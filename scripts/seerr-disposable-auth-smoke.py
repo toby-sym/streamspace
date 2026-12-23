@@ -975,7 +975,9 @@ def configure_seerr_arr(
             "is4k": False,
             "minimumAvailability": "inCinemas",
             "isDefault": True,
-            "syncEnabled": False,
+            # The fixture enables only this library scan. Search is prevented
+            # and no indexers/download clients exist.
+            "syncEnabled": True,
             "preventSearch": True,
         }
     created = api_cookie(
@@ -1285,6 +1287,18 @@ def main() -> None:
             if not radarr or not output:
                 raise RuntimeError("The disposable import proof requires its configured Radarr and runner-temporary output path")
             verify_local_radarr_import(probe, radarr[0], radarr[1], radarr[2], radarr[3], Path(output))
+            # Seerr learns that an asynchronously imported title is available
+            # through its normal Servarr scan. Trigger only this disposable
+            # provider scan; never run acquisition/search commands.
+            api_cookie(
+                SEERR_URL,
+                "/api/v1/settings/jobs/radarr-scan/run",
+                owner_cookie,
+                method="POST",
+                body={},
+                expected_status=200,
+                probe_container=probe,
+            )
             available = False
             for _attempt in range(60):
                 status, requests, _ = json_request(
