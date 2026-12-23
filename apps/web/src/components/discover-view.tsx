@@ -155,7 +155,7 @@ export function DiscoverView({
 
   return (
     <main className={pageClassName}>
-      <PageHeader title="Discover" description="Browse catalogs from your add-ons." />
+      <PageHeader title="Streaming" description="Browse catalogs from your add-ons and choose a source to play." />
 
       <div className="flex flex-wrap gap-3">
         <Select
@@ -231,7 +231,7 @@ export function DiscoverView({
           <EmptyState
             icon={Compass}
             title="No catalogs yet"
-            description="Discover uses catalogs from enabled add-ons. Enable an installed catalog add-on or install one to start browsing."
+            description="Streaming uses catalogs from enabled add-ons. Enable an installed catalog add-on or install one to start browsing."
             actions={
               onManageAddons && (
                 <Button type="button" onClick={onManageAddons}>

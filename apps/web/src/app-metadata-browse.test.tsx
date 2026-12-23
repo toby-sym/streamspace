@@ -275,7 +275,7 @@ it.each([320, 390, 1280])(
         (button) => button.textContent?.trim() === "Manage add-ons",
       )
       await clickButton(discoverManage)
-      expect(backButton()?.textContent).toContain("Back to Discover")
+      expect(backButton()?.textContent).toContain("Back to Streaming")
       await clickButton(backButton())
       expect(container.textContent).toContain("No catalogs yet")
 
@@ -380,13 +380,11 @@ it.each([320, 1440])(
           </QueryClientProvider>,
         ),
       )
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 70))
+      await vi.waitFor(() => {
+        expect(container.querySelector('[role="status"]')?.textContent).toContain(
+          "1 catalog request couldn't load.",
+        )
       })
-
-      expect(container.querySelector('[role="status"]')?.textContent).toContain(
-        "1 catalog request couldn't load.",
-      )
       expect(container.textContent).toContain("Available title")
       expect(container.textContent).not.toContain("failed.fixture.invalid")
       expect(container.textContent).not.toContain("local-only")

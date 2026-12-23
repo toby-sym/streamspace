@@ -1,0 +1,149 @@
+# Opt-in local/private media-stack trial. The normal Coolify Compose file is unchanged.
+# This file intentionally exposes no host ports and configures no requests/downloads.
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: conduit
+      POSTGRES_USER: conduit
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in Coolify}
+    volumes:
+      - streamspace-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U conduit -d conduit"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  server:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: server
+      args:
+        RELEASE_VERSION: ${STREAMSPACE_RELEASE_VERSION:-development}
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://conduit:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in Coolify}@postgres:5432/conduit
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET in Coolify}
+      BETTER_AUTH_URL: ${CONDUIT_URL:?set CONDUIT_URL to the public HTTPS origin}
+      ADDON_ENCRYPTION_KEY: ${ADDON_ENCRYPTION_KEY:?set ADDON_ENCRYPTION_KEY in Coolify}
+      WEB_ORIGIN: ${CONDUIT_URL:?set CONDUIT_URL to the public HTTPS origin}
+      CONDUIT_BOOTSTRAP_MODE: ${CONDUIT_BOOTSTRAP_MODE:-setup-token}
+      CONDUIT_BOOTSTRAP_TOKEN: ${CONDUIT_BOOTSTRAP_TOKEN:-}
+      CONDUIT_UPDATE_TRACK: "stable"
+      CONDUIT_UPDATE_CHECKS: "false"
+      TRUST_PROXY: "true"
+      TRAKT_CLIENT_ID: ${TRAKT_CLIENT_ID:-}
+      TRAKT_CLIENT_SECRET: ${TRAKT_CLIENT_SECRET:-}
+      SIMKL_CLIENT_ID: ${SIMKL_CLIENT_ID:-}
+      # Jellyfin remains disabled unless all three profile-scoped values are supplied.
+      STREAMSPACE_JELLYFIN_URL: ${STREAMSPACE_JELLYFIN_URL:-}
+      STREAMSPACE_JELLYFIN_LIBRARY_ID: ${STREAMSPACE_JELLYFIN_LIBRARY_ID:-}
+      STREAMSPACE_JELLYFIN_PROFILE_GRANTS_JSON: ${STREAMSPACE_JELLYFIN_PROFILE_GRANTS_JSON:-}
+      STREAMSPACE_JELLYFIN_ALLOW_PRIVATE_COMPOSE_HTTP: ${STREAMSPACE_JELLYFIN_ALLOW_PRIVATE_COMPOSE_HTTP:-false}
+      # The separate byte listener is absent unless both values are explicitly set.
+      # It is reachable only to containers on this Compose network; never publish it with ports.
+      STREAMSPACE_PRIVATE_INGRESS_HOST: ${STREAMSPACE_PRIVATE_INGRESS_HOST:-}
+      STREAMSPACE_PRIVATE_INGRESS_PORT: ${STREAMSPACE_PRIVATE_INGRESS_PORT:-}
+      PORT: 3000
+    expose:
+      - "3000"
+      - "3101"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1:3000/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: web-coolify
+      args:
+        RELEASE_VERSION: ${STREAMSPACE_RELEASE_VERSION:-development}
+        STREAMSPACE_PRIVATE_JELLYFIN_PLAYBACK: ${STREAMSPACE_PRIVATE_JELLYFIN_PLAYBACK:-false}
+    restart: unless-stopped
+    expose:
+      - "8080"
+    depends_on:
+      server:
+        condition: service_healthy
+
+  jellyfin:
+    image: docker.io/jellyfin/jellyfin:12.4@sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771
+    restart: unless-stopped
+    volumes:
+      - streamspace-jellyfin-config:/config
+      - streamspace-jellyfin-cache:/cache
+      - type: bind
+        source: ${STREAMSPACE_MEDIA_ROOT:?set STREAMSPACE_MEDIA_ROOT to the verified spare-drive mount}
+        target: /media
+        read_only: true
+        bind:
+          create_host_path: false
+    expose:
+      - "8096"
+
+  seerr:
+    image: ghcr.io/seerr-team/seerr:v3.5.2@sha256:aadee014b40e28cf9aa4928bc9d1183a6eb08f8c44d543cddc9efdcb16549be2
+    init: true
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-Etc/UTC}
+      PORT: 5055
+    volumes:
+      - streamspace-seerr-config:/app/config
+    expose:
+      - "5055"
+
+  sonarr:
+    image: lscr.io/linuxserver/sonarr:version-4.0.20.3014@sha256:cc6192b35a9e29b784f7ea5f5d0aed048efbecc31289283c502814c51cb56ec7
+    restart: unless-stopped
+    environment:
+      PUID: ${STREAMSPACE_MEDIA_UID:-1000}
+      PGID: ${STREAMSPACE_MEDIA_GID:-1000}
+      TZ: ${TZ:-Etc/UTC}
+    volumes:
+      - streamspace-sonarr-config:/config
+      - type: bind
+        source: ${STREAMSPACE_MEDIA_ROOT:?set STREAMSPACE_MEDIA_ROOT to the verified spare-drive mount}
+        target: /media
+        read_only: true
+        bind:
+          create_host_path: false
+    expose:
+      - "8989"
+
+  radarr:
+    image: lscr.io/linuxserver/radarr:version-7.0.3.10918@sha256:07d984c203ea7f124d7382cf8155b3a84737f2d7877447259c9d20b69702d994
+    restart: unless-stopped
+    environment:
+      PUID: ${STREAMSPACE_MEDIA_UID:-1000}
+      PGID: ${STREAMSPACE_MEDIA_GID:-1000}
+      TZ: ${TZ:-Etc/UTC}
+    volumes:
+      - streamspace-radarr-config:/config
+      - type: bind
+        source: ${STREAMSPACE_MEDIA_ROOT:?set STREAMSPACE_MEDIA_ROOT to the verified spare-drive mount}
+        target: /media
+        read_only: true
+        bind:
+          create_host_path: false
+    expose:
+      - "7878"
+
+volumes:
+  # Keep this key identical to the deployed release Compose file.
+  streamspace-postgres:
+  streamspace-jellyfin-config:
+  streamspace-jellyfin-cache:
+  streamspace-seerr-config:
+  streamspace-sonarr-config:
+  streamspace-radarr-config:

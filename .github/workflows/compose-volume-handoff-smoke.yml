@@ -1,0 +1,124 @@
+name: Compose volume handoff smoke
+
+on:
+  push:
+    branches:
+      - feature/coolify-volume-preflight
+      - feature/mega-main-release-integration
+
+permissions:
+  contents: read
+
+jobs:
+  postgres-volume-handoff:
+    if: github.repository == 'toby-sym/streamspace' && (github.ref == 'refs/heads/feature/coolify-volume-preflight' || github.ref == 'refs/heads/feature/mega-main-release-integration')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out the exact topic revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run read-only volume preflight unit cases
+        run: python3 scripts/test_coolify_volume_preflight.py
+      - name: Verify Postgres data across Compose definitions
+        shell: bash
+        run: |
+          set -euo pipefail
+          project="streamspace-handoff-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          export POSTGRES_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')"
+          export BETTER_AUTH_SECRET="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+          export ADDON_ENCRYPTION_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+          export CONDUIT_URL="https://compose-handoff.example.invalid"
+          export CONDUIT_BOOTSTRAP_MODE="manual"
+          export STREAMSPACE_MEDIA_ROOT="$RUNNER_TEMP/unused-media"
+          export STREAMSPACE_MEDIA_UID=1000
+          export STREAMSPACE_MEDIA_GID=1000
+
+          compose() {
+            local file="$1"
+            shift
+            docker compose --project-name "$project" --env-file /dev/null -f "$file" "$@"
+          }
+          cleanup() {
+            compose compose.coolify.yaml down --volumes --remove-orphans >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+
+          wait_for_postgres() {
+            local file="$1"
+            for _ in $(seq 1 60); do
+              if compose "$file" exec -T postgres pg_isready -U conduit -d conduit >/dev/null 2>&1; then
+                return
+              fi
+              sleep 1
+            done
+            echo "Postgres did not become ready under the selected Compose file."
+            return 1
+          }
+          volume_name() {
+            local file="$1"
+            local id
+            id="$(compose "$file" ps -q postgres)"
+            test -n "$id"
+            docker inspect -f '{{range .Mounts}}{{if and (eq .Destination "/var/lib/postgresql/data") (eq .Type "volume")}}{{.Name}}{{end}}{{end}}' "$id"
+          }
+          sql() {
+            local file="$1"
+            local statement="$2"
+            compose "$file" exec -T postgres psql -U conduit -d conduit -v ON_ERROR_STOP=1 -tAc "$statement"
+          }
+
+          baseline="compose.coolify.yaml"
+          media="compose.coolify.media-trial.yaml"
+          marker="synthetic-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+
+          compose "$baseline" up -d --wait --wait-timeout 60 postgres
+          wait_for_postgres "$baseline"
+          baseline_volume="$(volume_name "$baseline")"
+          test -n "$baseline_volume"
+          current_postgres="$(compose "$baseline" ps -q postgres)"
+          python3 scripts/preflight_coolify_volume_handoff.py \
+            --current-container "$current_postgres" \
+            --candidate "$media"
+          negative="$RUNNER_TEMP/compose-volume-handoff-new-volume.yaml"
+          python3 - "$media" "$negative" <<'PY'
+          import pathlib
+          import sys
+          source = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+          changed = source.replace("streamspace-postgres", "streamspace-postgres-preflight-negative")
+          if changed == source or changed.count("streamspace-postgres-preflight-negative") < 2:
+              raise SystemExit("Could not prepare the disposable wrong-volume fixture.")
+          pathlib.Path(sys.argv[2]).write_text(changed, encoding="utf-8")
+          PY
+          refusal="$RUNNER_TEMP/volume-preflight-refusal.txt"
+          if python3 scripts/preflight_coolify_volume_handoff.py \
+            --current-container "$current_postgres" \
+            --candidate "$negative" >"$refusal" 2>&1; then
+            echo "Preflight unexpectedly accepted a candidate with a new Postgres volume."
+            exit 1
+          fi
+          grep -q "does not already exist" "$refusal"
+          if docker volume inspect "${project}_streamspace-postgres-preflight-negative" >/dev/null 2>&1; then
+            echo "Preflight created a volume while refusing the candidate."
+            exit 1
+          fi
+          echo "PASS: read-only preflight accepted the current volume and refused a new-volume candidate without creating it."
+          sql "$baseline" "CREATE TABLE handoff_probe (marker text primary key)"
+          sql "$baseline" "INSERT INTO handoff_probe (marker) VALUES ('$marker')"
+
+          compose "$baseline" stop postgres
+          compose "$media" up -d --wait --wait-timeout 60 postgres
+          wait_for_postgres "$media"
+          media_volume="$(volume_name "$media")"
+          test "$media_volume" = "$baseline_volume"
+          test "$(sql "$media" "SELECT marker FROM handoff_probe")" = "$marker"
+
+          compose "$media" stop postgres
+          compose "$baseline" up -d postgres
+          wait_for_postgres "$baseline"
+          returned_volume="$(volume_name "$baseline")"
+          test "$returned_volume" = "$baseline_volume"
+          test "$(sql "$baseline" "SELECT marker FROM handoff_probe")" = "$marker"
+          echo "PASS: synthetic Postgres marker survived baseline → media trial → baseline on the same disposable project volume."

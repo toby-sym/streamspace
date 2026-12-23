@@ -56,6 +56,7 @@ import { LazyPageBoundary } from "./components/lazy-page-boundary"
 import type { SettingsPage } from "./components/settings-view"
 import { LibraryView } from "./components/library-view"
 import { CalendarView } from "./components/calendar-view"
+import { RequestsView } from "./components/requests-view"
 import { PosterWatchStatus, PosterWatchStatusProvider } from "./components/poster-watch-status"
 import {
   ContinueWatching,
@@ -160,6 +161,7 @@ const appSections: AppSection[] = [
   "continue",
   "history",
   "calendar",
+  "requests",
   "addons",
   "settings",
   "updates",
@@ -768,6 +770,10 @@ function ServerChoice({
 
 function sectionDisplayName(section: AppSection): string {
   switch (section) {
+    case "discover":
+      return "Streaming"
+    case "requests":
+      return "Add to Library"
     case "continue":
       return "Continue Watching"
     case "history":
@@ -1595,6 +1601,9 @@ function ProfileApp({
           onSelect={(item, videoId) => selectMedia({ item, videoId })}
         />
       )}
+      {!searchInput && section === "requests" && (
+        <RequestsView key={profile.id} profileId={profile.id} profileName={profile.name} />
+      )}
       {!searchInput && section === "addons" && (
         <AddonsView
           profile={profile}
@@ -1877,7 +1886,7 @@ function MediaHome({
             description={
               addons.length === 0
                 ? "Add an add-on to browse catalogs and choose a source when you open a title."
-                : "Browse Discover or review your add-ons to find titles for Home."
+                : "Browse Streaming or review your add-ons to find titles for Home."
             }
             actions={
               <>
@@ -1886,7 +1895,7 @@ function MediaHome({
                 </Button>
                 {addons.length > 0 && (
                   <Button variant="secondary" onClick={() => onDiscover({})}>
-                    Browse Discover
+                    Browse Streaming
                   </Button>
                 )}
               </>

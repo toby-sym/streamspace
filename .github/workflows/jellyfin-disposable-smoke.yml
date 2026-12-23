@@ -1,0 +1,67 @@
+name: Jellyfin disposable API smoke
+
+on:
+  push:
+    branches:
+      - feature/jellyfin-real-api-smoke
+      - feature/jellyfin-browser-playback-smoke
+      - feature/jellyfin-postgres-resume-smoke
+      - feature/jellyfin-compose-image-smoke
+      - feature/jellyfin-server-opt-in-wiring
+      - feature/jellyfin-mapped-browse-smoke
+      - feature/mega-main-release-integration
+
+permissions:
+  contents: read
+
+jobs:
+  disposable-jellyfin:
+    if: github.repository == 'toby-sym/streamspace' && (github.ref == 'refs/heads/feature/jellyfin-real-api-smoke' || github.ref == 'refs/heads/feature/jellyfin-browser-playback-smoke' || github.ref == 'refs/heads/feature/jellyfin-postgres-resume-smoke' || github.ref == 'refs/heads/feature/jellyfin-compose-image-smoke' || github.ref == 'refs/heads/feature/jellyfin-server-opt-in-wiring' || github.ref == 'refs/heads/feature/jellyfin-mapped-browse-smoke' || github.ref == 'refs/heads/feature/mega-main-release-integration')
+    runs-on: ubuntu-22.04
+    timeout-minutes: 35
+    steps:
+      - name: Check out the exact topic branch revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 10.14.0
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: Confirm storage headroom before image pull
+        run: |
+          set -eu
+          root="$(docker info --format '{{.DockerRootDir}}')"
+          available_kib="$(sudo df -Pk "$root" | awk 'END { print $4 }')"
+          required_kib=$((8 * 1024 * 1024))
+          printf 'Docker storage available: %s GiB; required: 8 GiB\n' "$(awk -v k="$available_kib" 'BEGIN { printf "%.1f", k / 1024 / 1024 }')"
+          test "$available_kib" -ge "$required_kib" || { echo 'Insufficient headroom; no Jellyfin image pull attempted.'; exit 1; }
+          printf 'JELLYFIN_SMOKE_AVAILABLE_KIB=%s\n' "$available_kib" >> "$GITHUB_ENV"
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Set up the WebAssembly build tool for the browser smoke
+        if: github.ref == 'refs/heads/feature/jellyfin-browser-playback-smoke' || github.ref == 'refs/heads/feature/jellyfin-postgres-resume-smoke' || github.ref == 'refs/heads/feature/jellyfin-compose-image-smoke' || github.ref == 'refs/heads/feature/jellyfin-server-opt-in-wiring' || github.ref == 'refs/heads/feature/jellyfin-mapped-browse-smoke' || github.ref == 'refs/heads/feature/mega-main-release-integration'
+        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Install wasm-pack for the browser smoke
+        if: github.ref == 'refs/heads/feature/jellyfin-browser-playback-smoke' || github.ref == 'refs/heads/feature/jellyfin-postgres-resume-smoke' || github.ref == 'refs/heads/feature/jellyfin-compose-image-smoke' || github.ref == 'refs/heads/feature/jellyfin-server-opt-in-wiring' || github.ref == 'refs/heads/feature/jellyfin-mapped-browse-smoke' || github.ref == 'refs/heads/feature/mega-main-release-integration'
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
+        with:
+          tool: wasm-pack
+      - name: Build the Streamspace web core for the browser smoke
+        if: github.ref == 'refs/heads/feature/jellyfin-browser-playback-smoke' || github.ref == 'refs/heads/feature/jellyfin-postgres-resume-smoke' || github.ref == 'refs/heads/feature/jellyfin-compose-image-smoke' || github.ref == 'refs/heads/feature/jellyfin-server-opt-in-wiring' || github.ref == 'refs/heads/feature/jellyfin-mapped-browse-smoke' || github.ref == 'refs/heads/feature/mega-main-release-integration'
+        run: pnpm core:build
+      - name: Build the Streamspace updates package for the browser smoke
+        if: github.ref == 'refs/heads/feature/jellyfin-browser-playback-smoke' || github.ref == 'refs/heads/feature/jellyfin-postgres-resume-smoke' || github.ref == 'refs/heads/feature/jellyfin-compose-image-smoke' || github.ref == 'refs/heads/feature/jellyfin-server-opt-in-wiring' || github.ref == 'refs/heads/feature/jellyfin-mapped-browse-smoke'
+        run: pnpm --filter @conduit/updates build
+      - name: Generate an authorized local H.264/AAC fixture
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Run disposable Jellyfin API smoke
+        env:
+          STREAMSPACE_JELLYFIN_BROWSER_SMOKE: ${{ (github.ref == 'refs/heads/feature/jellyfin-browser-playback-smoke' || github.ref == 'refs/heads/feature/jellyfin-postgres-resume-smoke' || github.ref == 'refs/heads/feature/jellyfin-compose-image-smoke' || github.ref == 'refs/heads/feature/jellyfin-server-opt-in-wiring' || github.ref == 'refs/heads/feature/jellyfin-mapped-browse-smoke' || github.ref == 'refs/heads/feature/mega-main-release-integration') && '1' || '0' }}
+        run: pnpm --filter @conduit/server exec tsx scripts/jellyfin-disposable-smoke.ts

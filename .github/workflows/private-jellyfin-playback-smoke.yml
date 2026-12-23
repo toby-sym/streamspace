@@ -1,21 +1,19 @@
-name: Private Jellyfin playback smoke
+name: Jellyfin playback regression smoke
 
 on:
   push:
-    branches:
-      - feature/jellyfin-private-playback-review
-      - feature/release-jellyfin-browse-review
+    branches: [main, feature/jellyfin-private-ingress, feature/mega-main-release-integration]
 
 permissions:
   contents: read
 
 concurrency:
-  group: private-jellyfin-playback-smoke
+  group: jellyfin-playback-regression-smoke
   cancel-in-progress: true
 
 jobs:
-  chromium-cookie-jar:
-    if: github.repository == 'toby-sym/streamspace' && (github.ref == 'refs/heads/feature/jellyfin-private-playback-review' || github.ref == 'refs/heads/feature/release-jellyfin-browse-review')
+  regression-smoke:
+    if: github.repository == 'toby-sym/streamspace' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/jellyfin-private-ingress' || github.ref == 'refs/heads/feature/mega-main-release-integration')
     runs-on: ubuntu-22.04
     timeout-minutes: 35
     steps:
@@ -39,7 +37,7 @@ jobs:
         uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
         with:
           tool: wasm-pack
-      - name: Confirm storage headroom before image pull
+      - name: Confirm Docker storage headroom before image pull
         run: |
           set -eu
           root="$(docker info --format '{{.DockerRootDir}}')"
@@ -49,7 +47,7 @@ jobs:
           test "$available_kib" -ge "$required_kib" || { echo 'Insufficient headroom; no Jellyfin image pull attempted.'; exit 1; }
       - name: Install locked dependencies
         run: pnpm install --frozen-lockfile
-      - name: Install fixture generator
+      - name: Install synthetic media fixture generator
         run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ffmpeg
       - name: Build the normal web app with private playback controls opted in
         env:
@@ -57,9 +55,9 @@ jobs:
         run: |
           pnpm core:build
           pnpm --filter @conduit/web build
-      - name: Test public and private route separation and profile-scoped playback
+      - name: Test public/private route separation and profile-scoped playback
         run: pnpm --filter @conduit/server exec vitest run src/app.test.ts src/private-ingress.test.ts src/private-jellyfin-app.test.ts src/jellyfin/private-playback.test.ts
-      - name: Test generated H.264/AAC playback, seek, and profile resume through the built app
+      - name: Test the generated H.264/AAC browser playback and seek fixture
         env:
           STREAMSPACE_JELLYFIN_BROWSER_SMOKE: "1"
           STREAMSPACE_PRIVATE_ROOT_APP_SMOKE: "1"

@@ -143,7 +143,7 @@ it.each(["home", "discover"])(
       await act(async () => {
         await new Promise((resolve) => setTimeout(resolve, 20))
       })
-      if (section === "discover") await click("Discover")
+      if (section === "discover") await click("Streaming")
       await click("Watch together")
       await click("Join fixture party")
       expect(container.textContent).toContain("Party movie: Leave party")
