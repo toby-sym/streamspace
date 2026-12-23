@@ -105,12 +105,18 @@ class DevToolsPage {
   }
 
   async evaluate(expression) {
-    const result = await this.send("Runtime.evaluate", {
-      expression,
-      awaitPromise: true,
-      returnByValue: true,
-      userGesture: true,
-    })
+    let result
+    try {
+      result = await this.send("Runtime.evaluate", {
+        expression,
+        awaitPromise: true,
+        returnByValue: true,
+        userGesture: true,
+      })
+    } catch (error) {
+      const safeExpression = expression.replace(/[0-9a-f-]{36}/gi, "[fixture-id]").slice(0, 140)
+      throw new Error(`Browser expression failed (${safeExpression}): ${error instanceof Error ? error.message : String(error)}`)
+    }
     if (result.exceptionDetails) {
       throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text)
     }
