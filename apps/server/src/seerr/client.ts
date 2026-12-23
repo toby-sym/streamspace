@@ -99,6 +99,8 @@ export class SeerrClient {
     const searchUrl = new URL("api/v1/search", this.baseUrl)
     searchUrl.searchParams.set("query", normalizedQuery)
     searchUrl.searchParams.set("page", "1")
+    // Seerr rejects '+' in its raw query validator, before decoding spaces.
+    searchUrl.search = searchUrl.search.replace(/\+/g, "%20")
     const requestsUrl = new URL(
       `api/v1/user/${encodeURIComponent(userId)}/requests`,
       this.baseUrl,

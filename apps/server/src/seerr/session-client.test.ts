@@ -5,6 +5,37 @@ const cookie = "connect.sid=fixture-private-session-cookie"
 const userId = "seerr-user-private-a"
 
 describe("Seerr per-profile session read client", () => {
+  it("encodes spaces in title queries the way Seerr's raw query validator accepts", async () => {
+    const calls: URL[] = []
+    const client = new SeerrSessionReadClient(
+      "https://seerr.example.test",
+      async () => ({ userId, sessionCookie: cookie }),
+      async (input) => {
+        const url = new URL(String(input))
+        calls.push(url)
+        if (url.pathname.endsWith("/auth/me")) {
+          return new Response(JSON.stringify({ id: userId, permissions: 32 }))
+        }
+        if (url.pathname.endsWith("/search")) {
+          return new Response(JSON.stringify({ totalResults: 1, results: [{
+            id: 731577,
+            mediaType: "movie",
+            title: "Streamspace Disposable Fixture",
+          }] }))
+        }
+        return new Response(JSON.stringify({ pageInfo: { pages: 1 }, results: [] }))
+      },
+    )
+
+    await expect(client.searchForProfile("profile-a", "Streamspace Disposable Fixture")).resolves.toMatchObject({
+      state: "ready",
+      items: [{ id: 731577, title: "Streamspace Disposable Fixture" }],
+    })
+    const search = calls.find((url) => url.pathname.endsWith("/search"))
+    expect(search?.search).toBe("?query=Streamspace%20Disposable%20Fixture&page=1")
+    expect(search?.search).not.toContain("+")
+  })
+
   it("checks the mapped session and returns only allowlisted own-request fields", async () => {
     const calls: Array<{ url: URL; init?: RequestInit }> = []
     const client = new SeerrSessionReadClient(
@@ -78,6 +109,50 @@ describe("Seerr per-profile session read client", () => {
       hasMore: false,
       requests: [],
     })
+  })
+
+  it("resolves a missing request title through the same mapped user session and keeps provider IDs private", async () => {
+    const calls: Array<{ path: string; cookie: string | null }> = []
+    const client = new SeerrSessionReadClient(
+      "https://seerr.example.test",
+      async () => ({ userId, sessionCookie: cookie }),
+      async (input, init) => {
+        const url = new URL(String(input))
+        calls.push({ path: url.pathname, cookie: new Headers(init?.headers).get("cookie") })
+        if (url.pathname.endsWith("/auth/me")) return new Response(JSON.stringify({ id: userId, permissions: 32 }))
+        if (url.pathname.endsWith("/api/v1/request")) {
+          return new Response(JSON.stringify({
+            pageInfo: { pages: 1 },
+            results: [{
+              status: 1,
+              type: "movie",
+              media: { tmdbId: 731577, mediaType: "movie", status: 2 },
+              requestedBy: { id: userId },
+            }],
+          }))
+        }
+        return new Response(JSON.stringify({ id: 731577, title: "Synthetic title resolved privately" }))
+      },
+    )
+
+    const result = await client.listOwnRequests("profile-a")
+    expect(result).toEqual({
+      state: "ready-for-read",
+      hasMore: false,
+      requests: [{
+        type: "movie",
+        title: "Synthetic title resolved privately",
+        availability: "pending",
+        requestStatus: "pending-approval",
+      }],
+    })
+    expect(calls.map(({ path }) => path)).toEqual([
+      "/api/v1/auth/me",
+      "/api/v1/request",
+      "/api/v1/movie/731577",
+    ])
+    expect(calls.every(({ cookie: sentCookie }) => sentCookie === cookie)).toBe(true)
+    expect(JSON.stringify(result)).not.toMatch(/tmdbId|731577|connect\.sid|fixture-private-session-cookie|seerr-user-private-a/i)
   })
 
   it("returns safe unlinked, expired, and mismatched states without listing another user's requests", async () => {

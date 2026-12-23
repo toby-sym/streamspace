@@ -12,7 +12,7 @@ vi.mock("../lib/api", async (original) => ({ ...(await original<object>()), api:
 
 ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-function ready(title: string, requestStatus: "approved" | "not-requested" = "not-requested", submissionMode?: "mock") {
+function ready(title: string, requestStatus: "approved" | "not-requested" = "not-requested", submissionMode?: "mock" | "live") {
   return { state: "ready" as const, items: [{ id: 1, type: "movie" as const, title, availability: "available" as const, requestStatus }], hasMore: false, submissionMode }
 }
 
@@ -180,7 +180,7 @@ describe("RequestsView", () => {
     )
     await render("profile-one", "Profile One")
     await vi.waitFor(() => expect(host.textContent).toContain("The linked Seerr session expired"))
-    expect(host.textContent).toContain("Live request submission is disabled")
+    expect(host.textContent).toContain("live submissions remain disabled")
     expect([...host.querySelectorAll("button")].some((button) => button.textContent?.includes("Unlink Profile One"))).toBe(true)
     expect(mocks.api).toHaveBeenCalledTimes(1)
   })
@@ -232,7 +232,6 @@ describe("RequestsView", () => {
     await render("profile-one", "Profile One")
     await search("ordinary")
     await vi.waitFor(() => expect(host.textContent).toContain("Ordinary server result"))
-    expect(host.textContent).toContain("Live request submission is disabled")
     expect([...host.querySelectorAll("button")].some((button) => /Simulate request|Simulate selected seasons/.test(button.textContent ?? ""))).toBe(false)
     expect(mocks.api).toHaveBeenCalledTimes(2)
   })
@@ -253,5 +252,119 @@ describe("RequestsView", () => {
     await vi.waitFor(() => expect(host.textContent).toContain("not retried"))
     expect(mocks.api).toHaveBeenCalledTimes(4)
     expect(mocks.api.mock.calls.at(-1)?.[1]?.method).toBe("POST")
+  })
+
+  it("links one profile with an explicit form and clears the password after verification", async () => {
+    let linked = false
+    mocks.api.mockImplementation(async (path: string, options?: RequestInit) => {
+      if (path.endsWith("/seerr/connection")) {
+        if (options?.method === "POST") {
+          linked = true
+          expect(options.body).toBe(JSON.stringify({ email: "one@example.test", password: "synthetic-password" }))
+          return { state: "linked" }
+        }
+        return linked
+          ? { state: "ready-for-read", canUnlink: true, canLink: true }
+          : { state: "profile-unlinked", canUnlink: false, canLink: true }
+      }
+      if (path.endsWith("/seerr/requests")) return { state: "ready-for-read", requests: [], hasMore: false }
+      return undefined
+    })
+    await render("profile-one", "Profile One")
+    await vi.waitFor(() => expect(host.textContent).toContain("Link this profile to its own non-admin Seerr account"))
+    const email = host.querySelector<HTMLInputElement>("#seerr-link-email")!
+    const password = host.querySelector<HTMLInputElement>("#seerr-link-password")!
+    await act(async () => {
+      const emailSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!
+      emailSetter.call(email, "one@example.test")
+      email.dispatchEvent(new Event("input", { bubbles: true }))
+      const passwordSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!
+      passwordSetter.call(password, "synthetic-password")
+      password.dispatchEvent(new Event("input", { bubbles: true }))
+      await Promise.resolve()
+    })
+    await act(async () => {
+      const form = email.closest("form")!
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }))
+      await Promise.resolve()
+    })
+    await vi.waitFor(() => expect(host.textContent).toContain("linked to Seerr"))
+    expect(host.querySelector<HTMLInputElement>("#seerr-link-password")).toBeNull()
+    expect(host.textContent).not.toContain("synthetic-password")
+  })
+
+  it("requires a second explicit confirmation before a live request is sent", async () => {
+    mocks.api.mockImplementation(async (path: string, options?: RequestInit) => {
+      if (path.endsWith("/seerr/connection")) return { state: "ready-for-read", canUnlink: true, canLink: false }
+      if (path.endsWith("/seerr/requests") && options?.method !== "POST") return { state: "ready-for-read", requests: [], hasMore: false }
+      if (options?.method === "POST") return { state: "submitted" }
+      return ready("Verified Synthetic Movie", "not-requested", "live")
+    })
+    await render("profile-one", "Profile One")
+    await search("verified synthetic movie")
+    await vi.waitFor(() => expect(host.textContent).toContain("Verified Synthetic Movie"))
+    await act(async () => {
+      ;[...host.querySelectorAll("button")].find((button) => button.textContent?.includes("Review request"))!.click()
+      await Promise.resolve()
+    })
+    expect(host.textContent).toContain("Confirm request")
+    expect(host.textContent).toContain("Request Verified Synthetic Movie for Profile One’s linked Seerr account")
+    expect(mocks.api.mock.calls.some(([, options]) => options?.method === "POST")).toBe(false)
+    await act(async () => {
+      ;[...host.querySelectorAll("button")].find((button) => button.textContent?.includes("Submit request"))!.click()
+      await Promise.resolve()
+    })
+    await vi.waitFor(() => expect(host.textContent).toContain("Seerr accepted the request"))
+    expect(mocks.api).toHaveBeenCalledWith(
+      "/v1/profiles/profile-one/seerr/requests",
+      expect.objectContaining({ method: "POST", body: JSON.stringify({ mediaId: 1, mediaType: "movie" }) }),
+    )
+  })
+
+  it("submits only the selected TV seasons after explicit confirmation", async () => {
+    mocks.api.mockImplementation(async (path: string, options?: RequestInit) => {
+      if (path.endsWith("/seerr/connection")) return { state: "ready-for-read", canUnlink: true, canLink: false }
+      if (path.endsWith("/seerr/requests") && options?.method !== "POST") return { state: "ready-for-read", requests: [], hasMore: false }
+      if (options?.method === "POST") return { state: "submitted" }
+      return {
+        state: "ready",
+        items: [{
+          id: 88,
+          type: "series",
+          title: "Verified Synthetic Series",
+          availability: "available",
+          requestStatus: "not-requested",
+          seasons: [1, 2, 3],
+        }],
+        hasMore: false,
+        submissionMode: "live",
+      }
+    })
+
+    await render("profile-one", "Profile One")
+    await search("verified synthetic series")
+    await vi.waitFor(() => expect(host.textContent).toContain("Choose seasons to request"))
+    const seasonInputs = [...host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')]
+    expect(seasonInputs).toHaveLength(3)
+    await act(async () => {
+      seasonInputs[0]!.click()
+      seasonInputs[2]!.click()
+      await Promise.resolve()
+    })
+    await act(async () => {
+      ;[...host.querySelectorAll("button")].find((button) => button.textContent?.includes("Review selected seasons"))!.click()
+      await Promise.resolve()
+    })
+    expect(host.textContent).toContain("Request Verified Synthetic Series, seasons 1, 3 for Profile One’s linked Seerr account")
+    expect(mocks.api.mock.calls.some(([, options]) => options?.method === "POST")).toBe(false)
+    await act(async () => {
+      ;[...host.querySelectorAll("button")].find((button) => button.textContent?.includes("Submit request"))!.click()
+      await Promise.resolve()
+    })
+    await vi.waitFor(() => expect(host.textContent).toContain("Seerr accepted the request"))
+    expect(mocks.api).toHaveBeenCalledWith(
+      "/v1/profiles/profile-one/seerr/requests",
+      expect.objectContaining({ method: "POST", body: JSON.stringify({ mediaId: 88, mediaType: "tv", seasons: [1, 3] }) }),
+    )
   })
 })

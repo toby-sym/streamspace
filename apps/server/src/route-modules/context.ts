@@ -5,6 +5,8 @@ import type { IntegrationSync } from "../integrations/service.js"
 import type { RuntimeAuthSettings } from "../instance-auth.js"
 import type { JellyfinLibraryAdapter } from "../jellyfin/library.js"
 import type { SeerrClient } from "../seerr/client.js"
+import type { SeerrSessionRequestBoundary } from "../seerr/request-boundary.js"
+import type { SeerrSessionLinkClient } from "../seerr/session-link-client.js"
 import type { SeerrSessionReadClient } from "../seerr/session-client.js"
 
 export interface RouteContext {
@@ -20,6 +22,10 @@ export interface RouteContext {
   seerr?: SeerrClient
   /** Injectable only; no app configuration or persistent session store is wired by default. */
   seerrSessionRead?: SeerrSessionReadClient
+  /** Injectable only; absent from normal startup so writes stay disabled by default. */
+  seerrRequest?: SeerrSessionRequestBoundary
+  /** Present only when the operator enabled the private Seerr request integration. */
+  seerrSessionLink?: SeerrSessionLinkClient
 }
 
 export interface SessionUser {

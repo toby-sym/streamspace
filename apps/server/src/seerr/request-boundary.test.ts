@@ -72,6 +72,20 @@ describe("default-off Seerr profile request boundary", () => {
     expect(calls[1]?.init?.body).toBe(JSON.stringify({ mediaType: "tv", mediaId: 88, seasons: [1, 3] }))
   })
 
+  it("does not treat a movie-only grant as permission to request TV seasons", async () => {
+    const fetchImpl = vi.fn(async () => response(200, { id: userId, permissions: 262_144 }))
+    const boundary = new SeerrSessionRequestBoundary(
+      "https://seerr.example.test",
+      async () => ({ userId, sessionCookie: cookie }),
+      true,
+      fetchImpl,
+    )
+
+    await expect(boundary.submit("profile-a", { kind: "series", mediaId: 88, seasons: [2] }))
+      .resolves.toEqual({ state: "not-authorized" })
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+  })
+
   it("denies unlinked, expired, mismatched, missing-permission, and admin identities before POST", async () => {
     const cases = [
       {
@@ -151,5 +165,27 @@ describe("default-off Seerr profile request boundary", () => {
     await expect(boundary.submit("profile-a", input)).resolves.toEqual({ state: "outcome-unknown" })
     expect(fetchImpl).toHaveBeenCalledTimes(2)
     expect(new URL(String(fetchImpl.mock.calls[1]?.[0])).pathname).toBe("/api/v1/request")
+  })
+
+  it("preserves provider duplicate and quota/permission rejection without exposing details or retrying", async () => {
+    for (const [status, expected] of [[409, "duplicate"], [403, "provider-rejected"], [202, "provider-rejected"]] as const) {
+      const calls: Array<{ url: URL; init?: RequestInit }> = []
+      const boundary = new SeerrSessionRequestBoundary(
+        "https://seerr.example.test",
+        async () => ({ userId, sessionCookie: cookie }),
+        true,
+        async (resource, init) => {
+          const url = new URL(String(resource))
+          calls.push({ url, init })
+          return url.pathname.endsWith("/auth/me")
+            ? response(200, { id: userId, permissions: 32 })
+            : response(status, { message: "synthetic private provider detail" })
+        },
+      )
+
+      await expect(boundary.submit("profile-a", input)).resolves.toEqual({ state: expected })
+      expect(calls.filter(({ url }) => url.pathname.endsWith("/request"))).toHaveLength(1)
+      expect(JSON.stringify(calls)).not.toContain("synthetic private provider detail")
+    }
   })
 })

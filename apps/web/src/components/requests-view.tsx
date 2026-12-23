@@ -8,6 +8,8 @@ import {
   type SeerrMockRequestResult,
   type SeerrOwnRequestList,
   type SeerrRequestPreview,
+  type SeerrRequestSubmissionResult,
+  type SeerrSessionLinkResult,
 } from "../lib/api"
 import { Button } from "./ui/button"
 import { Input } from "./ui/input"
@@ -21,6 +23,15 @@ export function RequestsView({ profileId, profileName }: { profileId: string; pr
   const [input, setInput] = useState("")
   const [submittedQuery, setSubmittedQuery] = useState("")
   const [selectedSeasons, setSelectedSeasons] = useState<Record<number, number[]>>({})
+  const [linkEmail, setLinkEmail] = useState("")
+  const [linkPassword, setLinkPassword] = useState("")
+  const [linkMessage, setLinkMessage] = useState<string | null>(null)
+  const [pendingRequest, setPendingRequest] = useState<{
+    mediaId: number
+    mediaType: "movie" | "tv"
+    seasons?: number[]
+    title: string
+  } | null>(null)
   const queryClient = useQueryClient()
   const connectionKey = ["seerr-connection", profileId]
   const connection = useQuery({
@@ -43,6 +54,37 @@ export function RequestsView({ profileId, profileName }: { profileId: string; pr
       queryClient.removeQueries({ queryKey: ["seerr-search", profileId] })
       queryClient.removeQueries({ queryKey: ["seerr-requests", profileId] })
       setSubmittedQuery("")
+      setLinkEmail("")
+      setLinkPassword("")
+      setPendingRequest(null)
+    },
+  })
+  const link = useMutation({
+    mutationFn: () =>
+      api<SeerrSessionLinkResult>(
+        `/v1/profiles/${encodeURIComponent(profileId)}/seerr/connection`,
+        { method: "POST", body: JSON.stringify({ email: linkEmail, password: linkPassword }) },
+      ),
+    retry: false,
+    onSuccess: (result) => {
+      setLinkPassword("")
+      if (result.state === "linked") {
+        setLinkEmail("")
+        setLinkMessage(null)
+        queryClient.invalidateQueries({ queryKey: connectionKey })
+        queryClient.invalidateQueries({ queryKey: ["seerr-requests", profileId] })
+        queryClient.invalidateQueries({ queryKey: ["seerr-search", profileId] })
+      } else if (result.state === "invalid-credentials") {
+        setLinkMessage("Seerr did not accept those sign-in details. Check them and try again.")
+      } else if (result.state === "not-authorized") {
+        setLinkMessage("Link a non-admin Seerr account. Admin accounts are not accepted for profile requests.")
+      } else {
+        setLinkMessage("Seerr could not verify this account right now. Try again later.")
+      }
+    },
+    onError: () => {
+      setLinkPassword("")
+      setLinkMessage("Seerr account linking failed. Check the connection and try again.")
     },
   })
   const ownRequests = useQuery({
@@ -64,14 +106,22 @@ export function RequestsView({ profileId, profileName }: { profileId: string; pr
       ),
     retry: false,
   })
-  const request = useMutation({
+  const request = useMutation<SeerrRequestSubmissionResult | SeerrMockRequestResult, Error, { mediaId: number; mediaType: "movie" | "tv"; seasons?: number[] }>({
     mutationFn: (body: { mediaId: number; mediaType: "movie" | "tv"; seasons?: number[] }) =>
-      api<SeerrMockRequestResult>(
+      api<SeerrRequestSubmissionResult | SeerrMockRequestResult>(
         `/v1/profiles/${encodeURIComponent(profileId)}/seerr/requests`,
         { method: "POST", body: JSON.stringify(body) },
       ),
     retry: false,
     onSuccess: (result) => {
+      if (result.state !== "queued") {
+        if (result.state === "submitted") {
+          setPendingRequest(null)
+          void queryClient.invalidateQueries({ queryKey: ["seerr-requests", profileId] })
+          void queryClient.invalidateQueries({ queryKey: ["seerr-search", profileId] })
+        }
+        return
+      }
       queryClient.setQueryData<SeerrRequestPreview>(queryKey, (previous) => {
         if (!previous || previous.state !== "ready") return previous
         return {
@@ -91,6 +141,17 @@ export function RequestsView({ profileId, profileName }: { profileId: string; pr
     setSubmittedQuery(query)
   }
 
+  const submitLink = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    setLinkMessage(null)
+    link.mutate()
+  }
+
+  const submitLiveRequest = () => {
+    if (!pendingRequest) return
+    request.mutate({ mediaId: pendingRequest.mediaId, mediaType: pendingRequest.mediaType, seasons: pendingRequest.seasons })
+  }
+
   const unavailable = !(search.error instanceof ApiError && search.error.status === 404)
 
   return (
@@ -99,7 +160,9 @@ export function RequestsView({ profileId, profileName }: { profileId: string; pr
         title="Add to Library"
         description={search.data?.state === "ready" && search.data.submissionMode === "mock"
           ? `Search titles and simulate profile requests for ${profileName}. This local mock does not contact Seerr.`
-          : `Search Seerr titles and view request status for ${profileName}. Live request submission is disabled.`}
+          : search.data?.state === "ready" && search.data.submissionMode === "live"
+            ? `Search Seerr and submit requests using ${profileName}’s linked account.`
+            : `Search Seerr titles and view request status for ${profileName}.`}
       />
 
       <section
@@ -149,7 +212,9 @@ export function RequestsView({ profileId, profileName }: { profileId: string; pr
         )}
         {connection.data?.state === "ready-for-read" && (
           <p className="mt-2 text-sm text-emerald-200" role="status">
-            Ready to read this profile’s request status. Live request submission is disabled; available actions are preview-only.
+            {connection.data.canLink
+              ? "This profile is linked to Seerr. Request status and eligible actions use this profile’s own Seerr session."
+              : "Ready to read this profile’s request status. Live request submission is disabled; available actions are preview-only."}
           </p>
         )}
         {unlink.isError && (
@@ -168,6 +233,23 @@ export function RequestsView({ profileId, profileName }: { profileId: string; pr
           >
             {unlink.isPending ? "Unlinking…" : `Unlink ${profileName} from Seerr`}
           </Button>
+        )}
+        {connection.data?.canLink && connection.data.state !== "ready-for-read" && (
+          <form className="mt-4 grid max-w-md gap-3 border-t border-zinc-800 pt-4" onSubmit={submitLink}>
+            <p className="text-sm text-zinc-300">Link this profile to its own non-admin Seerr account. The password is used once to verify the account; only the encrypted Seerr session is stored.</p>
+            <label className="grid gap-1 text-sm text-zinc-300" htmlFor="seerr-link-email">
+              Seerr email
+              <Input id="seerr-link-email" type="email" autoComplete="username" maxLength={320} value={linkEmail} onChange={(event) => setLinkEmail(event.target.value)} required />
+            </label>
+            <label className="grid gap-1 text-sm text-zinc-300" htmlFor="seerr-link-password">
+              Seerr password
+              <Input id="seerr-link-password" type="password" autoComplete="current-password" maxLength={512} value={linkPassword} onChange={(event) => setLinkPassword(event.target.value)} required />
+            </label>
+            {linkMessage && <p role="alert" className="text-sm text-amber-200">{linkMessage}</p>}
+            <Button type="submit" className="w-fit" disabled={link.isPending || !linkEmail.trim() || !linkPassword}>
+              {link.isPending ? "Verifying Seerr account…" : "Link Seerr account"}
+            </Button>
+          </form>
         )}
       </section>
 
@@ -222,7 +304,7 @@ export function RequestsView({ profileId, profileName }: { profileId: string; pr
 
       <section aria-live="polite" aria-busy={search.isFetching}>
         {!submittedQuery && (
-          <p className="text-sm text-zinc-400">Search Seerr for movies and seasons, then check this profile’s request and availability status. Live submissions are disabled.</p>
+          <p className="text-sm text-zinc-400">Search Seerr for movies and seasons, then check this profile’s request and availability status.</p>
         )}
         {search.isFetching && (
           <p role="status" className="flex items-center gap-2 py-6 text-sm text-zinc-400">
@@ -252,6 +334,9 @@ export function RequestsView({ profileId, profileName }: { profileId: string; pr
             <p className="mt-2 text-sm text-zinc-400">The server owner needs to link {profileName} to a Requests account.</p>
           </div>
         )}
+        {search.data?.state === "session-expired" && <p role="status" className="text-sm text-amber-200">This profile’s Seerr session expired. Relink it before searching or requesting.</p>}
+        {search.data?.state === "session-unavailable" && <p role="alert" className="text-sm text-amber-200">This profile’s Seerr session could not be verified. Reconnect it or try again later.</p>}
+        {search.data?.state === "no-request-permission" && <p role="status" className="text-sm text-zinc-400">This profile’s Seerr account does not have permission to search and request titles.</p>}
         {search.data?.state === "ready" && search.data.items.length === 0 && (
           <div className="rounded-2xl border border-zinc-800 bg-zinc-900/40 p-6 text-sm text-zinc-400">
             No matching titles for “{submittedQuery}”. Try another search.
@@ -274,7 +359,7 @@ export function RequestsView({ profileId, profileName }: { profileId: string; pr
                     <dd className="mt-1 text-zinc-200">{statusLabel(item.requestStatus)}</dd>
                   </div>
                 </dl>
-                {search.data?.state === "ready" && search.data.submissionMode === "mock" && item.requestStatus === "not-requested" && (
+                {search.data?.state === "ready" && (search.data.submissionMode === "mock" || search.data.submissionMode === "live") && item.requestStatus === "not-requested" && (
                   <div className="mt-4 border-t border-zinc-800 pt-4">
                     {item.type === "series" ? (
                       <fieldset>
@@ -301,9 +386,18 @@ export function RequestsView({ profileId, profileName }: { profileId: string; pr
                           type="button"
                           className="mt-2 w-full"
                           disabled={request.isPending || !(selectedSeasons[item.id]?.length)}
-                          onClick={() => request.mutate({ mediaId: item.id, mediaType: "tv", seasons: selectedSeasons[item.id] })}
+                          onClick={() => {
+                            const seasons = [...(selectedSeasons[item.id] ?? [])].sort((a, b) => a - b)
+                            if (search.data?.state !== "ready" || search.data.submissionMode !== "live") {
+                              request.mutate({ mediaId: item.id, mediaType: "tv", seasons })
+                              return
+                            }
+                            setPendingRequest({ mediaId: item.id, mediaType: "tv", seasons, title: item.title })
+                          }}
                         >
-                          {request.isPending && request.variables?.mediaId === item.id ? "Simulating request…" : "Simulate selected seasons"}
+                          {request.isPending && request.variables?.mediaId === item.id
+                            ? "Submitting request…"
+                            : search.data?.submissionMode === "live" ? "Review selected seasons" : "Simulate selected seasons"}
                         </Button>
                       </fieldset>
                     ) : (
@@ -311,9 +405,17 @@ export function RequestsView({ profileId, profileName }: { profileId: string; pr
                         type="button"
                         className="w-full"
                         disabled={request.isPending}
-                        onClick={() => request.mutate({ mediaId: item.id, mediaType: "movie" })}
+                        onClick={() => {
+                          if (search.data?.state === "ready" && search.data.submissionMode === "live") {
+                            setPendingRequest({ mediaId: item.id, mediaType: "movie", title: item.title })
+                          } else {
+                            request.mutate({ mediaId: item.id, mediaType: "movie" })
+                          }
+                        }}
                       >
-                        {request.isPending && request.variables?.mediaId === item.id ? "Simulating request…" : "Simulate request"}
+                        {request.isPending && request.variables?.mediaId === item.id
+                          ? "Submitting request…"
+                          : search.data?.submissionMode === "live" ? "Review request" : "Simulate request"}
                       </Button>
                     )}
                   </div>
@@ -329,7 +431,7 @@ export function RequestsView({ profileId, profileName }: { profileId: string; pr
                         : "Could not confirm whether the request was accepted. It was not retried; refresh status before trying again."}
                   </p>
                 )}
-                {request.isSuccess && request.variables?.mediaId === item.id && (
+                {request.isSuccess && request.variables?.mediaId === item.id && request.data?.state === "queued" && (
                   <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm">
                     <p role="status" className="text-amber-200">
                       {item.requestStatus === "approved" || item.availability === "available"
@@ -341,9 +443,39 @@ export function RequestsView({ profileId, profileName }: { profileId: string; pr
                     </Button>
                   </div>
                 )}
+                {request.isSuccess && request.variables?.mediaId === item.id && request.data?.state === "duplicate" && (
+                  <p role="status" className="mt-3 text-sm text-zinc-300">Seerr reports this title or season is already requested.</p>
+                )}
+                {request.isSuccess && request.variables?.mediaId === item.id && request.data?.state === "provider-rejected" && (
+                  <p role="alert" className="mt-3 text-sm text-amber-200">Seerr rejected this request. Check this profile’s request permission and quota.</p>
+                )}
+                {request.isSuccess && request.variables?.mediaId === item.id && request.data?.state === "outcome-unknown" && (
+                  <p role="alert" className="mt-3 text-sm text-amber-200">Seerr’s response was not confirmed. The request was not retried; refresh status before trying again.</p>
+                )}
+                {request.isSuccess && request.variables?.mediaId === item.id && request.data?.state === "submitted" && (
+                  <p role="status" className="mt-3 text-sm text-emerald-200">Seerr accepted the request. Refresh status to see its latest state.</p>
+                )}
+                {request.isSuccess && request.variables?.mediaId === item.id && ["disabled", "profile-unlinked", "session-unavailable", "profile-session-mismatch", "not-authorized"].includes(request.data?.state ?? "") && (
+                  <p role="alert" className="mt-3 text-sm text-amber-200">The request was not submitted. Recheck this profile’s Seerr connection and permission.</p>
+                )}
               </li>
             ))}
           </ul>
+        )}
+        {pendingRequest && search.data?.state === "ready" && search.data.submissionMode === "live" && (
+          <section aria-labelledby="seerr-confirm-request" className="mt-5 max-w-2xl rounded-xl border border-violet-400/30 bg-violet-400/5 p-4">
+            <h2 id="seerr-confirm-request" className="font-medium text-white">Confirm request</h2>
+            <p className="mt-1 text-sm text-zinc-300">
+              Request <strong>{pendingRequest.title}</strong>{pendingRequest.seasons ? `, season${pendingRequest.seasons.length === 1 ? "" : "s"} ${pendingRequest.seasons.join(", ")}` : ""} for {profileName}’s linked Seerr account?
+            </p>
+            <p className="mt-2 text-xs text-zinc-400">This sends one request to Seerr. If the result is uncertain, Streamspace will not retry it automatically.</p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button type="button" disabled={request.isPending} onClick={submitLiveRequest}>
+                {request.isPending ? "Submitting…" : "Submit request"}
+              </Button>
+              <Button type="button" variant="secondary" disabled={request.isPending} onClick={() => setPendingRequest(null)}>Cancel</Button>
+            </div>
+          </section>
         )}
         {search.data?.state === "ready" && search.data.hasMore && (
           <p className="mt-4 text-xs text-zinc-500">Showing the first 20 matches.</p>

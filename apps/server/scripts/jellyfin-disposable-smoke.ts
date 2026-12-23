@@ -1,9 +1,9 @@
 import { randomBytes, randomUUID } from "node:crypto"
 import { mkdtemp, mkdir, rm, copyFile, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { spawn } from "node:child_process"
+import { execFileSync, spawn } from "node:child_process"
 import { setTimeout as delay } from "node:timers/promises"
 import Fastify, { type FastifyInstance } from "fastify"
 import sensible from "@fastify/sensible"
@@ -30,8 +30,8 @@ let postgresContainer: StartedPostgreSqlContainer | undefined
 let progressDatabase: ReturnType<typeof createDatabase> | undefined
 let progressServer: FastifyInstance | undefined
 
-const profileOneId = randomUUID()
-const profileTwoId = randomUUID()
+const profileOneId = process.env.JELLYFIN_SMOKE_PROFILE_ONE_ID ?? randomUUID()
+const profileTwoId = process.env.JELLYFIN_SMOKE_PROFILE_TWO_ID ?? randomUUID()
 const profileThreeId = randomUUID()
 const progressApiToken = randomBytes(32).toString("base64url")
 
@@ -59,6 +59,45 @@ function runWithInheritedOutput(command: string, args: string[], env: NodeJS.Pro
       else reject(new Error("The isolated Streamspace browser playback smoke failed"))
     })
   })
+}
+
+function createDisposableSeerrFetch(probeContainer: string): typeof fetch {
+  return async (request, init) => {
+    const requestUrl = request instanceof Request ? request.url : String(request)
+    const url = new URL(requestUrl)
+    const method = init?.method ?? (request instanceof Request ? request.method : "GET")
+    const allowed = url.origin === "http://seerr:5055" && (
+      (method === "POST" && url.pathname === "/api/v1/auth/local") ||
+      (method === "GET" && url.pathname === "/api/v1/auth/me") ||
+      (method === "GET" && url.pathname === "/api/v1/request") ||
+      (method === "GET" && url.pathname === "/api/v1/search" &&
+        url.searchParams.get("query") === "Streamspace Browser Disposable Fixture" &&
+        url.searchParams.get("page") === "1" && url.searchParams.size === 2) ||
+      (method === "GET" && url.pathname === "/api/v1/movie/731578")
+    )
+    if (!allowed) throw new Error("Disposable Seerr browser adapter rejected an unapproved endpoint")
+
+    const headers = Object.fromEntries(new Headers(init?.headers).entries())
+    const body = typeof init?.body === "string" ? init.body : undefined
+    const input = JSON.stringify({ path: `${url.pathname}${url.search}`, method, headers, body })
+    const script = `let text='';for await(const part of process.stdin)text+=part;const input=JSON.parse(text);const url=new URL(input.path,'http://seerr:5055');if(url.origin!=='http://seerr:5055')throw new Error('origin rejected');const response=await fetch(url,{method:input.method,headers:input.headers,body:input.body,redirect:'error',signal:AbortSignal.timeout(8000)});const bytes=Buffer.from(await response.arrayBuffer());if(bytes.length>1048576)throw new Error('response too large');const cookies=typeof response.headers.getSetCookie==='function'?response.headers.getSetCookie():[response.headers.get('set-cookie')||''];process.stdout.write(JSON.stringify({status:response.status,body:bytes.toString('utf8'),cookies}))`
+    let result: { status: number; body: string; cookies: string[] }
+    try {
+      const raw = execFileSync("docker", ["exec", "-i", probeContainer, "node", "-e", script], {
+        input,
+        encoding: "utf8",
+        timeout: 12_000,
+        maxBuffer: 1_100_000,
+        stdio: ["pipe", "pipe", "ignore"],
+      })
+      result = JSON.parse(raw) as typeof result
+    } catch {
+      throw new TypeError("Disposable private Seerr probe request failed")
+    }
+    const responseHeaders = new Headers({ "content-type": "application/json" })
+    for (const cookie of result.cookies) responseHeaders.append("set-cookie", cookie)
+    return new Response(result.body, { status: result.status, headers: responseHeaders })
+  }
 }
 
 async function request(path: string, init: RequestInit = {}, token?: string): Promise<Response> {
@@ -119,6 +158,13 @@ async function cleanup(): Promise<void> {
 
 try {
   let availableKiB = Number(process.env.JELLYFIN_SMOKE_AVAILABLE_KIB)
+  let jellyfinImagePresent = false
+  try {
+    await run("docker", ["image", "inspect", "--format", "{{.Id}}", image], { quiet: true })
+    jellyfinImagePresent = true
+  } catch {
+    jellyfinImagePresent = false
+  }
   if (!process.env.JELLYFIN_SMOKE_AVAILABLE_KIB) {
     try {
       const dockerRoot = await run("docker", ["info", "--format", "{{.DockerRootDir}}"])
@@ -130,13 +176,15 @@ try {
   }
   const availableBytes = availableKiB * 1024
   console.log(`Docker storage preflight: ${(availableBytes / 1024 ** 3).toFixed(1)} GiB available; ${(minimumAvailableBytes / 1024 ** 3).toFixed(0)} GiB required`)
-  if (!Number.isFinite(availableBytes) || availableBytes < minimumAvailableBytes) {
+  if (!jellyfinImagePresent && (!Number.isFinite(availableBytes) || availableBytes < minimumAvailableBytes)) {
     throw new Error("Runner storage preflight failed; Jellyfin image pull was not attempted")
   }
+  if (jellyfinImagePresent) console.log("Jellyfin smoke is reusing the exact image already pulled by the preceding disposable import job.")
 
   const mediaA = join(directory, "profile-a")
   const mediaB = join(directory, "profile-b")
-  const titleA = "Profile A Fixture"
+  const importedFixturePath = process.env.JELLYFIN_SMOKE_IMPORTED_FIXTURE_PATH
+  const titleA = process.env.JELLYFIN_SMOKE_IMPORTED_TITLE ?? "Profile A Fixture"
   const titleB = "Profile B Fixture"
   const movieDirectoryA = join(mediaA, `${titleA} (2024)`)
   const movieDirectoryB = join(mediaB, `${titleB} (2024)`)
@@ -150,11 +198,21 @@ try {
     mkdir(join(directory, "config")),
     mkdir(join(directory, "cache")),
   ])
-  await run("ffmpeg", [
-    "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=black:s=320x240:r=24:d=30",
-    "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=30", "-c:v", "libx264",
-    "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart", "-shortest", movieFileA,
-  ], { quiet: true })
+  if (importedFixturePath) {
+    const allowedRoot = process.env.RUNNER_TEMP ?? tmpdir()
+    if (!resolve(importedFixturePath).startsWith(`${resolve(allowedRoot)}/`)) {
+      throw new Error("Imported media fixture must stay under the disposable runner temp directory")
+    }
+    await copyFile(importedFixturePath, movieFileA)
+    const fixtureHash = await run("sha256sum", [importedFixturePath], { quiet: true })
+    console.log(`PASS imported fixture provenance: normal-app playback uses the exact Radarr-imported fixture bytes (${fixtureHash.split(" ")[0]}).`)
+  } else {
+    await run("ffmpeg", [
+      "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=black:s=320x240:r=24:d=30",
+      "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=30", "-c:v", "libx264",
+      "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart", "-shortest", movieFileA,
+    ], { quiet: true })
+  }
   await copyFile(movieFileA, movieFileB)
   await writeFile(join(movieDirectoryA, "movie.nfo"), `<movie><title>${titleA}</title><year>2024</year><lockdata>true</lockdata></movie>`)
   await writeFile(join(movieDirectoryB, "movie.nfo"), `<movie><title>${titleB}</title><year>2024</year><lockdata>true</lockdata></movie>`)
@@ -164,7 +222,7 @@ try {
   // normal bridge egress so this official startup check does not stall.
   await run("docker", ["network", "create", network])
   networkCreated = true
-  await run("docker", ["pull", image])
+  if (!jellyfinImagePresent) await run("docker", ["pull", image])
   await run("docker", [
     "run", "--detach", "--name", container, "--user", `${runnerUid}:${runnerGid}`, "--network", network,
     "--publish", `127.0.0.1:${port}:8096`,
@@ -277,7 +335,7 @@ try {
       throw error
     }
   }
-  const movieA = await fixtureOrDiagnose(adapterA, "profile-a", "Profile A Fixture", profileA.id, profileA.token, folderA, "/media/profile-a")
+  const movieA = await fixtureOrDiagnose(adapterA, "profile-a", titleA, profileA.id, profileA.token, folderA, "/media/profile-a")
   const movieB = await fixtureOrDiagnose(adapterB, "profile-b", "Profile B Fixture", profileB.id, profileB.token, folderB, "/media/profile-b")
   async function visibleItems(adapter: JellyfinLibraryAdapter, profileId: string) {
     try {
@@ -459,11 +517,32 @@ try {
         profileTwoId,
         ownerId,
         email: "jellyfin-browser-smoke@example.test",
-        jellyfinOrigin: baseUrl,
-        jellyfinLibraryId: folderA,
-        profileOneGrant: { userId: profileA.id, accessToken: profileA.token },
-        profileTwoGrant: { userId: sharedLibraryProfile.id, accessToken: sharedLibraryProfile.token },
-        itemId: movieA.id.slice("jellyfin:".length),
+        jellyfin: {
+          origin: baseUrl,
+          libraryId: folderA,
+          profileOneGrant: { userId: profileA.id, accessToken: profileA.token },
+          profileTwoGrant: { userId: sharedLibraryProfile.id, accessToken: sharedLibraryProfile.token },
+          itemId: movieA.id.slice("jellyfin:".length),
+        },
+        ...(process.env.JELLYFIN_SMOKE_SEERR_URL && process.env.JELLYFIN_SMOKE_SEERR_PROFILE_ONE_EMAIL &&
+          process.env.JELLYFIN_SMOKE_SEERR_PROFILE_ONE_PASSWORD && process.env.JELLYFIN_SMOKE_SEERR_PROFILE_TWO_EMAIL &&
+          process.env.JELLYFIN_SMOKE_SEERR_PROFILE_TWO_PASSWORD ? {
+            seerr: {
+              url: process.env.JELLYFIN_SMOKE_SEERR_URL,
+              allowPrivateComposeHttp: true,
+              profileOne: {
+                email: process.env.JELLYFIN_SMOKE_SEERR_PROFILE_ONE_EMAIL,
+                password: process.env.JELLYFIN_SMOKE_SEERR_PROFILE_ONE_PASSWORD,
+              },
+              profileTwo: {
+                email: process.env.JELLYFIN_SMOKE_SEERR_PROFILE_TWO_EMAIL,
+                password: process.env.JELLYFIN_SMOKE_SEERR_PROFILE_TWO_PASSWORD,
+              },
+              browserFixtureMediaId: 731578,
+              expectExisting: true,
+            },
+            seerrFetch: createDisposableSeerrFetch(process.env.JELLYFIN_SMOKE_SEERR_PROBE_CONTAINER ?? ""),
+          } : {}),
       })
     }
 

@@ -274,35 +274,62 @@ privacy approval. No delivery topology is selected or implemented here.
 
 ## Seerr request smoke gate and private wiring
 
-The real request path has not been exercised. The existing browser mock and
-`SeerrClient` tests do not prove that a Streamspace profile can create a
-request in Seerr. The documented `POST /api/v1/request` accepts Seerr's
-`connect.sid` session cookie and requires the requesting Seerr user to have
-`REQUEST`. `ADMIN` and `AUTO_APPROVE` automatically approve requests, and
-`ignoreQuota` requires `MANAGE_REQUESTS`; those elevated permissions must not
-be used for a profile smoke. The request response includes `requestedBy`, so a
-test must compare its user ID with the mapped synthetic Seerr account. See the
+The profile request path has now been exercised through the actual pinned
+Seerr v3.5.2 service and the Streamspace server route in Actions run
+[51360130518](https://github.com/toby-sym/streamspace/actions/runs/51360130518).
+The test used two disposable non-admin Seerr sessions and encrypted Streamspace
+profile mappings. One profile submitted a fixed synthetic movie; only that
+profile received its pending title/status, the other profile stayed empty, and
+an explicit repeat returned a duplicate result without automatic retry. The
+test also covered unmapped, expired, mismatched, non-owned profile, unlink, and
+service outage cases. Session cookies and provider IDs stayed server-side.
+
+Seerr v3.5.2 always resolves requests through its fixed TMDB client before
+creating a request. The disposable test therefore runs Seerr on an internal
+Docker network with no external egress and provides only a locally generated
+HTTPS fixture for `api.themoviedb.org`. Seerr trusts a temporary test
+certificate through `NODE_EXTRA_CA_CERTS`, so normal TLS and host verification
+remain enabled. The fixture returns metadata for one allowlisted synthetic ID
+and records only method/path; it does not serve an external catalog. The test
+proves real Seerr request/status and duplicate behavior against synthetic
+metadata, not TMDB, real media acquisition, or an ARR import. The pinned source
+for Seerr's fixed metadata client is
+[`server/api/themoviedb/index.ts`](https://github.com/seerr-team/seerr/blob/v3.5.2/server/api/themoviedb/index.ts).
+
+The per-profile session-link and explicit request UI are now wired behind
+`STREAMSPACE_SEERR_REQUESTS_ENABLED=true` and a server-only
+`STREAMSPACE_SEERR_URL`. The default is off. A signed-in owner of a Streamspace
+profile can send that profile's Seerr email/password once to the same-origin
+server link route. The server calls Seerr's `/api/v1/auth/local`, verifies the
+returned `connect.sid` with `/api/v1/auth/me`, rejects admin sessions, and
+stores only the encrypted session cookie and Seerr user ID in the profile's
+session row using `ADDON_ENCRYPTION_KEY`. The password, cookie, and Seerr ID
+are not returned to the browser or added to app logs. Searching, status reads,
+and writes use that profile's own session, not a shared Seerr API key. The UI
+requires a second explicit confirmation before submitting a request, and it
+does not retry an ambiguous write. Seerr remains responsible for enforcing its
+own permission and quota policy; Streamspace never sends `ignoreQuota` or
+`userId`. The actual built-app link/request path is still awaiting the
+disposable browser verification described below. See the
 [official request endpoint](https://docs.seerr.dev/api/create-new-request/),
 [API authentication](https://docs.seerr.dev/api/seerr-api/), and
 [user permission and quota settings](https://docs.seerr.dev/using-seerr/settings/users/).
 
-There is a second unclosed test gate: Seerr resolves a requested title through
-TMDB before it can create the request. Seerr's current TMDB client uses its
-own fixed API endpoint and bundled key; the documented request API does not
-offer a metadata fixture parameter. Sending that operation from CI would make
-an external metadata request, which this test excludes. Until Seerr provides a
-supported test endpoint override (or Toby separately authorizes the narrow
-outbound metadata call), do not call the POST a real vertical test and do not
-patch the Seerr container or intercept TLS to simulate one. The official source
-for this implementation detail is
-[`server/api/themoviedb/index.ts`](https://github.com/seerr-team/seerr/blob/develop/server/api/themoviedb/index.ts).
-
-The pinned disposable-service run reached image download and container start,
-but the Seerr status endpoint returned no HTTP response after the runner's
-readiness window. Its Actions log did not preserve Seerr container state or
-startup logs, so the cause is unknown; no owner login, request-list or
-permission checks ran. Do not infer an API or permission failure from this
-result.
+An earlier pinned disposable-service attempt did not preserve enough
+startup evidence to diagnose Seerr readiness. Later disposable runs succeeded:
+Actions run [51337960548](https://github.com/toby-sym/streamspace/actions/runs/51337960548)
+verified two synthetic non-admin Seerr sessions, profile-bound own-request
+reads, mismatch/expiry denial, and the request-permission denial path; it did
+not accept a content request. Run
+[51337960606](https://github.com/toby-sym/streamspace/actions/runs/51337960606)
+verified the disposable Sonarr/Radarr service setup with empty synthetic root
+folders/profiles, no indexers/download clients, and no request. A separate
+normal-built browser run
+[51337960435](https://github.com/toby-sym/streamspace/actions/runs/51337960435)
+used a local Seerr-shaped fixture for the UI's synthetic queue-to-available
+journey, then the real disposable Jellyfin media path for playback. These
+results do not demonstrate a Seerr-to-arr request/import, and they do not
+remove the external TMDB metadata gate described above.
 
 For local wiring checks, run `python3 scripts/seerr_local_readiness.py` (or
 pass `--base-url http://127.0.0.1:5055` for another local port). It performs
@@ -325,11 +352,16 @@ For a later disposable run, the minimum safe setup is:
    `MANAGE_REQUESTS` permission. Give each a distinct profile mapping. Test
    using each identity's own authenticated Seerr session; do not submit with
    the shared admin API key or an undocumented impersonation header.
-3. Obtain an explicit test-only metadata stub seam before sending a successful
-   request. Then test a synthetic movie and selected TV seasons, duplicate,
-   denied/quota-limited, unavailable, and ambiguous-timeout cases. Assert
-   `requestedBy` matches the active profile and do not automatically retry a
-   write whose outcome is unknown.
+3. The pinned disposable request test covers one fixed synthetic movie, mapped
+   request ownership, pending status, duplicate, profile isolation, and no
+   automatic retry. The profile link route verifies a real non-admin Seerr
+   session before encrypting it in the existing per-profile store. The browser
+   smoke for `feature/seerr-profile-link-flow` builds the normal web app and
+   exercises two real disposable links, search, one explicitly confirmed
+   request and the other profile's independent status against local metadata.
+   It is pending exact-head CI; do not treat it as verified until that run
+   passes. TV season requests, explicit provider quota exhaustion, and live
+   Arr import remain separate gates.
 4. Tear down only the job's named services and temporary files. Keep generated
    passwords, session cookies, database credentials, and any API key out of
    artifacts and logs.
@@ -353,30 +385,39 @@ them in a disposable Seerr instance using Seerr's supported test/create/read
 settings APIs. It asserts Seerr sees each service's quality profile and root
 folder, keeps `preventSearch` on, leaves indexers and download clients empty,
 and submits no media request. This proves the disposable service wiring only;
-it does not configure production or verify the Streamspace Seerr adapter's
-shared server-side API-key design. Do not assume Streamspace can access
-Coolify's private service network until the actual resource/network
-configuration is checked.
+it does not configure production or prove a real Seerr-to-Arr import. Do not
+assume Streamspace can access Coolify's private service network until the
+actual resource/network configuration is checked.
 
-Seerr documents both API-key and session-cookie authentication. Its
-`GET /api/v1/request` endpoint returns all requests to `ADMIN` or
-`MANAGE_REQUESTS` users, and only the logged-in user's requests otherwise.
-The disposable auth smoke now exercises a test-only profile-to-session
-resolver: it validates `/api/v1/auth/me` against the mapped Seerr user, reads
-the own-user list with that user's cookie, and rejects unmapped profiles,
-profile/session mismatches, stale-cookie failures, and cross-user filtering.
-It keeps session cookies inside the CI script and never returns them to a
-browser. An invalid cookie simulates an expired session; the test does not
-wait out Seerr's real session lifetime.
+Seerr documents session-cookie authentication. The Streamspace profile link
+route is part of normal server startup only when
+`STREAMSPACE_SEERR_REQUESTS_ENABLED=true` and a validated Seerr URL are
+configured. The signed-in user's existing profile ownership guard runs before
+credentials are exchanged. The password is used for one server-side Seerr
+login request and is never stored; only the verified non-admin `connect.sid`
+session and Seerr user ID are retained server-side, with the cookie encrypted
+using the existing `ADDON_ENCRYPTION_KEY`. There is no admin-key fallback or
+browser-facing Seerr cookie. A profile can be unlinked explicitly; expired or
+unavailable sessions fail closed. Reauthentication currently uses the same
+explicit link form; automatic session renewal is not implemented.
 
-The production Streamspace read adapter still authenticates with one
-server-side `X-Api-Key` and uses a profile mapping to request a user-specific
-list. That key is not sent to the browser, but this is not a per-user Seerr
-session. The disposable spike proves Seerr supports profile-bound reads with
-individual sessions; it does not introduce a production credential storage
-or account-linking model. Choosing how a Streamspace profile securely links,
-refreshes, revokes, and recovers its own Seerr session remains a design
-decision before changing production auth.
+The profile request boundary revalidates `/api/v1/auth/me` before each search
+or write and checks the mapped identity and request permission. Search and
+request status use that profile's own Seerr session. The browser must take a
+separate review-and-confirm action before a write; the server does not retry a
+write with an uncertain outcome. The `submissionMode` is live only when this
+explicitly enabled boundary is registered. Optional Compose passes the URL
+only to the server and defaults the integration off.
+
+The real disposable Seerr route smoke uses two distinct non-admin sessions,
+one no-request-permission account, local synthetic metadata, a fixed movie ID,
+and temporary PostgreSQL. It checks encrypted persistence, profile isolation,
+request and duplicate behavior, and denial/recovery states. The new normal
+production-built browser journey on the feature branch is still pending CI and
+must be reported separately from these route-level checks. No real external
+metadata source or production account has been used. TV season/detail mapping,
+provider quota exhaustion, and Seerr-to-Arr import are not proven by the movie
+request.
 
 Official API references: [Jellyfin authentication](https://kotlin-sdk.jellyfin.org/guide/authentication.html),
 [Jellyfin API SDK](https://typescript-sdk.jellyfin.org/),
