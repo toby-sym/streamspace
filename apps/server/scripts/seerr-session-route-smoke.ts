@@ -556,8 +556,8 @@ try {
   stage = "verified route session call counts"
   const firstCookieUsed = routeFetches.filter((call) => call.cookie === input.grants[0]!.sessionCookie).map((call) => call.path)
   const secondCookieUsed = routeFetches.filter((call) => call.cookie === input.grants[1]!.sessionCookie).map((call) => call.path)
-  if (
   stage = `verified route session call counts first=${firstCookieUsed.length} second=${secondCookieUsed.length}`
+  if (
     firstCookieUsed.length !== (allowSyntheticRequest ? 13 : 3) ||
     secondCookieUsed.length !== (allowSyntheticRequest ? 9 : 7) ||
     firstCookieUsed.some((path) => !path.endsWith("/auth/me") && !path.endsWith("/request") && !path.endsWith("/movie/731577")) ||
