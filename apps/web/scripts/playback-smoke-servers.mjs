@@ -230,6 +230,12 @@ const apiServer = makeServer(async (request, response) => {
     return
   }
 
+  if (url.pathname === "/__fixture/reset-progress" && request.method === "POST") {
+    playbackProgress.clear()
+    json(response, { reset: true })
+    return
+  }
+
   if (url.pathname.endsWith("/addons")) {
     json(response, { addons })
     return
