@@ -422,6 +422,7 @@ def run_session_route_smoke(
     probe_container: str,
     profile_grants: list[dict[str, str]],
     request_fixture_media_id: int | None = None,
+    browser_request_fixture_media_id: int | None = None,
     link_credentials: list[dict[str, str]] | None = None,
     browser_credentials: list[dict[str, str]] | None = None,
 ) -> None:
@@ -431,6 +432,7 @@ def run_session_route_smoke(
         "probeContainer": probe_container,
         "grants": profile_grants,
         **({"requestFixtureMediaId": request_fixture_media_id} if request_fixture_media_id is not None else {}),
+        **({"browserRequestFixtureMediaId": browser_request_fixture_media_id} if browser_request_fixture_media_id is not None else {}),
         **({"linkCredentials": link_credentials} if link_credentials is not None else {}),
         **({"browserCredentials": browser_credentials} if browser_credentials is not None else {}),
     })
@@ -541,11 +543,12 @@ https.createServer({cert:fs.readFileSync('/run/metadata/server.pem'),key:fs.read
  fs.appendFileSync('/run/metadata/requests.log',`${req.method} ${pathname}\n`,{mode:0o600});
  if(req.method==='GET'&&/^\/3\/search\/(multi|movie)$/.test(pathname)){
   res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});
-  res.end(JSON.stringify({page:1,results:[{id:731577,media_type:'movie',title:'Streamspace Disposable Fixture',overview:'Locally generated request-smoke metadata.',release_date:'2026-01-01',adult:false,poster_path:null,backdrop_path:null,genre_ids:[],original_language:'en',popularity:0,vote_average:0,vote_count:0}],total_pages:1,total_results:1}));
+  res.end(JSON.stringify({page:1,results:[{id:731577,media_type:'movie',title:'Streamspace Disposable Fixture',overview:'Locally generated request-smoke metadata.',release_date:'2026-01-01',adult:false,poster_path:null,backdrop_path:null,genre_ids:[],original_language:'en',popularity:0,vote_average:0,vote_count:0},{id:731578,media_type:'movie',title:'Streamspace Browser Disposable Fixture',overview:'Locally generated browser request-smoke metadata.',release_date:'2026-01-02',adult:false,poster_path:null,backdrop_path:null,genre_ids:[],original_language:'en',popularity:0,vote_average:0,vote_count:0}],total_pages:1,total_results:2}));
  } else
- if(req.method==='GET'&&pathname==='/3/movie/731577'){
+ if(req.method==='GET'&&/^\/3\/movie\/(731577|731578)$/.test(pathname)){
+  const id=Number(pathname.split('/').pop());const title=id===731578?'Streamspace Browser Disposable Fixture':'Streamspace Disposable Fixture';
   res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});
-  res.end(JSON.stringify({id:731577,adult:false,title:'Streamspace Disposable Fixture',original_title:'Streamspace Disposable Fixture',overview:'Locally generated request-smoke metadata.',release_date:'2026-01-01',poster_path:null,backdrop_path:null,genres:[],original_language:'en',popularity:0,budget:0,production_companies:[],production_countries:[],release_dates:{results:[]},revenue:0,spoken_languages:[],status:'Released',video:false,vote_average:0,vote_count:0,credits:{cast:[],crew:[]},external_ids:{tvdb_id:null,imdb_id:null,facebook_id:null,freebase_id:null,freebase_mid:null,instagram_id:null,tvrage_id:null,twitter_id:null},videos:{results:[]},keywords:{keywords:[]}}));
+  res.end(JSON.stringify({id,adult:false,title,original_title:title,overview:'Locally generated request-smoke metadata.',release_date:id===731578?'2026-01-02':'2026-01-01',poster_path:null,backdrop_path:null,genres:[],original_language:'en',popularity:0,budget:0,production_companies:[],production_countries:[],release_dates:{results:[]},revenue:0,spoken_languages:[],status:'Released',video:false,vote_average:0,vote_count:0,credits:{cast:[],crew:[]},external_ids:{tvdb_id:null,imdb_id:null,facebook_id:null,freebase_id:null,freebase_mid:null,instagram_id:null,tvrage_id:null,twitter_id:null},videos:{results:[]},keywords:{keywords:[]}}));
  } else {res.writeHead(404,{'content-type':'application/json'});res.end('{}');}
 }).listen(443,'0.0.0.0');
 """
@@ -980,6 +983,7 @@ def main() -> None:
                 {"profileId": route_profile_expired, "userId": str(second_request_id), "sessionCookie": "connect.sid=invalid-session-fixture"},
             ],
             request_fixture_media_id=731577 if local_metadata_write else None,
+            browser_request_fixture_media_id=731578 if local_metadata_write and os.environ.get("STREAMSPACE_SEERR_BUILT_APP_BROWSER_SMOKE") == "1" else None,
             link_credentials=([
                 {"profileId": route_profile_a, "email": "profile-request@example.test", "password": request_password},
                 {"profileId": route_profile_b, "email": "profile-second@example.test", "password": second_request_password},
@@ -1087,7 +1091,7 @@ def main() -> None:
             if local_metadata_write:
                 assert metadata_log is not None
                 metadata_calls = metadata_log.read_text(encoding="utf-8").splitlines()
-                allowed_metadata_calls = {"GET /3/search/multi", "GET /3/movie/731577"}
+                allowed_metadata_calls = {"GET /3/search/multi", "GET /3/movie/731577", "GET /3/movie/731578"}
                 if not metadata_calls or any(call not in allowed_metadata_calls for call in metadata_calls):
                     safe_calls = ",".join(metadata_calls[:10]) or "none"
                     raise RuntimeError(f"Pinned Seerr metadata fixture calls were outside the fixed synthetic title: {safe_calls}")

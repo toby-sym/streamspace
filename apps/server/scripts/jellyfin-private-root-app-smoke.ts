@@ -47,6 +47,7 @@ export async function runPrivateRootAppSmoke(input: {
     url: string
     profileOne: { email: string; password: string }
     profileTwo: { email: string; password: string }
+    browserFixtureMediaId?: number
   }
 }): Promise<void> {
   const repositoryRoot = fileURLToPath(new URL("../../..", import.meta.url))
@@ -176,6 +177,9 @@ export async function runPrivateRootAppSmoke(input: {
         STREAMSPACE_AUTH_BROWSER_SEERR_PROFILE_ONE_PASSWORD: input.seerr.profileOne.password,
         STREAMSPACE_AUTH_BROWSER_SEERR_PROFILE_TWO_EMAIL: input.seerr.profileTwo.email,
         STREAMSPACE_AUTH_BROWSER_SEERR_PROFILE_TWO_PASSWORD: input.seerr.profileTwo.password,
+        ...(input.seerr.browserFixtureMediaId ? {
+          STREAMSPACE_AUTH_BROWSER_SEERR_MEDIA_ID: String(input.seerr.browserFixtureMediaId),
+        } : {}),
         STREAMSPACE_AUTH_BROWSER_SEERR_ONLY: input.jellyfin ? "0" : "1",
       } : { STREAMSPACE_AUTH_BROWSER_SEERR_FIXTURE: "1" }),
     })

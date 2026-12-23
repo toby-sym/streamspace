@@ -32,6 +32,8 @@ interface Input {
   grants: GrantInput[]
   /** Test-only fixed synthetic movie ID, passed only by the disposable smoke. */
   requestFixtureMediaId?: number
+  /** Separate browser-flow movie to avoid reusing the route-level request fixture. */
+  browserRequestFixtureMediaId?: number
   /** Disposable user credentials, accepted only in the fixed local-metadata smoke mode. */
   linkCredentials?: Array<{ profileId: string; email: string; password: string }>
   /** Two new mapped Seerr users reserved for the real built-app browser smoke. */
@@ -53,6 +55,9 @@ async function readInput(): Promise<Input> {
     !Array.isArray(input.grants) ||
     input.grants.length !== 4 ||
     (input.requestFixtureMediaId !== undefined && input.requestFixtureMediaId !== 731577) ||
+    (input.browserRequestFixtureMediaId !== undefined && (
+      input.browserRequestFixtureMediaId !== 731578 || input.requestFixtureMediaId !== 731577 || !input.browserCredentials
+    )) ||
     (input.linkCredentials !== undefined && (
       input.requestFixtureMediaId !== 731577 ||
       !Array.isArray(input.linkCredentials) ||
@@ -193,6 +198,7 @@ try {
   store = new SeerrProfileSessionStore(database.db, encryptionKey, { enabled: true })
   const resolver = store.createResolver()
   const allowSyntheticRequest = input.requestFixtureMediaId === 731577
+  const allowBrowserSyntheticRequest = input.browserRequestFixtureMediaId === 731578 && Boolean(input.browserCredentials)
   const upstreamFetch: typeof fetch = async (request, init) => {
     const url = new URL(String(request))
     const cookie = new Headers(init?.headers).get("cookie")
@@ -211,8 +217,10 @@ try {
     if (
       url.origin !== input.baseUrl ||
       (method !== "GET" && !localLogin &&
-      !(allowSyntheticRequest && method === "POST" && url.pathname === "/api/v1/request" &&
-        JSON.stringify(requestBody) === JSON.stringify({ mediaType: "movie", mediaId: 731577 })))
+      !(method === "POST" && url.pathname === "/api/v1/request" && (
+        (allowSyntheticRequest && JSON.stringify(requestBody) === JSON.stringify({ mediaType: "movie", mediaId: 731577 })) ||
+        (allowBrowserSyntheticRequest && JSON.stringify(requestBody) === JSON.stringify({ mediaType: "movie", mediaId: 731578 }))
+      )))
     ) {
       throw new Error("Disposable route smoke permits only fixed Seerr session and synthetic request paths")
     }
@@ -538,6 +546,7 @@ try {
         url: input.baseUrl,
         profileOne: input.browserCredentials[0]!,
         profileTwo: input.browserCredentials[1]!,
+        browserFixtureMediaId: input.browserRequestFixtureMediaId,
       },
       seerrFetch: upstreamFetch,
     })
