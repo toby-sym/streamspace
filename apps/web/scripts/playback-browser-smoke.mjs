@@ -535,7 +535,21 @@ async function testSeerrInRootApp(page, profileOneName, profileTwoName) {
         document.querySelector('#seerr-link-password').closest('form').requestSubmit()
       })()`)
       seerrCheckpoint(profileName === profileOneName ? "profile-one-link-submitted" : "profile-two-link-submitted")
-      await page.waitFor("document.body.innerText.includes('This profile is linked to Seerr')", `${profileName}'s server-side Seerr session link`)
+      await page.waitFor(`document.body.innerText.includes('This profile is linked to Seerr') || [
+        'Seerr did not accept those sign-in details. Check them and try again.',
+        'Link a non-admin Seerr account. Admin accounts are not accepted for profile requests.',
+        'Seerr could not verify this account right now. Try again later.',
+        'Seerr account linking failed. Check the connection and try again.',
+      ].some((message) => document.body.innerText.includes(message))`, `${profileName}'s server-side Seerr session link`)
+      const linkState = await page.evaluate(`(() => {
+        const text = document.body.innerText
+        if (text.includes('This profile is linked to Seerr')) return 'linked'
+        if (text.includes('Seerr did not accept those sign-in details. Check them and try again.')) return 'invalid-credentials'
+        if (text.includes('Link a non-admin Seerr account. Admin accounts are not accepted for profile requests.')) return 'not-authorized'
+        if (text.includes('Seerr could not verify this account right now. Try again later.')) return 'provider-unavailable'
+        return 'link-failed'
+      })()`)
+      if (linkState !== "linked") throw new Error(`${profileName}'s Seerr link reached safe state ${linkState}.`)
       if (await page.evaluate("document.querySelector('#seerr-link-password') !== null")) {
         throw new Error(`${profileName}'s password field was not cleared after the one-time link exchange.`)
       }
@@ -1201,6 +1215,8 @@ try {
         break
       }
     }
+    const linkState = /'s Seerr link reached safe state (invalid-credentials|not-authorized|provider-unavailable|link-failed)\./.exec(error.message)?.[1]
+    if (linkState) console.error(`SAFE ROOT BROWSER FAILURE: seerr-link-${linkState}`)
   }
   console.error(
     process.env.STREAMSPACE_AUTH_BROWSER_USE_ROOT_APP === "1" && error instanceof Error
