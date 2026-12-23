@@ -308,7 +308,7 @@ def api_cookie(
     return payload
 
 
-def start_jellyfin(container: str, bridge: str, root: Path) -> str:
+def start_jellyfin(container: str, network: str, root: Path) -> str:
     config_dir = root / "jellyfin-config"
     cache_dir = root / "jellyfin-cache"
     config_dir.mkdir()
@@ -319,7 +319,7 @@ def start_jellyfin(container: str, bridge: str, root: Path) -> str:
         "--name",
         container,
         "--network",
-        bridge,
+        network,
         "--network-alias",
         "jellyfin",
         "--user",
@@ -330,7 +330,7 @@ def start_jellyfin(container: str, bridge: str, root: Path) -> str:
         f"{cache_dir}:/cache",
         JELLYFIN_IMAGE,
     )
-    return f"http://{container_ip(container, bridge)}:{JELLYFIN_PORT}"
+    return f"http://{container_ip(container, network)}:{JELLYFIN_PORT}"
 
 
 def configure_jellyfin(base_url: str) -> str:
@@ -1017,7 +1017,6 @@ def main() -> None:
     if local_metadata_write and not (route_only and persisted_read_only):
         raise RuntimeError("Local-metadata request smoke requires the route-only read-only harness")
     run_id = uuid.uuid4().hex[:8]
-    bridge = f"streamspace-seerr-bridge-{run_id}"
     internal = f"streamspace-seerr-internal-{run_id}"
     jellyfin = f"streamspace-seerr-jellyfin-{run_id}"
     seerr = f"streamspace-seerr-{run_id}"
@@ -1033,8 +1032,6 @@ def main() -> None:
     arr_services: list[tuple[dict[str, Any], str, str, Path]] = []
     stage = "disposable service setup"
     try:
-        docker("network", "create", bridge)
-        networks.append(bridge)
         docker("network", "create", "--internal", internal)
         networks.append(internal)
         if docker("network", "inspect", "--format", "{{.Internal}}", internal) != "true":
@@ -1042,12 +1039,10 @@ def main() -> None:
         if local_metadata_write:
             metadata_cert, metadata_key, metadata_log = make_local_metadata_tls_fixture(root)
         containers.append(jellyfin)
-        jellyfin_url = start_jellyfin(jellyfin, bridge, root)
-        # Jellyfin's normal first boot checks its plugin manifest. Seerr is
-        # attached only to the internal network. In the fixed-title request
-        # mode, the only metadata hostname resolves to the trusted local TLS
-        # fixture below; no external network is available.
-        docker("network", "connect", "--alias", "jellyfin", internal, jellyfin)
+        jellyfin_url = start_jellyfin(jellyfin, internal, root)
+        # Keep every provider in this smoke on the same Docker-internal-only
+        # network. Fixed synthetic metadata names resolve to the local TLS
+        # fixture; no provider container has external egress.
         jellyfin_owner_password = configure_jellyfin(jellyfin_url)
 
         seerr_config = root / "seerr-config"
