@@ -13,9 +13,9 @@ export interface PrivateIngressServerOptions {
   https?: { key: Buffer; cert: Buffer }
 }
 
-export type PrivateIngressRouteRegistrar = (
+export type PrivateIngressRouteRegistrar<TContext = RouteContext> = (
   app: FastifyInstance,
-  context: RouteContext,
+  context: TContext,
 ) => Promise<void> | void
 
 /**
@@ -54,10 +54,10 @@ export function privateIngressOptionsFromEnv(
  * It is separate from buildApp/registerRoutes, and forwarded headers are not
  * trusted by this listener. The normal server startup does not call this.
  */
-export async function startPrivateIngress(
+export async function startPrivateIngress<TContext>(
   env: NodeJS.ProcessEnv,
-  context: RouteContext,
-  registerPrivateRoutes: PrivateIngressRouteRegistrar,
+  context: TContext,
+  registerPrivateRoutes: PrivateIngressRouteRegistrar<TContext>,
   serverOptions: PrivateIngressServerOptions = {},
 ): Promise<FastifyInstance | null> {
   const listenOptions = privateIngressOptionsFromEnv(env)
@@ -69,6 +69,11 @@ export async function startPrivateIngress(
     ...(serverOptions.https ? { https: serverOptions.https } : {}),
   })
   await app.register(sensible)
+  app.addHook("onSend", async (_request, reply, payload) => {
+    reply.header("cache-control", "private, no-store")
+    reply.header("x-content-type-options", "nosniff")
+    return payload
+  })
   await registerPrivateRoutes(app, context)
   await app.listen(listenOptions)
   return app

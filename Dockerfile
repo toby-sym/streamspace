@@ -30,6 +30,8 @@ RUN --mount=type=secret,id=streamspace_build_ca,target=/run/secrets/streamspace-
 FROM dependencies AS web-build
 ARG RELEASE_VERSION=development
 ENV VITE_RELEASE_VERSION=$RELEASE_VERSION
+ARG STREAMSPACE_PRIVATE_JELLYFIN_PLAYBACK=false
+ENV VITE_STREAMSPACE_PRIVATE_JELLYFIN_PLAYBACK=$STREAMSPACE_PRIVATE_JELLYFIN_PLAYBACK
 RUN --mount=type=secret,id=streamspace_build_ca,target=/run/secrets/streamspace-build-ca.crt,required=false \
     if [ -s /run/secrets/streamspace-build-ca.crt ]; then \
       NODE_EXTRA_CA_CERTS=/run/secrets/streamspace-build-ca.crt pnpm --filter conduit --filter @conduit/web... install --frozen-lockfile; \
