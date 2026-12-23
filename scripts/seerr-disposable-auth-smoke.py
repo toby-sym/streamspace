@@ -421,12 +421,14 @@ def run_session_route_smoke(
     container: str,
     probe_container: str,
     profile_grants: list[dict[str, str]],
+    request_fixture_media_id: int | None = None,
 ) -> None:
     payload = json.dumps({
         "baseUrl": base_url,
         "container": container,
         "probeContainer": probe_container,
         "grants": profile_grants,
+        **({"requestFixtureMediaId": request_fixture_media_id} if request_fixture_media_id is not None else {}),
     })
     result = subprocess.run(
         [
@@ -454,6 +456,70 @@ def run_session_route_smoke(
         detail = f" during {safe_stage}" if safe_stage else ""
         raise RuntimeError(f"Disposable Seerr-to-Streamspace session route smoke failed{detail}")
     print(result.stdout.strip())
+
+
+def make_local_metadata_tls_fixture(root: Path) -> tuple[Path, Path, Path]:
+    fixture = root / "metadata-fixture"
+    fixture.mkdir()
+    cert = fixture / "server.pem"
+    key = fixture / "server.key"
+    log = fixture / "requests.log"
+    log.touch(mode=0o600)
+    # A self-signed test CA certificate with the exact fixed TMDB host name.
+    # Seerr trusts it through NODE_EXTRA_CA_CERTS; TLS verification remains on.
+    subprocess.run(
+        [
+            "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+            "-keyout", str(key), "-out", str(cert), "-subj", "/CN=api.themoviedb.org",
+            "-addext", "subjectAltName=DNS:api.themoviedb.org",
+            "-addext", "basicConstraints=critical,CA:TRUE",
+            "-addext", "keyUsage=critical,digitalSignature,keyCertSign,keyEncipherment",
+            "-addext", "extendedKeyUsage=serverAuth",
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    # These are one-run fixture credentials, not application credentials. The
+    # disposable Node container runs as a different UID and needs read access.
+    key.chmod(0o644)
+    cert.chmod(0o644)
+    log.chmod(0o666)
+    return cert, key, log
+
+
+def start_local_metadata_fixture(probe: str) -> None:
+    server = r"""
+const fs=require('node:fs');const https=require('node:https');
+const log=fs.createWriteStream('/run/metadata/requests.log',{flags:'a',mode:0o600});
+https.createServer({cert:fs.readFileSync('/run/metadata/server.pem'),key:fs.readFileSync('/run/metadata/server.key')},(req,res)=>{
+ const pathname=new URL(req.url||'/', 'https://api.themoviedb.org').pathname;
+ log.write(`${req.method} ${pathname}\n`);
+ if(req.method==='GET'&&pathname==='/3/movie/731577'){
+  res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});
+  res.end(JSON.stringify({id:731577,title:'Streamspace Disposable Fixture',original_title:'Streamspace Disposable Fixture',overview:'Locally generated request-smoke metadata.',release_date:'2026-01-01',poster_path:null,backdrop_path:null,genres:[],original_language:'en',vote_average:0,vote_count:0,runtime:80,external_ids:{tvdb_id:null}}));
+ } else {res.writeHead(404,{'content-type':'application/json'});res.end('{}');}
+}).listen(443,'0.0.0.0');
+"""
+    docker(
+        "exec", "--detach", probe, "node", "-e", server,
+    )
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        result = subprocess.run(
+            [
+                "docker", "exec", probe, "node", "-e",
+                "fetch('https://api.themoviedb.org/3/movie/731577',{signal:AbortSignal.timeout(1000)}).then(r=>{process.stdout.write(String(r.status));if(r.status!==200)process.exitCode=2}).catch(()=>process.exit(2))",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=3,
+            check=False,
+        )
+        if result.returncode == 0 and result.stdout.strip() == "200":
+            return
+        time.sleep(0.5)
+    raise RuntimeError("Local TLS metadata fixture did not become ready")
 
 
 def start_arr_service(
@@ -660,6 +726,9 @@ def configure_seerr_arr(
 def main() -> None:
     route_only = os.environ.get("STREAMSPACE_SEERR_ROUTE_ONLY") == "1"
     persisted_read_only = os.environ.get("STREAMSPACE_SEERR_PERSISTED_READ_ONLY") == "1"
+    local_metadata_write = os.environ.get("STREAMSPACE_SEERR_LOCAL_METADATA_WRITE_SMOKE") == "1"
+    if local_metadata_write and not (route_only and persisted_read_only):
+        raise RuntimeError("Local-metadata request smoke requires the route-only read-only harness")
     run_id = uuid.uuid4().hex[:8]
     bridge = f"streamspace-seerr-bridge-{run_id}"
     internal = f"streamspace-seerr-internal-{run_id}"
@@ -669,6 +738,9 @@ def main() -> None:
     seerr_host_url = f"http://127.0.0.1:{seerr_host_port}"
     probe = f"streamspace-seerr-probe-{run_id}"
     root = Path(tempfile.mkdtemp(prefix="streamspace-seerr-smoke-"))
+    metadata_cert: Path | None = None
+    metadata_key: Path | None = None
+    metadata_log: Path | None = None
     containers: list[str] = []
     networks: list[str] = []
     arr_services: list[tuple[dict[str, Any], str, str]] = []
@@ -677,11 +749,16 @@ def main() -> None:
         networks.append(bridge)
         docker("network", "create", "--internal", internal)
         networks.append(internal)
+        if docker("network", "inspect", "--format", "{{.Internal}}", internal) != "true":
+            raise RuntimeError("Disposable request smoke network is not isolated from external networks")
+        if local_metadata_write:
+            metadata_cert, metadata_key, metadata_log = make_local_metadata_tls_fixture(root)
         containers.append(jellyfin)
         jellyfin_url = start_jellyfin(jellyfin, bridge, root)
         # Jellyfin's normal first boot checks its plugin manifest. Seerr is
-        # attached only to the internal network so its metadata client cannot
-        # reach TMDB during this auth/permission-only smoke.
+        # attached only to the internal network. In the fixed-title request
+        # mode, the only metadata hostname resolves to the trusted local TLS
+        # fixture below; no external network is available.
         docker("network", "connect", "--alias", "jellyfin", internal, jellyfin)
         jellyfin_owner_password = configure_jellyfin(jellyfin_url)
 
@@ -706,6 +783,7 @@ def main() -> None:
             f"127.0.0.1:{seerr_host_port}:{SEERR_PORT}",
             "--env",
             "TZ=Etc/UTC",
+            *( ["--env", "NODE_EXTRA_CA_CERTS=/run/metadata/server.pem", "--volume", f"{metadata_cert}:/run/metadata/server.pem:ro"] if local_metadata_write and metadata_cert else [] ),
             "--volume",
             f"{seerr_config}:/app/config",
             SEERR_IMAGE,
@@ -727,12 +805,20 @@ def main() -> None:
             probe,
             "--network",
             internal,
+            *( ["--network-alias", "api.themoviedb.org"] if local_metadata_write else [] ),
+            "--user",
+            "0:0",
             "--entrypoint",
             "node",
+            *( ["--env", "NODE_EXTRA_CA_CERTS=/run/metadata/server.pem", "--volume", f"{metadata_cert}:/run/metadata/server.pem:ro", "--volume", f"{metadata_key}:/run/metadata/server.key:ro", "--volume", f"{metadata_log}:/run/metadata/requests.log"] if local_metadata_write and metadata_cert and metadata_key and metadata_log else [] ),
             SEERR_IMAGE,
             "-e",
             "setInterval(() => {}, 60000)",
         )
+        if local_metadata_write and metadata_cert and metadata_key:
+            start_local_metadata_fixture(probe)
+            assert metadata_log is not None
+            metadata_log.write_text("", encoding="utf-8")
         wait_for_seerr(probe)
 
         # Route-only mode keeps this narrow auth/route check to Seerr + Jellyfin.
@@ -777,9 +863,9 @@ def main() -> None:
             for service, arr_url, api_key in arr_services:
                 configure_seerr_arr(probe, owner_cookie, service, arr_url, api_key)
 
-        # The real Seerr container is isolated from the public network, and no
-        # No catalog or media request is sent. The only request write below is
-        # a permission-denied probe that Seerr rejects before metadata lookup.
+        # The real Seerr container is isolated from the public network. A
+        # successful write is only attempted in the opt-in fixed-title mode,
+        # against the local synthetic metadata fixture above.
         unauthed, _, _ = json_request(
             SEERR_URL, "/api/v1/user", probe_container=probe
         )
@@ -828,6 +914,7 @@ def main() -> None:
                 {"profileId": route_profile_mismatch, "userId": str(request_id), "sessionCookie": second_request_cookie},
                 {"profileId": route_profile_expired, "userId": str(second_request_id), "sessionCookie": "connect.sid=invalid-session-fixture"},
             ],
+            request_fixture_media_id=731577 if local_metadata_write else None,
         )
 
         for profile_id, expected_permissions in (
@@ -923,7 +1010,15 @@ def main() -> None:
             raise RuntimeError("Seerr remained reachable after its disposable container stopped")
 
         if persisted_read_only:
-            print("Seerr persisted read-only smoke passed: pinned disposable Seerr, two profile-bound sessions, read-only own-list checks, and no content-request write endpoint call.")
+            if local_metadata_write:
+                assert metadata_log is not None
+                metadata_calls = metadata_log.read_text(encoding="utf-8").splitlines()
+                if metadata_calls != ["GET /3/movie/731577", "GET /3/movie/731577"]:
+                    raise RuntimeError("Pinned Seerr did not make exactly the expected local synthetic metadata calls")
+                print("PASS: pinned disposable Seerr used only the trusted local HTTPS metadata fixture (two fixed synthetic-title lookups); no external metadata network was available.")
+                print("PASS: Seerr accepted one profile-bound request, returned pending status only to that profile, and reported the explicit duplicate without retrying the write.")
+            else:
+                print("Seerr persisted read-only smoke passed: pinned disposable Seerr, two profile-bound sessions, read-only own-list checks, and no content-request write endpoint call.")
         elif route_only:
             print("Seerr route smoke passed: disposable Jellyfin owner setup, two profile-bound local sessions, cross-user denial, no accepted content request, and private unavailable behavior.")
         else:
