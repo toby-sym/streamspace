@@ -2,7 +2,9 @@ name: Private Jellyfin playback smoke
 
 on:
   push:
-    branches: [feature/jellyfin-private-playback-review]
+    branches:
+      - feature/jellyfin-private-playback-review
+      - feature/release-jellyfin-browse-review
 
 permissions:
   contents: read
@@ -13,7 +15,7 @@ concurrency:
 
 jobs:
   chromium-cookie-jar:
-    if: github.repository == 'toby-sym/streamspace' && github.ref == 'refs/heads/feature/jellyfin-private-playback-review'
+    if: github.repository == 'toby-sym/streamspace' && (github.ref == 'refs/heads/feature/jellyfin-private-playback-review' || github.ref == 'refs/heads/feature/release-jellyfin-browse-review')
     runs-on: ubuntu-22.04
     timeout-minutes: 35
     steps:
