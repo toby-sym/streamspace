@@ -380,12 +380,14 @@ try {
 
   if (allowSyntheticRequest) {
     stage = "linked profile search through the authenticated Streamspace endpoint"
+    const searchTraceStart = routeFetches.length
     const search = await app.inject({
       method: "GET",
       url: `/v1/profiles/${profileIds.first}/seerr/search?q=Streamspace%20Disposable%20Fixture`,
       headers: { authorization: "Bearer disposable-streamspace-login" },
     })
     const searchBody = search.json() as { state?: string; submissionMode?: string; items?: Array<{ id: number; title: string }> }
+    stage = `profile search HTTP ${search.statusCode} state=${searchBody.state ?? "missing"} mode=${searchBody.submissionMode ?? "missing"} items=${searchBody.items?.length ?? 0} upstream=${routeFetches.slice(searchTraceStart).map(({ path, status }) => `${path.split("/api/v1/").pop() ?? "unknown"}:${status ?? "unreachable"}`).join(",") || "none"}`
     if (
       search.statusCode !== 200 ||
       searchBody.state !== "ready" ||
