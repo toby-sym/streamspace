@@ -348,6 +348,11 @@ try {
       }
     }
   }
+  const firstActiveGrant = await resolver(profileIds.first)
+  const secondActiveGrant = await resolver(profileIds.second)
+  if (!firstActiveGrant || !secondActiveGrant) {
+    throw new Error("Profile-linked Seerr session was not persisted")
+  }
   stage = "persisted profile A and B readiness"
   const readinessA = await browserReadiness(profileIds.first)
   const readinessB = await browserReadiness(profileIds.second)
@@ -554,8 +559,8 @@ try {
     })
   }
   stage = "verified route session call counts"
-  const firstCookieUsed = routeFetches.filter((call) => call.cookie === input.grants[0]!.sessionCookie).map((call) => call.path)
-  const secondCookieUsed = routeFetches.filter((call) => call.cookie === input.grants[1]!.sessionCookie).map((call) => call.path)
+  const firstCookieUsed = routeFetches.filter((call) => call.cookie === firstActiveGrant.sessionCookie).map((call) => call.path)
+  const secondCookieUsed = routeFetches.filter((call) => call.cookie === secondActiveGrant.sessionCookie).map((call) => call.path)
   stage = `verified route session call counts first=${firstCookieUsed.length} second=${secondCookieUsed.length}`
   if (
     firstCookieUsed.length !== (allowSyntheticRequest ? 13 : 3) ||
