@@ -1021,20 +1021,31 @@ async function testPrimaryDestinations(port) {
 
 let chrome
 try {
-  requireCommand("openssl", ["version"])
-  requireCommand("ffmpeg", ["-version"])
+  const rootApp = process.env.STREAMSPACE_AUTH_BROWSER_USE_ROOT_APP === "1"
+  const liveSeerr = process.env.STREAMSPACE_AUTH_BROWSER_SEERR_MODE === "live"
+  const seerrCheckpoint = (label) => {
+    if (rootApp && liveSeerr) console.log(`SAFE SEERR BROWSER CHECKPOINT: ${label}`)
+  }
+  if (!rootApp) {
+    requireCommand("openssl", ["version"])
+    requireCommand("ffmpeg", ["-version"])
+  }
+  seerrCheckpoint("root-browser-setup-start")
   const browser = findBrowser()
-  const cert = spawnSync(
-    "openssl",
-    [
-      "req", "-x509", "-newkey", "rsa:2048", "-keyout", tlsKey, "-out", tlsCert,
-      "-days", "1", "-nodes", "-subj", "/CN=localhost", "-addext",
-      "subjectAltName=DNS:localhost,IP:127.0.0.1,DNS:streamspace.test,DNS:api.streamspace.test,DNS:addon.streamspace.test,DNS:media.streamspace.test,DNS:insecure-media.streamspace.test",
-    ],
-    { encoding: "utf8", stdio: "ignore" },
-  )
-  if (cert.status !== 0) throw new Error("Could not create the disposable local TLS certificate.")
-  readFileSync(tlsCert)
+  seerrCheckpoint("root-browser-found")
+  if (!rootApp) {
+    const cert = spawnSync(
+      "openssl",
+      [
+        "req", "-x509", "-newkey", "rsa:2048", "-keyout", tlsKey, "-out", tlsCert,
+        "-days", "1", "-nodes", "-subj", "/CN=localhost", "-addext",
+        "subjectAltName=DNS:localhost,IP:127.0.0.1,DNS:streamspace.test,DNS:api.streamspace.test,DNS:addon.streamspace.test,DNS:media.streamspace.test,DNS:insecure-media.streamspace.test",
+      ],
+      { encoding: "utf8", stdio: "ignore" },
+    )
+    if (cert.status !== 0) throw new Error("Could not create the disposable local TLS certificate.")
+    readFileSync(tlsCert)
+  }
 
   const env = {
     ...process.env,
@@ -1060,14 +1071,16 @@ try {
   ]) {
     delete browserSafeEnv[key]
   }
-  if (env.STREAMSPACE_AUTH_BROWSER_USE_ROOT_APP === "1") {
+  if (rootApp) {
     chrome = run(browser, [
       "--headless=new", "--no-sandbox", "--disable-dev-shm-usage", "--autoplay-policy=no-user-gesture-required",
       "--ignore-certificate-errors", "--no-proxy-server", "--remote-allow-origins=*", "--remote-debugging-port=9222", `--user-data-dir=${browserProfile}`,
       "about:blank",
     ], { detached: process.platform !== "win32", env: browserSafeEnv })
     children.push(chrome)
+    seerrCheckpoint("root-browser-launched")
     await waitForDevTools(9222, chrome)
+    seerrCheckpoint("root-browser-ready")
     await testPrivateRootApp(9222)
   } else {
   const fixtures = run("node", ["scripts/playback-smoke-servers.mjs"], { cwd: appDir, env })
