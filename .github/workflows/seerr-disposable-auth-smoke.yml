@@ -34,12 +34,12 @@ jobs:
           node-version: 22
           cache: pnpm
       - name: Set up Rust for the real built-app browser check
-        if: github.ref == 'refs/heads/feature/seerr-profile-link-flow'
+        if: github.ref == 'refs/heads/feature/seerr-profile-link-flow' || github.ref == 'refs/heads/feature/seerr-season-import-flow'
         uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
         with:
           targets: wasm32-unknown-unknown
       - name: Install wasm-pack for the real built-app browser check
-        if: github.ref == 'refs/heads/feature/seerr-profile-link-flow'
+        if: github.ref == 'refs/heads/feature/seerr-profile-link-flow' || github.ref == 'refs/heads/feature/seerr-season-import-flow'
         uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
         with:
           tool: wasm-pack
@@ -53,7 +53,7 @@ jobs:
           test "$available_kib" -ge "$required_kib" || { echo 'Insufficient headroom; service image pulls were skipped.'; exit 1; }
       - name: Install locked server test dependencies
         run: |
-          if [[ "$GITHUB_REF" == 'refs/heads/feature/seerr-profile-link-flow' ]]; then
+          if [[ "$GITHUB_REF" == 'refs/heads/feature/seerr-profile-link-flow' || "$GITHUB_REF" == 'refs/heads/feature/seerr-season-import-flow' ]]; then
             pnpm install --frozen-lockfile
             pnpm core:build
             pnpm --filter @conduit/web build
