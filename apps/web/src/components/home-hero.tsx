@@ -69,7 +69,7 @@ export function HomeHero({
               className="w-auto motion-reduce:transition-none"
             >
               <Compass aria-hidden="true" size={16} />
-              Discover
+              Streaming
             </Button>
           )}
           {!hasProgress && hasAddons && (

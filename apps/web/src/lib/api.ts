@@ -81,6 +81,16 @@ export interface LibraryItem {
   updatedAt: string
 }
 
+/** Metadata returned by the experimental server-side Jellyfin library adapter. */
+export interface JellyfinLibraryItem {
+  id: string
+  type: "movie" | "series"
+  name: string
+  description?: string
+  releaseInfo?: string
+  runtime?: string
+}
+
 /** One entry of a profile's playback queue. Movies use their media id as the video id. */
 /** Metadata returned by the optional server-side Jellyfin browse adapter. */
 export interface JellyfinLibraryItem {
@@ -141,6 +151,48 @@ export interface PlayerArtwork {
   poster?: string
 }
 
+export type SeerrRequestPreview =
+  | { state: "profile-unlinked" }
+  | {
+      state: "ready"
+      items: Array<{
+        id: number
+        type: "movie" | "series"
+        title: string
+        overview?: string
+        /** Present only in local browser fixtures; never returned by the production adapter. */
+        seasons?: number[]
+        availability: "unknown" | "pending" | "processing" | "partially-available" | "available" | "deleted"
+        requestStatus: "not-requested" | "pending-approval" | "approved" | "declined" | "unknown"
+      }>
+      hasMore: boolean
+      /** Test-only opt-in; the normal server adapter does not advertise write mode. */
+      submissionMode?: "mock"
+    }
+
+export type SeerrOwnRequestList =
+  | { state: "ready-for-read"; requests: Array<{ type: "movie" | "series" | "unknown"; title?: string; availability: "unknown" | "pending" | "processing" | "partially-available" | "available" | "deleted"; requestStatus: "not-requested" | "pending-approval" | "approved" | "declined" | "unknown" }>; hasMore: boolean; syntheticFixture?: true }
+  | { state: "profile-unlinked" | "session-expired" | "session-unavailable" | "no-request-permission"; requests: [] }
+
+export interface SeerrConnectionReadiness {
+  state:
+    | "profile-unlinked"
+    | "session-expired"
+    | "session-unavailable"
+    | "no-request-permission"
+    | "ready-for-read"
+  canUnlink: boolean
+}
+
+export interface SeerrMockRequestResult {
+  state: "queued"
+  mediaId: number
+  mediaType: "movie" | "tv"
+  seasons?: number[]
+  availability: "pending"
+  requestStatus: "pending-approval"
+}
+
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = requestHeaders(init)
   const response = await fetch(`${API_URL}${path}`, {
@@ -150,9 +202,16 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   })
   if (!response.ok) {
     const message = await response.text()
-    throw new Error(message || `Request failed with ${response.status}`)
+    throw new ApiError(response.status, message || `Request failed with ${response.status}`)
   }
   return response.status === 204 ? (undefined as T) : ((await response.json()) as T)
+}
+
+export class ApiError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message)
+    this.name = "ApiError"
+  }
 }
 
 /** Pulls the server's `message` out of a failed `api` call. */

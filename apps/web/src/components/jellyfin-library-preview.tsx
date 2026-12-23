@@ -173,7 +173,7 @@ export function JellyfinLibraryPreview({
           </h2>
           <p className="mt-0.5 text-xs leading-5 text-zinc-400">
             {privatePlaybackEnabled
-              ? "Private direct MP4 playback trial for this Streamspace profile."
+              ? "Private-network playback for this profile. Open Streamspace through the configured private HTTPS entry; media does not fall back through the public route."
               : "Read-only title browse for this Streamspace profile. Playback is not connected yet."}
           </p>
         </div>
@@ -309,7 +309,16 @@ export function JellyfinLibraryPreview({
                     Playing {playingItem.name} from this private Jellyfin trial.
                   </p>
                 )}
-                {playbackError && <p className="mb-2 text-sm text-amber-200" role="alert">{playbackError}</p>}
+                {playbackError && (
+                  <div className="mb-2 flex flex-wrap items-center gap-3" role="alert">
+                    <p className="text-sm text-amber-200">{playbackError}</p>
+                    {playingItem && (
+                      <Button size="sm" variant="secondary" onClick={() => playItem(playingItem)}>
+                        Try again
+                      </Button>
+                    )}
+                  </div>
+                )}
                 <video
                   ref={videoRef}
                   className={playingItem ? "w-full rounded-lg bg-black" : "hidden"}
@@ -320,7 +329,9 @@ export function JellyfinLibraryPreview({
                   onTimeUpdate={() => playingItem && saveProgress(playingItem)}
                   onPause={() => playingItem && saveProgress(playingItem, true)}
                   onEnded={() => playingItem && saveProgress(playingItem, true)}
-                  onError={() => setPlaybackError("This direct MP4 could not be played by the browser.")}
+                  onError={() => setPlaybackError(
+                    "Could not play this private Library item. Check the private-network connection and browser compatibility, then try again.",
+                  )}
                 />
               </div>
             )}

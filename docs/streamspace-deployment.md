@@ -465,10 +465,29 @@ docker compose -f compose.yaml exec -T postgres \
   pg_dump -U conduit -d conduit --format=custom > streamspace-db.dump
 ```
 
-For a restore, stop the server and web services, create a separate staging
-resource with a distinct database volume, restore the dump, and use the same
-secret values. For example, pipe the saved dump to `pg_restore` in the staging
-PostgreSQL container:
+Before relying on a backup, confirm the file is non-empty, check its
+recorded SHA-256, and inspect the custom archive:
+```sh
+test -s streamspace-db.dump
+sha256sum streamspace-db.dump
+pg_restore --list streamspace-db.dump >/dev/null
+```
+
+That validates the archive structure, not a successful database restore. For
+restore verification, use a private disposable PostgreSQL container or staging
+resource with a distinct volume, restore the dump there, and require
+`pg_restore` to finish successfully. Start the matching app revision against
+that disposable database and check login and profile data before recording the
+backup as restorable. Restrict access because the copy contains user data;
+remove the disposable database and volume after the check. Never restore over
+the live volume to test a backup.
+
+For an operational rollback, first stop writes, restore the prior Compose
+Location and exact known-good release definition, and verify it reattaches to
+the original volume. Use the backup only if a migration is incompatible with
+the prior binary; then restore into the original volume only as a deliberate
+recovery operation after preserving the failed state and confirming the
+matching backup. Do not delete the volume as part of an image rollback.
 
 ```sh
 cat streamspace-db.dump | docker compose -f compose.yaml \
@@ -591,96 +610,182 @@ import coverage; it is not an end-to-end UI export/import test.
   and integrate into `main` after review. Never merge upstream automation or
   publish to upstream-owned targets.
 
+## Optional private media-stack trial
 
-## Read-only Compose/PostgreSQL handoff preflight
+Prefer the existing Coolify resource only after a read-only check confirms its
+PostgreSQL container's actual volume and host backing mount. The runbook records
+its current settings as repository `toby-sym/streamspace`, branch `release`,
+base directory `/`, and Compose Location `/compose.yaml`; the live settings
+have not been independently inspected. The root `compose.yaml` on `main` is
+an upstream-image baseline. The opt-in file is on `main`, so applying it to
+the existing resource would change its source branch to `main` and Compose
+Location to `/compose.coolify.media-trial.yaml` while retaining the same
+Compose project and `streamspace-postgres` volume. That is a live resource
+change and is not authorized by this documentation task. If the current
+PostgreSQL mapping cannot be positively confirmed, use a separate staging
+resource with a distinct project and database volume as the fallback.
 
-This review branch is based on release `aba90655a309b26f1c4a9cddff3a39f8ab8dd30a`.
-Its root `compose.yaml` is byte-identical to the release baseline. The only
-trial definition is `compose.coolify.jellyfin-trial.yaml`, and it is an
-operator-controlled candidate path on this review branch only. Coolify's
-current release path remains branch `release`, base directory `/`, Compose
-Location `/compose.yaml`. Pushing or checking this branch does not select the
-trial file or change Coolify.
+### Optional Jellyfin Library configuration
 
-The mapped Jellyfin Library is browse-only. It has no player route or media URL,
-and Seerr writes remain disabled. The root release Compose and Fire TV
-publication workflows are unchanged. Do not switch the live resource to this
-candidate as part of review or CI.
+Current `main` constructs the profile-scoped Jellyfin adapter and registers
+its authenticated routes when all required settings validate. The trial Compose
+file passes those settings only to `server`, with empty defaults for URL,
+library ID, and profile grants; private Compose HTTP defaults to `false`.
+Unset values keep the integration disabled. When enabled, the Streamspace
+Library can browse safe metadata for mapped profiles. Keep the grants JSON
+only in the server's private environment or secret store:
 
-Before any separately authorized Compose change, use this ordered checklist:
+```dotenv
+STREAMSPACE_JELLYFIN_URL=https://jellyfin.example.invalid
+STREAMSPACE_JELLYFIN_LIBRARY_ID=<authorized-library-id>
+STREAMSPACE_JELLYFIN_PROFILE_GRANTS_JSON={"<streamspace-profile-uuid>":{"userId":"<jellyfin-user-id>","accessToken":"<server-side-user-token>"}}
+STREAMSPACE_JELLYFIN_ALLOW_PRIVATE_COMPOSE_HTTP=false
+```
 
-1. In Coolify, read the resource details and record the exact repository
-   `toby-sym/streamspace`, branch `release`, base directory `/`, and Compose
-   Location `/compose.yaml`. Confirm the current deployment is still based on
-   that release and identify its running server container. This record is not
-   an independent verification of live settings; stop if the resource differs
-   or cannot be identified.
-2. Back up the database and secret-store values using the existing
-   [backup procedure](#backups-and-restore). Keep the dump encrypted and
-   off-host. Verify it in a distinct disposable database volume; listing the
-   archive alone does not prove it can be restored. Never test a restore over
-   the running volume.
-3. From the running server container, identify the single Postgres container
-   in the same Compose project and inspect only labels, state, and mounts:
+The grants value is a JSON object keyed by Streamspace profile UUID. Map each
+profile to a distinct, least-privilege Jellyfin user and that user's token.
+Never put this value in a browser setting, URL, screenshot, issue, or CI
+variable. Private Compose HTTP is accepted only when explicitly set to
+`true` with the exact service URL `http://jellyfin:8096` on a private
+Compose network; keep it `false` for other URLs.
+
+Partial, malformed, or unsafe optional Jellyfin settings disable only this
+integration. The server logs a fixed setup category without logging raw
+settings, account credentials, or tokens; ordinary sign-in and Streaming remain
+available, and the Library preview reports Jellyfin as not configured. If a
+configured profile grant is later rejected or expires, the preview shows a
+generic unavailable state with Retry; replace the server-side grant after
+checking that profile mapping. Jellyfin's capability endpoint returns only a
+capability label; it does not return a media URL or required headers. The web
+player is not connected to Jellyfin playback, so no production media-delivery
+path is enabled or proven.
+
+`compose.coolify.media-trial.yaml` is a separate, opt-in Compose definition.
+The release `compose.yaml`, main `compose.coolify.yaml`, public route, and
+normal database startup are unchanged. It has no Compose profiles or includes,
+so Coolify only sees these services if an operator deliberately chooses this
+file as the Docker Compose Location. Coolify documents Git-based Compose
+locations and service/volume normalization; profile-selection behavior is not
+assumed. The current live resource is release-backed, and this file is on
+`main` only. No Coolify resource was changed.
+
+The trial definition copies the deployed `postgres`, `server`, and `web`
+service configuration and adds optional Jellyfin environment passthrough on
+`server` only. A topology test compares the core resolved services with
+`origin/release:compose.yaml`, checks the named database key remains
+`streamspace-postgres`, and verifies placeholder grants render only in the
+server environment. This is source/config evidence, not confirmation of
+Coolify's effective project-prefixed volume. Before any live selection, inspect
+the actual container mount and its host backing filesystem. Back up PostgreSQL
+first.
+
+Jellyfin, Seerr, Sonarr, and Radarr use explicit image tags and manifest-list
+digests. The pinned images were checked for Linux amd64 and arm64 manifests.
+Radarr uses the available stable LinuxServer tag `7.0.3.10918`; the newer
+upstream release number did not have a matching stable LinuxServer image tag at
+the time the pins were checked. Image pins can become stale; refresh them only
+after reviewing upstream release notes and verifying the new image digests.
+
+All four admin services have only Compose `expose` ports (8096, 5055, 8989,
+7878) and no host `ports` or Coolify domains. They share the private Compose
+network, but the Streamspace server/web services do not depend on them. Their
+configuration volumes are separate. Jellyfin, Sonarr, and Radarr receive the
+required `STREAMSPACE_MEDIA_ROOT` host path mounted read-only at `/media`; the
+Compose bind uses `create_host_path: false`. Verify the spare-drive mount and
+its ownership on the host before any trial, then set `STREAMSPACE_MEDIA_UID`
+and `STREAMSPACE_MEDIA_GID` to the actual values. No spare-drive path is
+assumed or recorded here. The config volumes are separate from the media
+mount. The trial has no indexers or download clients configured. Jellyfin remains
+disabled unless its profile-scoped server settings are supplied; the optional
+services still have no public host ports. Read-only media access is
+intentional: this stack cannot test media acquisition or organization.
+
+Before any future owner-authorized trial:
+
+1. Take and verify a fresh PostgreSQL backup, record the current release SHA,
+   Compose path, domains, environment names, and configured storage. Never
+   copy secret values into notes or shell output.
+2. Identify the currently running server's Compose project from labels,
+   then require exactly one Postgres container in that project. Inspect only
+   mount metadata, never container environment values:
    ```bash
-   SERVER_CONTAINER_ID="<server-container-id>"
    PROJECT="$(docker inspect --format '{{ index .Config.Labels "com.docker.compose.project" }}' "$SERVER_CONTAINER_ID")"
    mapfile -t postgres_ids < <(docker ps --all --quiet \
      --filter "label=com.docker.compose.project=$PROJECT" \
      --filter "label=com.docker.compose.service=postgres")
    test "${#postgres_ids[@]}" -eq 1
    POSTGRES_CONTAINER_ID="${postgres_ids[0]}"
-   docker inspect --format '{{.State.Status}} {{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Type}} {{.Name}} {{.Source}}{{end}}{{end}}' "$POSTGRES_CONTAINER_ID"
+   DB_MOUNT_SOURCE="$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Source}}{{end}}{{end}}' "$POSTGRES_CONTAINER_ID")"
+   test -n "$DB_MOUNT_SOURCE"
+   docker inspect --format '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}type={{.Type}} name={{.Name}} source={{.Source}} destination={{.Destination}}{{end}}{{end}}' "$POSTGRES_CONTAINER_ID"
+   findmnt -T "$DB_MOUNT_SOURCE"
    ```
-   Require a running Postgres service and exactly one named volume mounted at
-   `/var/lib/postgresql/data`. Do not inspect or print container environment.
-   Confirm the reported volume's backing filesystem with `findmnt -T` and
-   `stat`, using the mount source printed above. Compare it to expected host
-   storage. If the server or Postgres container is ambiguous, stopped, or uses
-   an unexpected bind/anonymous mount, stop.
-4. Run the read-only guard from this review checkout against both files, using
-   the private environment file only for Compose interpolation. Do not print
-   that file:
-   ```bash
+   Confirm that named volume and backing filesystem are the expected ones.
+   Then run the repository's read-only guard from the matching checkout. Supply
+   the same private Compose interpolation file if Compose does not find it
+   automatically; its contents are not printed:
+   ```sh
    python3 scripts/preflight_coolify_volume_handoff.py \
      --current-container "$POSTGRES_CONTAINER_ID" \
-     --candidate compose.yaml \
-     --env-file "$COOLIFY_COMPOSE_ENV_FILE"
-   python3 scripts/preflight_coolify_volume_handoff.py \
-     --current-container "$POSTGRES_CONTAINER_ID" \
-     --candidate compose.coolify.jellyfin-trial.yaml \
+     --candidate compose.coolify.media-trial.yaml \
      --env-file "$COOLIFY_COMPOSE_ENV_FILE"
    ```
-   The second command also needs the candidate's `STREAMSPACE_MEDIA_ROOT`
-   interpolation value. It resolves Compose and inspects the existing named
-   volume without creating, stopping, or changing resources. Proceed only if
-   both commands pass against the same current Postgres container. A refusal
-   means stop; do not guess volume names or try another project.
-5. For the disposable marker check, use only a fresh isolated project. The
-   branch-only workflow starts the release baseline Postgres, runs the guard
-   against the actual `compose.coolify.jellyfin-trial.yaml`, writes a synthetic
-   marker, starts only the candidate's Postgres service under the same project,
-   and verifies the marker survives a return to baseline. It also creates a
-   separate disposable project's existing volume and confirms the guard
-   refuses that wrong-project volume. This does not start the candidate's web,
-   server, or Jellyfin services.
+   The command succeeds only if the selected live container is the sole
+   Postgres container in that project and the candidate resolves to that same
+   already-existing named volume. It does not create containers or volumes.
+   It refuses missing/new or mismatched volumes, anonymous/bind mounts, stopped
+   Postgres, and ambiguous containers. A refusal means stop; do not improvise
+   volume names or retry with another Compose project. If this read-only check
+   cannot establish identity, use a separate staging resource with a distinct
+   project and volume instead.
+3. Verify the spare drive is mounted at the intended host path and is readable
+   by the pinned media containers. Set `STREAMSPACE_MEDIA_ROOT`, UID, and GID
+   only in the resource's private environment. With the intended path held
+   locally in `MEDIA_ROOT`, these checks reveal its mount and ownership without
+   dumping Docker environment:
+   ```sh
+   findmnt -T "$MEDIA_ROOT"
+   namei -l "$MEDIA_ROOT"
+   stat -c '%A %a %u:%g %n' "$MEDIA_ROOT"
+   ```
+   Confirm the mount is the spare drive and the configured UID/GID can read it.
+   The trial uses `create_host_path: false`; stop if the path is absent or
+   unexpected. After startup, inspect only the Jellyfin mount record and confirm
+   its source is this path, target is `/media`, and `RW=false`.
+4. After explicit approval for the live resource change, use branch `main`,
+   base directory `/`, and Compose Location
+   `/compose.coolify.media-trial.yaml` on the existing resource if step 2
+   positively confirmed the current database mapping. Keep its Compose project,
+   volume key, secrets, and existing hostname; expose only `web:8080`. If the
+   mapping is uncertain, use a separate staging resource with the same branch,
+   base directory, and file path but a distinct Compose project and volume.
+   Do not add domains or host ports for Jellyfin, Seerr, Sonarr, or Radarr; no
+   private admin access path is verified. For a fresh trial database, use
+   setup-token mode through the app's HTTPS route, then switch to manual mode
+   and retire the token after owner creation. Do not trigger or authorize an
+   automatic release deployment for this trial.
+5. For a browse-only check, supply profile grants privately to the server and
+   verify the logged-in profile sees only its allowed library; remove/expire a
+   disposable grant and confirm safe unavailable behavior. No token belongs in
+   the browser. This trial does not enable playback or prove an iPhone media
+   path. Toby must choose and verify a delivery path on a real iPhone before
+   iPhone playback is claimed.
 
-For rollback, do not delete volumes. Stop app writes, restore Coolify to the
-last known-good release commit with base directory `/` and Compose Location
-`/compose.yaml`, then verify Postgres is attached to the same named volume
-and the web route and API are healthy. Keep existing secrets. If a future
-candidate runs an incompatible migration, preserve the failed state and restore
-the matching verified database backup as an explicit recovery operation before
-reopening the app. Do not roll back binaries alone across an irreversible
-migration.
+Rollback is to restore the prior Compose Location and exact known-good release
+definition, then verify that it reattaches to the same PostgreSQL volume and
+that the original web route is healthy. Preserve the new service config
+volumes during rollback for diagnosis or later reuse; do not remove all
+volumes. If schema changes are ever made in a later trial, restore the matching
+database backup before reopening the app. No live Coolify action, release push,
+or deployment is authorized by this trial preparation.
 
-The hosted checks prove the profile-authenticated mapped browse path and
-browse-only UI against disposable Jellyfin, the existing browser Streaming
-smoke against synthetic media, Compose volume-resolution and marker behavior
-on GitHub's disposable runner, and the preflight's match/refusal cases. They do
-not verify Coolify's current branch/path, live container identity, actual host
-volume or backing disk, media mount/permissions, backup restorability, or a
-production deployment. None of those live checks or actions is included here.
+Run the no-pull topology check with
+`python3 scripts/test_coolify_media_trial.py`. The branch-only GitHub workflow also
+checks Docker storage headroom, builds the app images, starts the pinned
+services in a disposable project, then stops the four optional services and
+checks the API and web entry point again. That smoke verifies service startup
+and failure isolation only; it does not configure Jellyfin/Seerr, send a media
+request, validate the spare drive, prove media playback, or test Coolify.
 
 ## References
 
@@ -688,6 +793,8 @@ production deployment. None of those live checks or actions is included here.
 - [Coolify automatic deployments](https://coolify.io/docs/applications/deployments/automatic-deployments)
 - [Coolify manual Git webhooks](https://coolify.io/docs/applications/deployments/manual-webhooks)
 - [Coolify networking](https://coolify.io/docs/core/networking-in-coolify)
+- [Coolify Docker Compose service configuration](https://coolify.io/docs/services/configuration/docker-compose)
+- [Coolify bind mounts](https://coolify.io/docs/core/persistent-storage/storage-mounts/bind-mounts)
 - [Cloudflare Tunnel routing](https://developers.cloudflare.com/tunnel/concepts/routing/)
 - [Cloudflare guidance for delivering videos](https://developers.cloudflare.com/fundamentals/reference/policies-compliances/delivering-videos-with-cloudflare/)
 - [Cloudflare Service-Specific Terms](https://www.cloudflare.com/service-specific-terms-application-services/)

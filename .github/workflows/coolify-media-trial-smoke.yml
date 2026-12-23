@@ -1,0 +1,45 @@
+name: Coolify media trial smoke
+
+on:
+  push:
+    branches:
+      - feature/coolify-media-stack-trial
+      - feature/authenticated-compose-service-recovery
+      - feature/mega-main-release-integration
+
+permissions:
+  contents: read
+
+jobs:
+  compose-smoke:
+    if: github.repository == 'toby-sym/streamspace' && (github.ref == 'refs/heads/feature/coolify-media-stack-trial' || github.ref == 'refs/heads/feature/authenticated-compose-service-recovery' || github.ref == 'refs/heads/feature/mega-main-release-integration')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out the exact topic revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Fetch the release Compose reference for comparison
+        run: git fetch --no-tags --depth=1 origin refs/heads/release:refs/remotes/origin/release
+
+      - name: Verify Compose and topology without pulling images
+        run: |
+          set -euo pipefail
+          docker compose version
+          python3 scripts/test_coolify_media_trial.py
+
+      - name: Check Docker storage headroom before image pulls
+        run: |
+          set -euo pipefail
+          root="$(docker info --format '{{.DockerRootDir}}')"
+          available_kib="$(df -Pk "$root" | awk 'END { print $4 }')"
+          required_kib=$((12 * 1024 * 1024))
+          printf 'Docker storage available: %s GiB; required: 12 GiB\n' "$(awk -v k="$available_kib" 'BEGIN { printf "%.1f", k / 1024 / 1024 }')"
+          test "$available_kib" -ge "$required_kib" || { echo 'Insufficient headroom; no image pull or build attempted.'; exit 1; }
+
+      - name: Start and isolate the optional media services
+        env:
+          STREAMSPACE_SMOKE_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: bash scripts/coolify-media-trial-smoke.sh

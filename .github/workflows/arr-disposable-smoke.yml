@@ -1,0 +1,36 @@
+name: Disposable Sonarr and Radarr API smoke
+
+on:
+  push:
+    branches:
+      - feature/arr-private-service-smoke
+      - feature/mega-main-release-integration
+
+permissions:
+  contents: read
+
+jobs:
+  private-api-smoke:
+    if: github.repository == 'toby-sym/streamspace' && (github.ref == 'refs/heads/feature/arr-private-service-smoke' || github.ref == 'refs/heads/feature/mega-main-release-integration')
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - name: Check out the exact topic branch revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Confirm runner storage before pulling images
+        run: |
+          set -eu
+          docker_root="$(docker info --format '{{.DockerRootDir}}')"
+          available_kib="$(sudo df -Pk "$docker_root" | awk 'END { print $4 }')"
+          required_kib=$((8 * 1024 * 1024))
+          printf 'Docker storage available: %s GiB; required: 8 GiB\n' "$(awk -v k="$available_kib" 'BEGIN { printf "%.1f", k / 1024 / 1024 }')"
+          test "$available_kib" -ge "$required_kib" || { echo 'Insufficient headroom; no Arr image pull attempted.'; exit 1; }
+      - name: Pull pinned Sonarr and Radarr images
+        run: |
+          set -eu
+          docker pull --platform linux/amd64 lscr.io/linuxserver/sonarr@sha256:cc6192b35a9e29b784f7ea5f5d0aed048efbecc31289283c502814c51cb56ec7
+          docker pull --platform linux/amd64 lscr.io/linuxserver/radarr@sha256:07d984c203ea7f124d7382cf8155b3a84737f2d7877447259c9d20b69702d994
+      - name: Run isolated authenticated API checks
+        run: python3 scripts/arr-disposable-smoke.py
