@@ -70,6 +70,9 @@ function createDisposableSeerrFetch(probeContainer: string): typeof fetch {
       (method === "POST" && url.pathname === "/api/v1/auth/local") ||
       (method === "GET" && url.pathname === "/api/v1/auth/me") ||
       (method === "GET" && url.pathname === "/api/v1/request") ||
+      (method === "GET" && url.pathname === "/api/v1/search" &&
+        url.searchParams.get("query") === "Streamspace Browser Disposable Fixture" &&
+        url.searchParams.get("page") === "1" && url.searchParams.size === 2) ||
       (method === "GET" && url.pathname === "/api/v1/movie/731578")
     )
     if (!allowed) throw new Error("Disposable Seerr browser adapter rejected an unapproved endpoint")
