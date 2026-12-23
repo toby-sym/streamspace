@@ -121,7 +121,7 @@ try {
     mismatch: input.grants[2]!.profileId,
     expired: input.grants[3]!.profileId,
     unlinked: randomUUID(),
-    noPermission: randomUUID(),
+    noPermission: input.linkCredentials?.[2]?.profileId ?? randomUUID(),
     browserFirst: randomUUID(),
     browserSecond: randomUUID(),
     outside: randomUUID(),
