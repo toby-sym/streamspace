@@ -1240,23 +1240,6 @@ try {
     }
     console.log("PASS: authenticated library returned the generic unavailable state during container loss and recovered after restart.")
 
-    await runWithInheritedOutput(
-      process.execPath,
-      [fileURLToPath(new URL("../../web/scripts/playback-browser-smoke.mjs", import.meta.url))],
-      {
-        ...process.env,
-        STREAMSPACE_PLAYBACK_SMOKE_JELLYFIN_BRIDGE: "1",
-        STREAMSPACE_PLAYBACK_SMOKE_JELLYFIN_BASE_URL: baseUrl,
-        STREAMSPACE_PLAYBACK_SMOKE_JELLYFIN_ITEM_ID: movieA.id.slice("jellyfin:".length),
-        STREAMSPACE_PLAYBACK_SMOKE_JELLYFIN_MEDIA_SOURCE_ID: mediaSourceId,
-        STREAMSPACE_PLAYBACK_SMOKE_JELLYFIN_ACCESS_TOKEN: profileA.token,
-        STREAMSPACE_PLAYBACK_SMOKE_PROGRESS_API_URL: progressApiUrl,
-        STREAMSPACE_PLAYBACK_SMOKE_PROGRESS_API_TOKEN: progressApiToken,
-        STREAMSPACE_PLAYBACK_SMOKE_PROFILE_ONE_ID: profileOneId,
-        STREAMSPACE_PLAYBACK_SMOKE_PROFILE_TWO_ID: profileTwoId,
-      },
-    )
-
     if (process.env.STREAMSPACE_PRIVATE_ROOT_APP_SMOKE === "1") {
       const sharedLibraryProfile = await createRestrictedUser("streamspace-root-app-profile-two", folderA)
       await runPrivateRootAppSmoke({
@@ -1272,19 +1255,36 @@ try {
         profileTwoGrant: { userId: sharedLibraryProfile.id, accessToken: sharedLibraryProfile.token },
         itemId: movieA.id.slice("jellyfin:".length),
       })
-    }
+    } else {
+      await runWithInheritedOutput(
+        process.execPath,
+        [fileURLToPath(new URL("../../web/scripts/playback-browser-smoke.mjs", import.meta.url))],
+        {
+          ...process.env,
+          STREAMSPACE_PLAYBACK_SMOKE_JELLYFIN_BRIDGE: "1",
+          STREAMSPACE_PLAYBACK_SMOKE_JELLYFIN_BASE_URL: baseUrl,
+          STREAMSPACE_PLAYBACK_SMOKE_JELLYFIN_ITEM_ID: movieA.id.slice("jellyfin:".length),
+          STREAMSPACE_PLAYBACK_SMOKE_JELLYFIN_MEDIA_SOURCE_ID: mediaSourceId,
+          STREAMSPACE_PLAYBACK_SMOKE_JELLYFIN_ACCESS_TOKEN: profileA.token,
+          STREAMSPACE_PLAYBACK_SMOKE_PROGRESS_API_URL: progressApiUrl,
+          STREAMSPACE_PLAYBACK_SMOKE_PROGRESS_API_TOKEN: progressApiToken,
+          STREAMSPACE_PLAYBACK_SMOKE_PROFILE_ONE_ID: profileOneId,
+          STREAMSPACE_PLAYBACK_SMOKE_PROFILE_TWO_ID: profileTwoId,
+        },
+      )
 
-    const savedProgress = await progressDatabase.db.select().from(watchProgress)
-    const firstProfilePosition = savedProgress.find((row) => row.profileId === profileOneId && row.videoId === "local-playback-smoke-episode")?.positionMs
-    const secondProfilePosition = savedProgress.find((row) => row.profileId === profileTwoId && row.videoId === "local-playback-smoke-episode")?.positionMs
-    if (
-      firstProfilePosition === undefined || firstProfilePosition < 7_000 || firstProfilePosition > 10_000 ||
-      secondProfilePosition === undefined || secondProfilePosition < 16_000 || secondProfilePosition > 20_000 ||
-      secondProfilePosition - firstProfilePosition < 5_000
-    ) {
-      throw new Error("PostgreSQL did not retain distinct browser playback positions for both disposable profiles")
+      const savedProgress = await progressDatabase.db.select().from(watchProgress)
+      const firstProfilePosition = savedProgress.find((row) => row.profileId === profileOneId && row.videoId === "local-playback-smoke-episode")?.positionMs
+      const secondProfilePosition = savedProgress.find((row) => row.profileId === profileTwoId && row.videoId === "local-playback-smoke-episode")?.positionMs
+      if (
+        firstProfilePosition === undefined || firstProfilePosition < 7_000 || firstProfilePosition > 10_000 ||
+        secondProfilePosition === undefined || secondProfilePosition < 16_000 || secondProfilePosition > 20_000 ||
+        secondProfilePosition - firstProfilePosition < 5_000
+      ) {
+        throw new Error("PostgreSQL did not retain distinct browser playback positions for both disposable profiles")
+      }
+      console.log(`PASS PostgreSQL resume: two authorized fixture profiles retained separate checkpoints (${Math.round(firstProfilePosition / 1000)}s and ${Math.round(secondProfilePosition / 1000)}s) after browser reload.`)
     }
-    console.log(`PASS PostgreSQL resume: two authorized fixture profiles retained separate checkpoints (${Math.round(firstProfilePosition / 1000)}s and ${Math.round(secondProfilePosition / 1000)}s) after browser reload.`)
   }
 } finally {
   await cleanup()
