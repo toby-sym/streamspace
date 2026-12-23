@@ -389,13 +389,21 @@ async function testPrivateRootApp(port) {
     console.log("PASS root app sign-in: real Streamspace entry accepted the disposable Better Auth account.")
     seerrCheckpoint("root-sign-in-complete")
 
+    await page.waitFor(
+      "Boolean(document.querySelector('[aria-label^=\"Switch profile, current profile\"]'))",
+      "the authenticated app's active profile switcher",
+      20_000,
+    )
+    seerrCheckpoint("root-profile-switcher-ready")
     const initialProfile = await page.evaluate("document.querySelector('[aria-label^=\"Switch profile, current profile\"]')?.getAttribute('aria-label')")
     const profileOneName = "Fixture Profile"
     const profileTwoName = "Fixture Profile Two"
     if (initialProfile !== `Switch profile, current profile ${profileOneName}`) {
       const currentName = String(initialProfile ?? "").replace("Switch profile, current profile ", "")
       if (!currentName) throw new Error("The authenticated app did not expose its active profile.")
+      seerrCheckpoint("root-profile-switch-start")
       await selectProfile(page, currentName, profileOneName)
+      seerrCheckpoint("root-profile-switch-complete")
     }
     if (process.env.STREAMSPACE_AUTH_BROWSER_SEERR_MODE === "live") {
       console.log("SAFE SEERR BROWSER CHECKPOINT: root-profile-ready")
