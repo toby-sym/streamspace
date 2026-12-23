@@ -37,12 +37,12 @@ jobs:
           node-version: 22
           cache: pnpm
       - name: Set up Rust for the real built-app browser check
-        if: github.ref == 'refs/heads/feature/seerr-profile-link-flow' || github.ref == 'refs/heads/feature/seerr-season-import-flow' || github.ref == 'refs/heads/feature/seerr-arr-import-proof'
+        if: github.ref == 'refs/heads/feature/seerr-profile-link-flow' || github.ref == 'refs/heads/feature/seerr-season-import-flow' || github.ref == 'refs/heads/feature/seerr-arr-import-proof' || github.ref == 'refs/heads/feature/streamspace-main-release-trial'
         uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
         with:
           targets: wasm32-unknown-unknown
       - name: Install wasm-pack for the real built-app browser check
-        if: github.ref == 'refs/heads/feature/seerr-profile-link-flow' || github.ref == 'refs/heads/feature/seerr-season-import-flow' || github.ref == 'refs/heads/feature/seerr-arr-import-proof'
+        if: github.ref == 'refs/heads/feature/seerr-profile-link-flow' || github.ref == 'refs/heads/feature/seerr-season-import-flow' || github.ref == 'refs/heads/feature/seerr-arr-import-proof' || github.ref == 'refs/heads/feature/streamspace-main-release-trial'
         uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
         with:
           tool: wasm-pack
@@ -56,9 +56,9 @@ jobs:
           test "$available_kib" -ge "$required_kib" || { echo 'Insufficient headroom; service image pulls were skipped.'; exit 1; }
       - name: Install locked server test dependencies
         env:
-          VITE_STREAMSPACE_PRIVATE_JELLYFIN_PLAYBACK: ${{ github.ref == 'refs/heads/feature/seerr-arr-import-proof' && 'true' || '' }}
+          VITE_STREAMSPACE_PRIVATE_JELLYFIN_PLAYBACK: ${{ (github.ref == 'refs/heads/feature/seerr-arr-import-proof' || github.ref == 'refs/heads/feature/streamspace-main-release-trial') && 'true' || '' }}
         run: |
-          if [[ "$GITHUB_REF" == 'refs/heads/feature/seerr-profile-link-flow' || "$GITHUB_REF" == 'refs/heads/feature/seerr-season-import-flow' || "$GITHUB_REF" == 'refs/heads/feature/seerr-arr-import-proof' ]]; then
+          if [[ "$GITHUB_REF" == 'refs/heads/feature/seerr-profile-link-flow' || "$GITHUB_REF" == 'refs/heads/feature/seerr-season-import-flow' || "$GITHUB_REF" == 'refs/heads/feature/seerr-arr-import-proof' || "$GITHUB_REF" == 'refs/heads/feature/streamspace-main-release-trial' ]]; then
             pnpm install --frozen-lockfile
             pnpm core:build
             pnpm --filter @conduit/web build
@@ -66,7 +66,7 @@ jobs:
             pnpm install --filter @conduit/server... --frozen-lockfile
           fi
       - name: Install the generated media tool for the import proof
-        if: github.ref == 'refs/heads/feature/seerr-arr-import-proof'
+        if: github.ref == 'refs/heads/feature/seerr-arr-import-proof' || github.ref == 'refs/heads/feature/streamspace-main-release-trial'
         run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ffmpeg
       - name: Check runner storage after dependency installation
         run: |
@@ -95,7 +95,7 @@ jobs:
           }
           pull_pinned_image jellyfin/jellyfin@sha256:aefb67e6a7ff1debdd154a78a7bbb780fd0c873d8639210a7f6a2016ad2b35db
           pull_pinned_image ghcr.io/seerr-team/seerr@sha256:aadee014b40e28cf9aa4928bc9d1183a6eb08f8c44d543cddc9efdcb16549be2
-          if [[ "$GITHUB_REF" == 'refs/heads/feature/seerr-arr-import-proof' ]]; then
+          if [[ "$GITHUB_REF" == 'refs/heads/feature/seerr-arr-import-proof' || "$GITHUB_REF" == 'refs/heads/feature/streamspace-main-release-trial' ]]; then
             pull_pinned_image docker.io/jellyfin/jellyfin:12.4@sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771
             pull_pinned_image lscr.io/linuxserver/sonarr@sha256:cc6192b35a9e29b784f7ea5f5d0aed048efbecc31289283c502814c51cb56ec7
             pull_pinned_image lscr.io/linuxserver/radarr@sha256:07d984c203ea7f124d7382cf8155b3a84737f2d7877447259c9d20b69702d994
@@ -108,14 +108,14 @@ jobs:
           STREAMSPACE_SEERR_ROUTE_ONLY: '1'
           STREAMSPACE_SEERR_PERSISTED_READ_ONLY: '1'
           STREAMSPACE_SEERR_LOCAL_METADATA_WRITE_SMOKE: '1'
-          STREAMSPACE_SEERR_BUILT_APP_BROWSER_SMOKE: ${{ (github.ref == 'refs/heads/feature/seerr-season-import-flow' || github.ref == 'refs/heads/feature/seerr-arr-import-proof') && '1' || '0' }}
-          STREAMSPACE_SEERR_ARR_IMPORT_SMOKE: ${{ github.ref == 'refs/heads/feature/seerr-arr-import-proof' && '1' || '0' }}
+          STREAMSPACE_SEERR_BUILT_APP_BROWSER_SMOKE: ${{ (github.ref == 'refs/heads/feature/seerr-season-import-flow' || github.ref == 'refs/heads/feature/seerr-arr-import-proof' || github.ref == 'refs/heads/feature/streamspace-main-release-trial') && '1' || '0' }}
+          STREAMSPACE_SEERR_ARR_IMPORT_SMOKE: ${{ (github.ref == 'refs/heads/feature/seerr-arr-import-proof' || github.ref == 'refs/heads/feature/streamspace-main-release-trial') && '1' || '0' }}
           STREAMSPACE_SEERR_IMPORTED_FIXTURE_OUTPUT: ${{ runner.temp }}/streamspace-arr-imported-fixture.mp4
           STREAMSPACE_SEERR_BROWSER_PROFILE_ONE_ID: c5ac9413-92dc-44de-9d18-a2c2730c7d91
           STREAMSPACE_SEERR_BROWSER_PROFILE_TWO_ID: 35ecad76-75df-4a29-8d36-5e901db98fb2
         run: |
           python3 scripts/seerr-disposable-auth-smoke.py
-          if [[ "$GITHUB_REF" == 'refs/heads/feature/seerr-arr-import-proof' ]]; then
+          if [[ "$GITHUB_REF" == 'refs/heads/feature/seerr-arr-import-proof' || "$GITHUB_REF" == 'refs/heads/feature/streamspace-main-release-trial' ]]; then
             STREAMSPACE_PRIVATE_ROOT_APP_SMOKE=1 \
             STREAMSPACE_JELLYFIN_BROWSER_SMOKE=1 \
             JELLYFIN_SMOKE_IMPORTED_FIXTURE_PATH="$RUNNER_TEMP/streamspace-arr-imported-fixture.mp4" \
