@@ -62,7 +62,7 @@ wait_postgres() {
 start_app() {
   local name="$1"
   local image="$2"
-  docker run --rm --detach \
+  docker run --detach \
     --name "$name" \
     --network "$network" \
     --env "DATABASE_URL=postgresql://conduit:${database_password}@postgres:5432/conduit" \
@@ -89,6 +89,12 @@ start_app() {
     sleep 2
   done
   echo "A disposable Streamspace server failed its local health check." >&2
+  docker inspect --format 'Disposable server state: {{.State.Status}} (exit {{.State.ExitCode}})' "$name" >&2 || true
+  docker logs --tail 40 "$name" 2>&1 \
+    | sed -E \
+        -e 's#(postgres(ql)?://[^:/@]+:)[^@]+@#\1[redacted]@#g' \
+        -e 's#(BETTER_AUTH_SECRET|ADDON_ENCRYPTION_KEY|CONDUIT_BOOTSTRAP_TOKEN|POSTGRES_PASSWORD)[=:][^[:space:]]+#\1=[redacted]#g' \
+    | tail -n 40 >&2
   return 1
 }
 
