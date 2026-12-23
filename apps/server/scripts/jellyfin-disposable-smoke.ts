@@ -428,22 +428,24 @@ try {
     }
     console.log("PASS: authenticated library returned the generic unavailable state during container loss and recovered after restart.")
 
-    await runWithInheritedOutput(
-      process.execPath,
-      [fileURLToPath(new URL("../../web/scripts/playback-browser-smoke.mjs", import.meta.url))],
-      {
-        ...process.env,
-        STREAMSPACE_PLAYBACK_SMOKE_JELLYFIN_BRIDGE: "1",
-        STREAMSPACE_PLAYBACK_SMOKE_JELLYFIN_BASE_URL: baseUrl,
-        STREAMSPACE_PLAYBACK_SMOKE_JELLYFIN_ITEM_ID: movieA.id.slice("jellyfin:".length),
-        STREAMSPACE_PLAYBACK_SMOKE_JELLYFIN_MEDIA_SOURCE_ID: mediaSourceId,
-        STREAMSPACE_PLAYBACK_SMOKE_JELLYFIN_ACCESS_TOKEN: profileA.token,
-        STREAMSPACE_PLAYBACK_SMOKE_PROGRESS_API_URL: progressApiUrl,
-        STREAMSPACE_PLAYBACK_SMOKE_PROGRESS_API_TOKEN: progressApiToken,
-        STREAMSPACE_PLAYBACK_SMOKE_PROFILE_ONE_ID: profileOneId,
-        STREAMSPACE_PLAYBACK_SMOKE_PROFILE_TWO_ID: profileTwoId,
-      },
-    )
+    if (process.env.STREAMSPACE_PRIVATE_ROOT_APP_SMOKE !== "1") {
+      await runWithInheritedOutput(
+        process.execPath,
+        [fileURLToPath(new URL("../../web/scripts/playback-browser-smoke.mjs", import.meta.url))],
+        {
+          ...process.env,
+          STREAMSPACE_PLAYBACK_SMOKE_JELLYFIN_BRIDGE: "1",
+          STREAMSPACE_PLAYBACK_SMOKE_JELLYFIN_BASE_URL: baseUrl,
+          STREAMSPACE_PLAYBACK_SMOKE_JELLYFIN_ITEM_ID: movieA.id.slice("jellyfin:".length),
+          STREAMSPACE_PLAYBACK_SMOKE_JELLYFIN_MEDIA_SOURCE_ID: mediaSourceId,
+          STREAMSPACE_PLAYBACK_SMOKE_JELLYFIN_ACCESS_TOKEN: profileA.token,
+          STREAMSPACE_PLAYBACK_SMOKE_PROGRESS_API_URL: progressApiUrl,
+          STREAMSPACE_PLAYBACK_SMOKE_PROGRESS_API_TOKEN: progressApiToken,
+          STREAMSPACE_PLAYBACK_SMOKE_PROFILE_ONE_ID: profileOneId,
+          STREAMSPACE_PLAYBACK_SMOKE_PROFILE_TWO_ID: profileTwoId,
+        },
+      )
+    }
 
     // Exercise the ordinary production-built Streamspace root instead of only
     // the focused fixture page. Profile B receives a distinct restricted
