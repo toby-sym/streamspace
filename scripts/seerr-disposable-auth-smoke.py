@@ -645,6 +645,7 @@ https.createServer({cert:fs.readFileSync('/run/metadata/server.pem'),key:fs.read
 def start_arr_service(
     service: dict[str, Any], container: str, root: Path, network: str,
     metadata_cert: Path | None = None,
+    metadata_ip: str | None = None,
 ) -> tuple[str, Path, Path]:
     config_dir = root / service["slug"] / "config"
     library_dir = root / service["slug"] / "library"
@@ -667,6 +668,7 @@ def start_arr_service(
         f"PGID={os.getgid()}",
         "--env",
         "TZ=Etc/UTC",
+        *(["--add-host", f"api.themoviedb.org:{metadata_ip}"] if metadata_ip else []),
         *(
             [
                 "--env",
@@ -1033,6 +1035,7 @@ def main() -> None:
                     root,
                     internal,
                     metadata_cert if local_metadata_write else None,
+                    container_ip(probe, internal) if local_metadata_write else None,
                 )
                 wait_for_arr(probe, arr_url, service["name"])
                 docker("stop", container)
@@ -1345,7 +1348,7 @@ def main() -> None:
             )
     except Exception:
         print(f"Sanitized Seerr smoke stopped at stage: {stage}")
-        for container in (seerr, probe):
+        for container in containers:
             if container in containers:
                 sanitized_startup_diagnostics(container)
         if local_metadata_write and metadata_log and metadata_log.exists():
