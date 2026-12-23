@@ -1321,6 +1321,7 @@ def main() -> None:
             playback_env = {
                 **os.environ,
                 "STREAMSPACE_PRIVATE_ROOT_APP_SMOKE": "1",
+                "STREAMSPACE_JELLYFIN_BROWSER_SMOKE": "1",
                 "JELLYFIN_SMOKE_IMPORTED_FIXTURE_PATH": output,
                 "JELLYFIN_SMOKE_IMPORTED_TITLE": "Streamspace Browser Disposable Fixture",
                 "JELLYFIN_SMOKE_PROFILE_ONE_ID": profile_one_id,
