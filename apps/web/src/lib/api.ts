@@ -142,7 +142,7 @@ export interface PlayerArtwork {
 }
 
 export type SeerrRequestPreview =
-  | { state: "profile-unlinked" }
+  | { state: "profile-unlinked" | "session-expired" | "session-unavailable" | "no-request-permission" }
   | {
       state: "ready"
       items: Array<{
@@ -157,7 +157,7 @@ export type SeerrRequestPreview =
       }>
       hasMore: boolean
       /** Test-only opt-in; the normal server adapter does not advertise write mode. */
-      submissionMode?: "mock"
+      submissionMode?: "mock" | "live"
     }
 
 export type SeerrOwnRequestList =
@@ -172,7 +172,21 @@ export interface SeerrConnectionReadiness {
     | "no-request-permission"
     | "ready-for-read"
   canUnlink: boolean
+  canLink?: boolean
 }
+
+export type SeerrSessionLinkResult =
+  | { state: "linked" }
+  | { state: "invalid-credentials" }
+  | { state: "not-authorized" }
+  | { state: "session-unavailable" }
+
+export type SeerrRequestSubmissionResult =
+  | { state: "submitted" }
+  | { state: "duplicate" }
+  | { state: "provider-rejected" }
+  | { state: "outcome-unknown" }
+  | { state: "disabled" | "profile-unlinked" | "session-unavailable" | "profile-session-mismatch" | "not-authorized" }
 
 export interface SeerrMockRequestResult {
   state: "queued"

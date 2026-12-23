@@ -23,9 +23,8 @@ interface Grant {
 
 /**
  * Exercise the real built root app and production server routes in a disposable
- * two-listener composition. Both HTTPS entrypoints bind loopback only. The
- * private edge serves the same built root app and proxies /private/jellyfin to
- * the separate private API listener; the public edge never forwards that path.
+ * loopback HTTPS composition. Jellyfin playback uses distinct public/private
+ * listeners; a Seerr-only run exercises the ordinary built app and API routes.
  */
 export async function runPrivateRootAppSmoke(input: {
   db: Database
@@ -34,11 +33,18 @@ export async function runPrivateRootAppSmoke(input: {
   profileTwoId: string
   ownerId: string
   email: string
-  jellyfinOrigin: string
-  jellyfinLibraryId: string
-  profileOneGrant: Grant
-  profileTwoGrant: Grant
-  itemId: string
+  jellyfin?: {
+    origin: string
+    libraryId: string
+    profileOneGrant: Grant
+    profileTwoGrant: Grant
+    itemId: string
+  }
+  seerr?: {
+    url: string
+    profileOne: { email: string; password: string }
+    profileTwo: { email: string; password: string }
+  }
 }): Promise<void> {
   const repositoryRoot = fileURLToPath(new URL("../../..", import.meta.url))
   const webDirectory = resolve(join(repositoryRoot, "apps/web/dist"))
@@ -75,20 +81,21 @@ export async function runPrivateRootAppSmoke(input: {
     port: apiPort,
     bootstrapMode: "manual",
     trustProxy: false,
-    jellyfin: {
-      url: input.jellyfinOrigin,
-      libraryId: input.jellyfinLibraryId,
+    ...(input.jellyfin ? { jellyfin: {
+      url: input.jellyfin.origin,
+      libraryId: input.jellyfin.libraryId,
       profileGrants: {
-        [input.profileOneId]: input.profileOneGrant,
-        [input.profileTwoId]: input.profileTwoGrant,
+        [input.profileOneId]: input.jellyfin.profileOneGrant,
+        [input.profileTwoId]: input.jellyfin.profileTwoGrant,
       },
       allowPrivateComposeHttp: false,
-    },
+    } } : {}),
+    ...(input.seerr ? { seerr: { url: input.seerr.url, allowPrivateComposeHttp: false } } : {}),
   }
 
   const app = await buildApp(config, input.db)
   let privateApp: Awaited<ReturnType<typeof buildPrivateJellyfinApp>> = null
-  const seerrFixture = createSeerrBrowserFixture(input.db, apiPort, input.profileOneId, input.profileTwoId)
+  const seerrFixture = input.seerr ? undefined : createSeerrBrowserFixture(input.db, apiPort, input.profileOneId, input.profileTwoId)
   const env = {
     STREAMSPACE_PRIVATE_INGRESS_HOST: "127.0.0.1",
     STREAMSPACE_PRIVATE_INGRESS_PORT: String(privateIngressPort),
@@ -96,12 +103,18 @@ export async function runPrivateRootAppSmoke(input: {
   const edges: ReturnType<typeof createHttpsServer>[] = []
   try {
     await app.listen({ host: "127.0.0.1", port: apiPort })
-    privateApp = await buildPrivateJellyfinApp(config, input.db, env)
-    if (!privateApp) throw new Error("The explicitly enabled disposable private listener did not start")
+    if (input.jellyfin) {
+      privateApp = await buildPrivateJellyfinApp(config, input.db, env)
+      if (!privateApp) throw new Error("The explicitly enabled disposable private listener did not start")
+    }
 
     const privateEdge = createHttpsServer({ key, cert }, (request, response) => {
       if (request.url?.startsWith("/private/jellyfin/")) {
-        proxy(request, response, privateIngressPort)
+        if (input.jellyfin) proxy(request, response, privateIngressPort)
+        else {
+          response.writeHead(404, { "cache-control": "no-store" })
+          response.end("Not found")
+        }
         return
       }
       handleBuiltApp(request, response, apiPort, webDirectory, seerrFixture)
@@ -125,19 +138,21 @@ export async function runPrivateRootAppSmoke(input: {
     if (publicRoot.status !== 200 || !publicRoot.body.includes("Streamspace")) {
       throw new Error("The ordinary public entry did not serve the built Streamspace root app")
     }
-    const spoofedPublic = await requestLocalHttps(
-      `${publicOrigin}/private/jellyfin/${input.profileOneId}/${encodeURIComponent(input.itemId)}`,
-      {
-        range: "bytes=0-31",
-        host: `127.0.0.1:${publicEdgePort}`,
-        "x-forwarded-host": `127.0.0.1:${privateEdgePort}`,
-        "x-forwarded-proto": "https",
-      },
-    )
-    if (spoofedPublic.status !== 404) {
-      throw new Error(`Public entry exposed the private media route despite spoofed forwarding headers (HTTP ${spoofedPublic.status})`)
+    if (input.jellyfin) {
+      const spoofedPublic = await requestLocalHttps(
+        `${publicOrigin}/private/jellyfin/${input.profileOneId}/${encodeURIComponent(input.jellyfin.itemId)}`,
+        {
+          range: "bytes=0-31",
+          host: `127.0.0.1:${publicEdgePort}`,
+          "x-forwarded-host": `127.0.0.1:${privateEdgePort}`,
+          "x-forwarded-proto": "https",
+        },
+      )
+      if (spoofedPublic.status !== 404) {
+        throw new Error(`Public entry exposed the private media route despite spoofed forwarding headers (HTTP ${spoofedPublic.status})`)
+      }
+      console.log("PASS: public HTTPS root served the built Streamspace app; its private media route returned 404 even with forged forwarding headers.")
     }
-    console.log("PASS: public HTTPS root served the built Streamspace app; its private media route returned 404 even with forged forwarding headers.")
 
     await runBrowserSmoke(privateOrigin, {
       STREAMSPACE_AUTH_BROWSER_ORIGIN: privateOrigin,
@@ -146,9 +161,16 @@ export async function runPrivateRootAppSmoke(input: {
       STREAMSPACE_AUTH_BROWSER_PASSWORD: password,
       STREAMSPACE_AUTH_BROWSER_PROFILE_ID: input.profileOneId,
       STREAMSPACE_AUTH_BROWSER_SECOND_PROFILE_ID: input.profileTwoId,
-      STREAMSPACE_AUTH_BROWSER_ITEM_ID: input.itemId,
+      ...(input.jellyfin ? { STREAMSPACE_AUTH_BROWSER_ITEM_ID: input.jellyfin.itemId } : {}),
       STREAMSPACE_AUTH_BROWSER_USE_ROOT_APP: "1",
-      STREAMSPACE_AUTH_BROWSER_SEERR_FIXTURE: "1",
+      ...(input.seerr ? {
+        STREAMSPACE_AUTH_BROWSER_SEERR_MODE: "live",
+        STREAMSPACE_AUTH_BROWSER_SEERR_PROFILE_ONE_EMAIL: input.seerr.profileOne.email,
+        STREAMSPACE_AUTH_BROWSER_SEERR_PROFILE_ONE_PASSWORD: input.seerr.profileOne.password,
+        STREAMSPACE_AUTH_BROWSER_SEERR_PROFILE_TWO_EMAIL: input.seerr.profileTwo.email,
+        STREAMSPACE_AUTH_BROWSER_SEERR_PROFILE_TWO_PASSWORD: input.seerr.profileTwo.password,
+        STREAMSPACE_AUTH_BROWSER_SEERR_ONLY: input.jellyfin ? "0" : "1",
+      } : { STREAMSPACE_AUTH_BROWSER_SEERR_FIXTURE: "1" }),
     })
   } finally {
     for (const edge of edges) await closeServer(edge)

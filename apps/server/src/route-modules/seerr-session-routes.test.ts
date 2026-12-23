@@ -131,8 +131,8 @@ describe("experimental Seerr session request route", () => {
 
     const statusA = await app.inject({ url: `/v1/profiles/${profileId}/seerr/connection` })
     const statusB = await app.inject({ url: `/v1/profiles/${secondProfileId}/seerr/connection` })
-    expect(statusA.json()).toEqual({ state: "ready-for-read", canUnlink: true })
-    expect(statusB.json()).toEqual({ state: "no-request-permission", canUnlink: true })
+    expect(statusA.json()).toEqual({ state: "ready-for-read", canUnlink: true, canLink: false })
+    expect(statusB.json()).toEqual({ state: "no-request-permission", canUnlink: true, canLink: false })
     expect(statusA.body).not.toContain(sessionCookie)
     expect(statusA.body).not.toContain(mappedSeerrUserId)
 
@@ -141,13 +141,13 @@ describe("experimental Seerr session request route", () => {
       url: `/v1/profiles/${profileId}/seerr/connection`,
     })
     expect(unlinkedA.statusCode).toBe(200)
-    expect(unlinkedA.json()).toEqual({ state: "profile-unlinked", canUnlink: false })
+    expect(unlinkedA.json()).toEqual({ state: "profile-unlinked", canUnlink: false, canLink: false })
     expect(unlinkProfile).toHaveBeenCalledExactlyOnceWith(profileId)
 
     const statusAfterUnlinkA = await app.inject({ url: `/v1/profiles/${profileId}/seerr/connection` })
     const statusAfterUnlinkB = await app.inject({ url: `/v1/profiles/${secondProfileId}/seerr/connection` })
-    expect(statusAfterUnlinkA.json()).toEqual({ state: "profile-unlinked", canUnlink: false })
-    expect(statusAfterUnlinkB.json()).toEqual({ state: "no-request-permission", canUnlink: true })
+    expect(statusAfterUnlinkA.json()).toEqual({ state: "profile-unlinked", canUnlink: false, canLink: false })
+    expect(statusAfterUnlinkB.json()).toEqual({ state: "no-request-permission", canUnlink: true, canLink: false })
 
     allowed.mockResolvedValueOnce(false)
     const deniedUnlinkB = await app.inject({
@@ -157,6 +157,59 @@ describe("experimental Seerr session request route", () => {
     expect(deniedUnlinkB.statusCode).toBe(403)
     expect(unlinkProfile).toHaveBeenCalledOnce()
     expect(unlinkProfile).toHaveBeenCalledWith(profileId)
+  })
+
+  it("links only an owned profile and returns no Seerr credentials or identity", async () => {
+    const linkProfile = vi.fn(async () => ({ state: "linked" as const }))
+    const client = new SeerrSessionReadClient("https://seerr.example.test", async () => null)
+    const app = Fastify()
+    await app.register(sensible)
+    registerSeerrSessionRoutes(app, {
+      auth: {} as Auth,
+      db: {} as Database,
+      seerrSessionRead: client,
+      seerrSessionLink: { linkProfile } as unknown as RouteContext["seerrSessionLink"],
+    } as RouteContext)
+    apps.push(app)
+
+    const response = await app.inject({
+      method: "POST",
+      url: `/v1/profiles/${profileId}/seerr/connection`,
+      payload: { email: "profile@example.test", password: "synthetic-password" },
+    })
+    expect(response.statusCode).toBe(200)
+    expect(response.json()).toEqual({ state: "linked" })
+    expect(linkProfile).toHaveBeenCalledExactlyOnceWith(profileId, "profile@example.test", "synthetic-password")
+    expect(response.body).not.toContain("synthetic-password")
+    expect(response.body).not.toContain(sessionCookie)
+    expect(response.body).not.toContain(mappedSeerrUserId)
+
+    allowed.mockResolvedValueOnce(false)
+    const denied = await app.inject({
+      method: "POST",
+      url: `/v1/profiles/${secondProfileId}/seerr/connection`,
+      payload: { email: "profile@example.test", password: "synthetic-password" },
+    })
+    expect(denied.statusCode).toBe(403)
+    expect(linkProfile).toHaveBeenCalledOnce()
+  })
+
+  it("does not expose a link route when no explicit server linker is supplied", async () => {
+    const app = Fastify()
+    await app.register(sensible)
+    registerSeerrSessionRoutes(app, {
+      auth: {} as Auth,
+      db: {} as Database,
+      seerrSessionRead: new SeerrSessionReadClient("https://seerr.example.test", async () => null),
+    } as RouteContext)
+    apps.push(app)
+    const response = await app.inject({
+      method: "POST",
+      url: `/v1/profiles/${profileId}/seerr/connection`,
+      payload: { email: "profile@example.test", password: "synthetic-password" },
+    })
+    expect(response.statusCode).toBe(404)
+    expect(response.body).not.toContain("synthetic-password")
   })
 
   it("keeps the experimental route absent unless a server-side reader is injected", async () => {

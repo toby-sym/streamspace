@@ -11,6 +11,10 @@ import { createIntegrationSync } from "./integrations/service.js"
 import { JellyfinLibraryAdapter } from "./jellyfin/library.js"
 import { loadRuntimeAuthSettings } from "./instance-auth.js"
 import { registerRoutes } from "./routes.js"
+import { SeerrProfileSessionStore } from "./seerr/session-store.js"
+import { SeerrSessionReadClient } from "./seerr/session-client.js"
+import { SeerrSessionLinkClient } from "./seerr/session-link-client.js"
+import { SeerrSessionRequestBoundary } from "./seerr/request-boundary.js"
 
 export async function buildApp(config: Config, db: Database) {
   const app = Fastify({ logger: true, trustProxy: config.trustProxy })
@@ -18,6 +22,12 @@ export async function buildApp(config: Config, db: Database) {
     app.log.warn(
       { integration: "jellyfin", setupIssue: config.jellyfinSetupIssue },
       "Optional Jellyfin integration disabled because its configuration is incomplete or invalid",
+    )
+  }
+  if (config.seerrSetupIssue) {
+    app.log.warn(
+      { integration: "seerr", setupIssue: config.seerrSetupIssue },
+      "Optional Seerr request integration is disabled because its configuration is incomplete or invalid",
     )
   }
   const authSettings = await loadRuntimeAuthSettings(db, config)
@@ -102,6 +112,25 @@ export async function buildApp(config: Config, db: Database) {
         config.jellyfin.allowPrivateComposeHttp,
       )
     : undefined
+  const seerrSessionStore = config.seerr
+    ? new SeerrProfileSessionStore(db, config.addonEncryptionKey, { enabled: true })
+    : undefined
+  const seerrResolver = seerrSessionStore?.createResolver()
+  const seerrSessionRead = config.seerr && seerrResolver
+    ? new SeerrSessionReadClient(config.seerr.url, seerrResolver, fetch, config.seerr.allowPrivateComposeHttp)
+    : undefined
+  const seerrSessionLink = config.seerr && seerrSessionStore
+    ? new SeerrSessionLinkClient(config.seerr.url, seerrSessionStore, fetch, undefined, config.seerr.allowPrivateComposeHttp)
+    : undefined
+  const seerrRequest = config.seerr && seerrResolver
+    ? new SeerrSessionRequestBoundary(
+        config.seerr.url,
+        seerrResolver,
+        true,
+        fetch,
+        config.seerr.allowPrivateComposeHttp,
+      )
+    : undefined
   // Background pulls only run in a listening server, not in injected tests.
   app.addHook("onListen", async () => integrations.start())
   app.addHook("onClose", async () => integrations.stop())
@@ -113,6 +142,9 @@ export async function buildApp(config: Config, db: Database) {
     db,
     integrations,
     ...(jellyfin ? { jellyfin } : {}),
+    ...(seerrSessionRead ? { seerrSessionRead } : {}),
+    ...(seerrSessionLink ? { seerrSessionLink } : {}),
+    ...(seerrRequest ? { seerrRequest } : {}),
   })
   return app
 }

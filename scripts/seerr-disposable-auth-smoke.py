@@ -343,7 +343,7 @@ def create_local_user(
     email: str,
     username: str,
     permissions: int,
-) -> tuple[int, str]:
+) -> tuple[int, str, str]:
     password = secrets.token_urlsafe(24)
     user = api_cookie(
         seerr_url,
@@ -374,7 +374,7 @@ def create_local_user(
     )
     if status != 200 or not isinstance(signed_in, dict) or signed_in.get("id") != user["id"]:
         raise RuntimeError("Disposable Seerr local user sign-in failed")
-    return user["id"], session_cookie(set_cookies)
+    return user["id"], session_cookie(set_cookies), password
 
 
 def read_requests_for_profile(
@@ -422,6 +422,8 @@ def run_session_route_smoke(
     probe_container: str,
     profile_grants: list[dict[str, str]],
     request_fixture_media_id: int | None = None,
+    link_credentials: list[dict[str, str]] | None = None,
+    browser_credentials: list[dict[str, str]] | None = None,
 ) -> None:
     payload = json.dumps({
         "baseUrl": base_url,
@@ -429,6 +431,8 @@ def run_session_route_smoke(
         "probeContainer": probe_container,
         "grants": profile_grants,
         **({"requestFixtureMediaId": request_fixture_media_id} if request_fixture_media_id is not None else {}),
+        **({"linkCredentials": link_credentials} if link_credentials is not None else {}),
+        **({"browserCredentials": browser_credentials} if browser_credentials is not None else {}),
     })
     result = subprocess.run(
         [
@@ -494,6 +498,10 @@ const fs=require('node:fs');const https=require('node:https');
 https.createServer({cert:fs.readFileSync('/run/metadata/server.pem'),key:fs.readFileSync('/run/metadata/server.key')},(req,res)=>{
  const pathname=new URL(req.url||'/', 'https://api.themoviedb.org').pathname;
  fs.appendFileSync('/run/metadata/requests.log',`${req.method} ${pathname}\n`,{mode:0o600});
+ if(req.method==='GET'&&/^\/3\/search\/(multi|movie)$/.test(pathname)){
+  res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});
+  res.end(JSON.stringify({page:1,results:[{id:731577,media_type:'movie',title:'Streamspace Disposable Fixture',overview:'Locally generated request-smoke metadata.',release_date:'2026-01-01',adult:false,poster_path:null,backdrop_path:null,genre_ids:[],original_language:'en',popularity:0,vote_average:0,vote_count:0}],total_pages:1,total_results:1}));
+ } else
  if(req.method==='GET'&&pathname==='/3/movie/731577'){
   res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});
   res.end(JSON.stringify({id:731577,adult:false,title:'Streamspace Disposable Fixture',original_title:'Streamspace Disposable Fixture',overview:'Locally generated request-smoke metadata.',release_date:'2026-01-01',poster_path:null,backdrop_path:null,genres:[],original_language:'en',popularity:0,budget:0,production_companies:[],production_countries:[],release_dates:{results:[]},revenue:0,spoken_languages:[],status:'Released',video:false,vote_average:0,vote_count:0,credits:{cast:[],crew:[]},external_ids:{tvdb_id:null,imdb_id:null,facebook_id:null,freebase_id:null,freebase_mid:null,instagram_id:null,tvrage_id:null,twitter_id:null},videos:{results:[]},keywords:{keywords:[]}}));
@@ -871,7 +879,7 @@ def main() -> None:
         if unauthed not in (401, 403):
             raise RuntimeError("Seerr did not deny an unauthenticated user-list request")
 
-        denied_id, denied_cookie = create_local_user(
+        denied_id, denied_cookie, denied_password = create_local_user(
             SEERR_URL,
             probe,
             owner_cookie,
@@ -879,7 +887,7 @@ def main() -> None:
             "streamspace-profile-denied",
             permissions=0,
         )
-        request_id, request_cookie = create_local_user(
+        request_id, request_cookie, request_password = create_local_user(
             SEERR_URL,
             probe,
             owner_cookie,
@@ -887,12 +895,28 @@ def main() -> None:
             "streamspace-profile-request",
             permissions=32,
         )
-        second_request_id, second_request_cookie = create_local_user(
+        second_request_id, second_request_cookie, second_request_password = create_local_user(
             SEERR_URL,
             probe,
             owner_cookie,
             "profile-second@example.test",
             "streamspace-profile-second",
+            permissions=32,
+        )
+        browser_request_id, browser_request_cookie, browser_request_password = create_local_user(
+            SEERR_URL,
+            probe,
+            owner_cookie,
+            "browser-profile-request@example.test",
+            "streamspace-browser-profile-request",
+            permissions=32,
+        )
+        browser_second_id, browser_second_cookie, browser_second_password = create_local_user(
+            SEERR_URL,
+            probe,
+            owner_cookie,
+            "browser-profile-second@example.test",
+            "streamspace-browser-profile-second",
             permissions=32,
         )
         profile_to_seerr = {
@@ -903,6 +927,7 @@ def main() -> None:
         route_profile_b = str(uuid.uuid4())
         route_profile_mismatch = str(uuid.uuid4())
         route_profile_expired = str(uuid.uuid4())
+        route_profile_no_permission = str(uuid.uuid4())
         run_session_route_smoke(
             seerr_host_url,
             seerr,
@@ -914,6 +939,15 @@ def main() -> None:
                 {"profileId": route_profile_expired, "userId": str(second_request_id), "sessionCookie": "connect.sid=invalid-session-fixture"},
             ],
             request_fixture_media_id=731577 if local_metadata_write else None,
+            link_credentials=([
+                {"profileId": route_profile_a, "email": "profile-request@example.test", "password": request_password},
+                {"profileId": route_profile_b, "email": "profile-second@example.test", "password": second_request_password},
+                {"profileId": route_profile_no_permission, "email": "profile-denied@example.test", "password": denied_password},
+            ] if local_metadata_write else None),
+            browser_credentials=([
+                {"email": "browser-profile-request@example.test", "password": browser_request_password},
+                {"email": "browser-profile-second@example.test", "password": browser_second_password},
+            ] if os.environ.get("STREAMSPACE_SEERR_BUILT_APP_BROWSER_SMOKE") == "1" else None),
         )
 
         for profile_id, expected_permissions in (
