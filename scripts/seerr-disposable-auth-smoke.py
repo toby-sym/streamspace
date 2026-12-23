@@ -123,7 +123,16 @@ def json_request(
         and path.split("?", 1)[0] == "/api/v1/request"
         and method.upper() != "GET"
     ):
-        raise RuntimeError("Read-only Seerr smoke refuses content-request writes")
+        quota_fixture_write = (
+            os.environ.get("STREAMSPACE_SEERR_QUOTA_FIXTURE_SMOKE") == "1"
+            and method.upper() == "POST"
+            and isinstance(body, dict)
+            and body.get("mediaType") == "movie"
+            and body.get("mediaId") in (731577, 731578)
+            and set(body).issubset({"mediaType", "mediaId"})
+        )
+        if not quota_fixture_write:
+            raise RuntimeError("Read-only Seerr smoke refuses content-request writes")
     if probe_container:
         request = {
             "path": path,
@@ -375,6 +384,50 @@ def create_local_user(
     if status != 200 or not isinstance(signed_in, dict) or signed_in.get("id") != user["id"]:
         raise RuntimeError("Disposable Seerr local user sign-in failed")
     return user["id"], session_cookie(set_cookies), password
+
+
+def verify_disposable_movie_quota(
+    probe: str,
+    owner_cookie: str,
+) -> None:
+    """Exercise Seerr's real non-admin quota with only two fixed local titles."""
+    user_id, cookie, _password = create_local_user(
+        SEERR_URL,
+        probe,
+        owner_cookie,
+        "quota-profile@example.test",
+        "streamspace-quota-profile",
+        permissions=32,
+    )
+    api_cookie(
+        SEERR_URL,
+        f"/api/v1/user/{user_id}/settings/main",
+        owner_cookie,
+        method="POST",
+        body={"movieQuotaLimit": 1, "movieQuotaDays": 30},
+        probe_container=probe,
+    )
+    first_status, _, _ = json_request(
+        SEERR_URL,
+        "/api/v1/request",
+        method="POST",
+        body={"mediaType": "movie", "mediaId": 731577},
+        cookie=cookie,
+        probe_container=probe,
+    )
+    if first_status not in (200, 201):
+        raise RuntimeError("Disposable Seerr did not accept the first within-quota synthetic request")
+    second_status, _, _ = json_request(
+        SEERR_URL,
+        "/api/v1/request",
+        method="POST",
+        body={"mediaType": "movie", "mediaId": 731578},
+        cookie=cookie,
+        probe_container=probe,
+    )
+    if second_status != 403:
+        raise RuntimeError("Disposable Seerr did not enforce the synthetic user's movie request quota")
+    print("PASS: real disposable Seerr accepted one synthetic movie request within a per-user quota and denied the next; only fixed local metadata IDs were used.")
 
 
 def read_requests_for_profile(
@@ -1004,6 +1057,12 @@ def main() -> None:
                 {"email": "browser-profile-second@example.test", "password": browser_second_password},
             ] if os.environ.get("STREAMSPACE_SEERR_BUILT_APP_BROWSER_SMOKE") == "1" else None),
         )
+
+        if os.environ.get("STREAMSPACE_SEERR_QUOTA_FIXTURE_SMOKE") == "1":
+            if not (route_only and persisted_read_only and local_metadata_write):
+                raise RuntimeError("Quota smoke requires the route-only, read-only, fixed-metadata harness")
+            stage = "fixed-title per-user quota verification"
+            verify_disposable_movie_quota(probe, owner_cookie)
 
         for profile_id, expected_permissions in (
             ("fixture-profile-first", 32),

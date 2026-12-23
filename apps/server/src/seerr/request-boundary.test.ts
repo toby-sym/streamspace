@@ -72,6 +72,20 @@ describe("default-off Seerr profile request boundary", () => {
     expect(calls[1]?.init?.body).toBe(JSON.stringify({ mediaType: "tv", mediaId: 88, seasons: [1, 3] }))
   })
 
+  it("does not treat a movie-only grant as permission to request TV seasons", async () => {
+    const fetchImpl = vi.fn(async () => response(200, { id: userId, permissions: 262_144 }))
+    const boundary = new SeerrSessionRequestBoundary(
+      "https://seerr.example.test",
+      async () => ({ userId, sessionCookie: cookie }),
+      true,
+      fetchImpl,
+    )
+
+    await expect(boundary.submit("profile-a", { kind: "series", mediaId: 88, seasons: [2] }))
+      .resolves.toEqual({ state: "not-authorized" })
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+  })
+
   it("denies unlinked, expired, mismatched, missing-permission, and admin identities before POST", async () => {
     const cases = [
       {
