@@ -282,6 +282,7 @@ try {
       if (linked.statusCode !== 200 || linked.json().state !== "linked") {
         const state = linked.json<{ state?: unknown }>().state
         const safeState = typeof state === "string" && /^[a-z-]{1,48}$/.test(state) ? state : "unknown"
+        stage = `profile link response status=${linked.statusCode} state=${safeState}`
         throw new Error(`Owned Streamspace profile link returned status=${linked.statusCode} state=${safeState}`)
       }
       if (linked.body.includes(credentials.password) || linked.body.includes(credentials.email)) {
