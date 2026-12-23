@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: jellyfin-playback-regression-smoke
+  group: jellyfin-playback-regression-smoke-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
