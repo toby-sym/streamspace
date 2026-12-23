@@ -219,7 +219,11 @@ const apiServer = makeServer(async (request, response) => {
           id: "local-playback-smoke-household",
           name: "Local Playback Smoke",
           role: "owner",
-          profiles: [{ id: "local-playback-smoke-profile", name: "Fixture Profile", isKids: false }],
+          profiles: [
+            { id: "local-playback-smoke-profile", name: "Fixture Profile", isKids: false },
+            { id: "local-playback-smoke-profile-two", name: "Fixture Profile Two", isKids: false },
+            { id: "local-playback-smoke-profile-three", name: "Fixture Profile Three", isKids: false },
+          ],
         },
       ],
     })
