@@ -320,4 +320,51 @@ describe("RequestsView", () => {
       expect.objectContaining({ method: "POST", body: JSON.stringify({ mediaId: 1, mediaType: "movie" }) }),
     )
   })
+
+  it("submits only the selected TV seasons after explicit confirmation", async () => {
+    mocks.api.mockImplementation(async (path: string, options?: RequestInit) => {
+      if (path.endsWith("/seerr/connection")) return { state: "ready-for-read", canUnlink: true, canLink: false }
+      if (path.endsWith("/seerr/requests") && options?.method !== "POST") return { state: "ready-for-read", requests: [], hasMore: false }
+      if (options?.method === "POST") return { state: "submitted" }
+      return {
+        state: "ready",
+        items: [{
+          id: 88,
+          type: "series",
+          title: "Verified Synthetic Series",
+          availability: "available",
+          requestStatus: "not-requested",
+          seasons: [1, 2, 3],
+        }],
+        hasMore: false,
+        submissionMode: "live",
+      }
+    })
+
+    await render("profile-one", "Profile One")
+    await search("verified synthetic series")
+    await vi.waitFor(() => expect(host.textContent).toContain("Choose seasons to request"))
+    const seasonInputs = [...host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')]
+    expect(seasonInputs).toHaveLength(3)
+    await act(async () => {
+      seasonInputs[0]!.click()
+      seasonInputs[2]!.click()
+      await Promise.resolve()
+    })
+    await act(async () => {
+      ;[...host.querySelectorAll("button")].find((button) => button.textContent?.includes("Review selected seasons"))!.click()
+      await Promise.resolve()
+    })
+    expect(host.textContent).toContain("Request Verified Synthetic Series, seasons 1, 3 for Profile One’s linked Seerr account")
+    expect(mocks.api.mock.calls.some(([, options]) => options?.method === "POST")).toBe(false)
+    await act(async () => {
+      ;[...host.querySelectorAll("button")].find((button) => button.textContent?.includes("Submit request"))!.click()
+      await Promise.resolve()
+    })
+    await vi.waitFor(() => expect(host.textContent).toContain("Seerr accepted the request"))
+    expect(mocks.api).toHaveBeenCalledWith(
+      "/v1/profiles/profile-one/seerr/requests",
+      expect.objectContaining({ method: "POST", body: JSON.stringify({ mediaId: 88, mediaType: "tv", seasons: [1, 3] }) }),
+    )
+  })
 })
