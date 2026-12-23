@@ -96,6 +96,9 @@ import { pageClassName } from "./components/ui/page"
 import { useMediaQuery } from "./lib/use-media-query"
 import { cn } from "./lib/utils"
 
+const PRIVATE_JELLYFIN_PLAYBACK =
+  import.meta.env.VITE_STREAMSPACE_PRIVATE_JELLYFIN_PLAYBACK === "true"
+
 const UpdatesView = lazy(() =>
   import("./components/updates-view").then(({ UpdatesView }) => ({ default: UpdatesView })),
 )
@@ -1557,6 +1560,7 @@ function ProfileApp({
         <LibraryView
           profileId={profile.id}
           profileName={profile.name}
+          privateJellyfinPlayback={PRIVATE_JELLYFIN_PLAYBACK}
           addons={addons.data?.addons ?? []}
           onSelect={(item, progress) =>
             selectMedia({ item, videoId: progress?.videoId, progress })

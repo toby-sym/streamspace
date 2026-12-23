@@ -31,13 +31,13 @@ function adapter(
     [profileA]: { userId: "jellyfin-user-a", accessToken: tokenA },
     [profileB]: { userId: "jellyfin-user-b", accessToken: tokenB },
   },
-  activeProfile: (sessionId: string, profileId: string) => boolean = () => true,
+  authorizedSessionProfile: (sessionId: string, userId: string, profileId: string) => boolean = () => true,
 ) {
   return new PrivateJellyfinPlaybackAdapter({
     jellyfinOrigin: "https://jellyfin.example.test",
     libraryId: "configured-library",
     grantForProfile: async (profileId) => grants[profileId] ?? null,
-    isActiveProfile: activeProfile,
+    isAuthorizedSessionProfile: authorizedSessionProfile,
     fetchImpl,
   })
 }
@@ -146,7 +146,7 @@ describe("private Jellyfin playback adapter", () => {
       grantForProfile: async () => ++grantLookups < 3
         ? { userId: "jellyfin-user-a", accessToken: tokenA }
         : null,
-      isActiveProfile: () => true,
+      isAuthorizedSessionProfile: () => true,
       fetchImpl,
     })
     await expect(revocable.range(profileA, itemId, "bytes=0-0")).resolves.toBe("revoked")
@@ -217,7 +217,7 @@ describe("private Jellyfin playback adapter", () => {
     await app.close()
   })
 
-  it("keeps profile grants isolated and requires the selected session profile", async () => {
+  it("keeps profile grants isolated and requires an authorized session and profile", async () => {
     const calls: string[] = []
     const fetchImpl: typeof fetch = async (input, init) => {
       const url = new URL(input instanceof Request ? input.url : String(input))
@@ -226,9 +226,11 @@ describe("private Jellyfin playback adapter", () => {
       if (url.pathname.endsWith("/PlaybackInfo")) return Response.json(playbackInfo())
       return new Response(new Uint8Array([1]), { status: 206, headers: { "content-range": "bytes 0-0/10" } })
     }
-    const playback = adapter(fetchImpl, undefined, (sessionId, profileId) => sessionId === "session-b" && profileId === profileB)
-    expect(await playback.isActiveProfile("session-a", profileA)).toBe(false)
-    expect(await playback.isActiveProfile("session-b", profileB)).toBe(true)
+    const playback = adapter(fetchImpl, undefined, (sessionId, userId, profileId) => (
+      sessionId === "session-b" && userId === "user-b" && profileId === profileB
+    ))
+    expect(await playback.isAuthorizedSessionProfile("session-a", "user-a", profileA)).toBe(false)
+    expect(await playback.isAuthorizedSessionProfile("session-b", "user-b", profileB)).toBe(true)
     await playback.range(profileB, itemId, "bytes=0-0")
     expect(calls.every((value) => value === `MediaBrowser Token="${tokenB}"`)).toBe(true)
     expect(JSON.stringify(calls)).not.toContain(tokenA)

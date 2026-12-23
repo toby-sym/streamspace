@@ -12,15 +12,19 @@ const MAX_RANGE_BYTES = 8 * 1024 * 1024
 const PAGE_SIZE = 100
 
 export type PrivateJellyfinGrantResolver = (profileId: string) => Promise<JellyfinProfileGrant | null>
-export type ActiveProfileResolver = (sessionId: string, profileId: string) => boolean | Promise<boolean>
+export type AuthorizedSessionProfileResolver = (
+  sessionId: string,
+  userId: string,
+  profileId: string,
+) => boolean | Promise<boolean>
 
 export interface PrivateJellyfinPlaybackOptions {
   /** Immutable server configuration; never read from a request header, URL, or query. */
   jellyfinOrigin: string
   libraryId: string
   grantForProfile: PrivateJellyfinGrantResolver
-  /** Server-owned profile selection is required on each media request. */
-  isActiveProfile: ActiveProfileResolver
+  /** Rechecks the authenticated session and the requested profile's grant. */
+  isAuthorizedSessionProfile: AuthorizedSessionProfileResolver
   fetchImpl?: typeof fetch
   allowPrivateComposeHttp?: boolean
 }
@@ -72,8 +76,15 @@ export class PrivateJellyfinPlaybackAdapter {
   }
 
   /** Check the authoritative selected-profile binding for a signed-in session. */
-  async isActiveProfile(sessionId: string, profileId: string): Promise<boolean> {
-    return Boolean(sessionId && await this.options.isActiveProfile(sessionId, profileId))
+  async isAuthorizedSessionProfile(
+    sessionId: string,
+    userId: string,
+    profileId: string,
+  ): Promise<boolean> {
+    return Boolean(
+      sessionId && userId &&
+      await this.options.isAuthorizedSessionProfile(sessionId, userId, profileId),
+    )
   }
 
   /**
@@ -293,7 +304,7 @@ export function registerPrivateJellyfinPlaybackRoutes(
       if (!user) return
       const { profileId, itemId } = request.params as { profileId: string; itemId: string }
       if (!(await canAccessProfile(context.db, user.id, profileId))) return reply.forbidden()
-      if (!user.sessionId || !(await context.playback.isActiveProfile(user.sessionId, profileId))) {
+      if (!user.sessionId || !(await context.playback.isAuthorizedSessionProfile(user.sessionId, user.id, profileId))) {
         return reply.forbidden()
       }
       const access = await context.playback.authorizeItem(profileId, itemId)
@@ -305,7 +316,7 @@ export function registerPrivateJellyfinPlaybackRoutes(
       if (
         !(await canAccessProfile(context.db, user.id, profileId)) ||
         !user.sessionId ||
-        !(await context.playback.isActiveProfile(user.sessionId, profileId))
+        !(await context.playback.isAuthorizedSessionProfile(user.sessionId, user.id, profileId))
       ) return reply.forbidden()
       const videoId = itemId
       const [item] = await context.db
@@ -339,7 +350,7 @@ export function registerPrivateJellyfinPlaybackRoutes(
       if (!user) return
       const { profileId, itemId } = request.params as { profileId: string; itemId: string }
       if (!(await canAccessProfile(context.db, user.id, profileId))) return reply.forbidden()
-      if (!user.sessionId || !(await context.playback.isActiveProfile(user.sessionId, profileId))) {
+      if (!user.sessionId || !(await context.playback.isAuthorizedSessionProfile(user.sessionId, user.id, profileId))) {
         return reply.forbidden()
       }
       const access = await context.playback.authorizeItem(profileId, itemId)
@@ -377,7 +388,7 @@ export function registerPrivateJellyfinPlaybackRoutes(
       if (
         !(await canAccessProfile(context.db, user.id, profileId)) ||
         !user.sessionId ||
-        !(await context.playback.isActiveProfile(user.sessionId, profileId)) ||
+        !(await context.playback.isAuthorizedSessionProfile(user.sessionId, user.id, profileId)) ||
         (await context.playback.authorizeItem(profileId, itemId)) !== "ready"
       ) return reply.forbidden()
 
@@ -445,7 +456,7 @@ export function registerPrivateJellyfinPlaybackRoutes(
       if (!user) return
       const { profileId, itemId } = request.params as { profileId: string; itemId: string }
       if (!(await canAccessProfile(context.db, user.id, profileId))) return reply.forbidden()
-      if (!user.sessionId || !(await context.playback.isActiveProfile(user.sessionId, profileId))) {
+      if (!user.sessionId || !(await context.playback.isAuthorizedSessionProfile(user.sessionId, user.id, profileId))) {
         return reply.forbidden()
       }
 
@@ -456,7 +467,7 @@ export function registerPrivateJellyfinPlaybackRoutes(
       if (
         !(await canAccessProfile(context.db, user.id, profileId)) ||
         !user.sessionId ||
-        !(await context.playback.isActiveProfile(user.sessionId, profileId))
+        !(await context.playback.isAuthorizedSessionProfile(user.sessionId, user.id, profileId))
       ) return reply.forbidden()
 
       if (result === "not-found") return reply.notFound("Jellyfin item not found")

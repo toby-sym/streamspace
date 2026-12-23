@@ -44,9 +44,14 @@ services:
       STREAMSPACE_JELLYFIN_LIBRARY_ID: ${STREAMSPACE_JELLYFIN_LIBRARY_ID:-}
       STREAMSPACE_JELLYFIN_PROFILE_GRANTS_JSON: ${STREAMSPACE_JELLYFIN_PROFILE_GRANTS_JSON:-}
       STREAMSPACE_JELLYFIN_ALLOW_PRIVATE_COMPOSE_HTTP: ${STREAMSPACE_JELLYFIN_ALLOW_PRIVATE_COMPOSE_HTTP:-false}
+      # The separate byte listener is absent unless both values are explicitly set.
+      # It is reachable only to containers on this Compose network; never publish it with ports.
+      STREAMSPACE_PRIVATE_INGRESS_HOST: ${STREAMSPACE_PRIVATE_INGRESS_HOST:-}
+      STREAMSPACE_PRIVATE_INGRESS_PORT: ${STREAMSPACE_PRIVATE_INGRESS_PORT:-}
       PORT: 3000
     expose:
       - "3000"
+      - "3101"
     depends_on:
       postgres:
         condition: service_healthy
@@ -63,6 +68,7 @@ services:
       target: web-coolify
       args:
         RELEASE_VERSION: ${STREAMSPACE_RELEASE_VERSION:-development}
+        STREAMSPACE_PRIVATE_JELLYFIN_PLAYBACK: ${STREAMSPACE_PRIVATE_JELLYFIN_PLAYBACK:-false}
     restart: unless-stopped
     expose:
       - "8080"

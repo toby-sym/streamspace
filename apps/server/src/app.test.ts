@@ -98,6 +98,8 @@ describe("optional Jellyfin route startup", () => {
     apps.push(app)
     expect(app.hasRoute({ method: "GET", url: "/v1/profiles/:profileId/jellyfin/library" })).toBe(false)
     expect(app.hasRoute({ method: "GET", url: "/v1/profiles/:profileId/seerr/requests" })).toBe(false)
+    expect(app.hasRoute({ method: "GET", url: "/private/jellyfin/:profileId/:itemId" })).toBe(false)
+    expect((await app.inject({ method: "GET", url: "/private/jellyfin/profile/item" })).statusCode).toBe(404)
   })
 
   it("registers profile-gated metadata routes only with complete explicit grants", async () => {
@@ -118,5 +120,6 @@ describe("optional Jellyfin route startup", () => {
     apps.push(app)
     expect(app.hasRoute({ method: "GET", url: "/v1/profiles/:profileId/jellyfin/library" })).toBe(true)
     expect(app.hasRoute({ method: "POST", url: "/v1/profiles/:profileId/jellyfin/library/:itemId/playback-capability" })).toBe(true)
+    expect(app.hasRoute({ method: "GET", url: "/private/jellyfin/:profileId/:itemId" })).toBe(false)
   })
 })

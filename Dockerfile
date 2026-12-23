@@ -16,6 +16,8 @@ RUN pnpm --filter @conduit/server build \
 FROM dependencies AS web-build
 ARG RELEASE_VERSION=development
 ENV VITE_RELEASE_VERSION=$RELEASE_VERSION
+ARG STREAMSPACE_PRIVATE_JELLYFIN_PLAYBACK=false
+ENV VITE_STREAMSPACE_PRIVATE_JELLYFIN_PLAYBACK=$STREAMSPACE_PRIVATE_JELLYFIN_PLAYBACK
 RUN pnpm --filter conduit --filter @conduit/web... install --frozen-lockfile
 COPY apps/web apps/web
 COPY packages/core packages/core

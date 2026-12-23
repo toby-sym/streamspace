@@ -69,6 +69,7 @@ describe("private ingress composition", () => {
       },
     })
     expect(response.status).toBe(200)
+    expect(response.headers.get("cache-control")).toBe("private, no-store")
     expect(await response.json()).toEqual({ ip: "127.0.0.1", protocol: "http" })
 
     const publicApp = Fastify({ logger: false, trustProxy: false })
