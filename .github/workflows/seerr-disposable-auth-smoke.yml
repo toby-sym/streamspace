@@ -101,6 +101,7 @@ jobs:
           python3 scripts/seerr-disposable-auth-smoke.py
           if [[ "$GITHUB_REF" == 'refs/heads/feature/seerr-arr-import-proof' ]]; then
             STREAMSPACE_PRIVATE_ROOT_APP_SMOKE=1 \
+            STREAMSPACE_JELLYFIN_BROWSER_SMOKE=1 \
             JELLYFIN_SMOKE_IMPORTED_FIXTURE_PATH="$RUNNER_TEMP/streamspace-arr-imported-fixture.mp4" \
             JELLYFIN_SMOKE_IMPORTED_TITLE='Streamspace Browser Disposable Fixture' \
               pnpm --filter @conduit/server exec tsx scripts/jellyfin-disposable-smoke.ts
