@@ -400,9 +400,9 @@ try {
   const firstCookieUsed = routeFetches.filter((call) => call.cookie === input.grants[0]!.sessionCookie).map((call) => call.path)
   const secondCookieUsed = routeFetches.filter((call) => call.cookie === input.grants[1]!.sessionCookie).map((call) => call.path)
   if (
-    firstCookieUsed.length !== 3 ||
-    secondCookieUsed.length !== 7 ||
-    firstCookieUsed.some((path) => !path.endsWith("/auth/me") && !path.endsWith("/request")) ||
+    firstCookieUsed.length !== (allowSyntheticRequest ? 10 : 3) ||
+    secondCookieUsed.length !== (allowSyntheticRequest ? 9 : 7) ||
+    firstCookieUsed.some((path) => !path.endsWith("/auth/me") && !path.endsWith("/request") && !path.endsWith("/movie/731577")) ||
     secondCookieUsed.some((path) => !path.endsWith("/auth/me") && !path.endsWith("/request"))
   ) {
     throw new Error("Each mapped profile did not use its own Seerr session for the verified user and list endpoints")
