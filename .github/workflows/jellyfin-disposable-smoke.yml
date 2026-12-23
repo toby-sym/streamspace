@@ -57,7 +57,7 @@ jobs:
         if: github.ref == 'refs/heads/feature/jellyfin-browser-playback-smoke' || github.ref == 'refs/heads/feature/jellyfin-postgres-resume-smoke' || github.ref == 'refs/heads/feature/jellyfin-compose-image-smoke' || github.ref == 'refs/heads/feature/jellyfin-server-opt-in-wiring' || github.ref == 'refs/heads/feature/jellyfin-mapped-browse-smoke' || github.ref == 'refs/heads/feature/mega-main-release-integration'
         run: pnpm core:build
       - name: Build the Streamspace updates package for the browser smoke
-        if: github.ref == 'refs/heads/feature/jellyfin-browser-playback-smoke' || github.ref == 'refs/heads/feature/jellyfin-postgres-resume-smoke' || github.ref == 'refs/heads/feature/jellyfin-compose-image-smoke' || github.ref == 'refs/heads/feature/jellyfin-server-opt-in-wiring' || github.ref == 'refs/heads/feature/jellyfin-mapped-browse-smoke'
+        if: github.ref == 'refs/heads/feature/jellyfin-browser-playback-smoke' || github.ref == 'refs/heads/feature/jellyfin-postgres-resume-smoke' || github.ref == 'refs/heads/feature/jellyfin-compose-image-smoke' || github.ref == 'refs/heads/feature/jellyfin-server-opt-in-wiring' || github.ref == 'refs/heads/feature/jellyfin-mapped-browse-smoke' || github.ref == 'refs/heads/feature/mega-main-release-integration'
         run: pnpm --filter @conduit/updates build
       - name: Generate an authorized local H.264/AAC fixture
         run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ffmpeg
