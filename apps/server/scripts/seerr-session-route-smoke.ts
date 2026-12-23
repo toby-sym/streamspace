@@ -198,8 +198,12 @@ try {
     const cookie = new Headers(init?.headers).get("cookie")
     const method = init?.method ?? "GET"
     const requestBody = typeof init?.body === "string" ? JSON.parse(init.body) as unknown : undefined
+    const allowedLoginCredentials = [
+      ...(input.linkCredentials ?? []),
+      ...(input.browserCredentials ?? []),
+    ]
     const localLogin = method === "POST" && url.pathname === "/api/v1/auth/local" &&
-      input.linkCredentials?.some((credential) =>
+      allowedLoginCredentials.some((credential) =>
         requestBody && typeof requestBody === "object" &&
         (requestBody as { email?: unknown }).email === credential.email &&
         (requestBody as { password?: unknown }).password === credential.password,
@@ -534,6 +538,7 @@ try {
         profileOne: input.browserCredentials[0]!,
         profileTwo: input.browserCredentials[1]!,
       },
+      seerrFetch: upstreamFetch,
     })
   }
   const firstCookieUsed = routeFetches.filter((call) => call.cookie === input.grants[0]!.sessionCookie).map((call) => call.path)
