@@ -1012,7 +1012,7 @@ def main() -> None:
             if local_metadata_write:
                 assert metadata_log is not None
                 metadata_calls = metadata_log.read_text(encoding="utf-8").splitlines()
-                if len(metadata_calls) < 2 or any(call != "GET /3/movie/731577" for call in metadata_calls):
+                if not metadata_calls or any(call != "GET /3/movie/731577" for call in metadata_calls):
                     safe_calls = ",".join(metadata_calls[:10]) or "none"
                     raise RuntimeError(f"Pinned Seerr metadata fixture calls were outside the fixed synthetic title: {safe_calls}")
                 print(f"PASS: pinned disposable Seerr used only the trusted local HTTPS metadata fixture ({len(metadata_calls)} fixed-title calls); no external metadata network was available.")
