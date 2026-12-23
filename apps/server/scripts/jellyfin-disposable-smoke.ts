@@ -468,8 +468,11 @@ try {
     }
 
     const savedProgress = await progressDatabase.db.select().from(watchProgress)
-    const firstProfilePosition = savedProgress.find((row) => row.profileId === profileOneId && row.videoId === "local-playback-smoke-episode")?.positionMs
-    const secondProfilePosition = savedProgress.find((row) => row.profileId === profileTwoId && row.videoId === "local-playback-smoke-episode")?.positionMs
+    const savedVideoId = process.env.STREAMSPACE_PRIVATE_ROOT_APP_SMOKE === "1"
+      ? `jellyfin:${movieA.id.slice("jellyfin:".length)}`
+      : "local-playback-smoke-episode"
+    const firstProfilePosition = savedProgress.find((row) => row.profileId === profileOneId && row.videoId === savedVideoId)?.positionMs
+    const secondProfilePosition = savedProgress.find((row) => row.profileId === profileTwoId && row.videoId === savedVideoId)?.positionMs
     if (
       firstProfilePosition === undefined || firstProfilePosition < 7_000 || firstProfilePosition > 10_000 ||
       secondProfilePosition === undefined || secondProfilePosition < 16_000 || secondProfilePosition > 20_000 ||
