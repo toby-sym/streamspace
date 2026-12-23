@@ -1342,7 +1342,13 @@ def main() -> None:
             )
             if playback.returncode != 0:
                 safe_tail = " | ".join(playback.stdout.splitlines()[-8:])
-                raise RuntimeError(f"Normal-app playback after local import failed: {safe_tail or 'no safe stage output'}")
+                failure_marker = "SAFE ROOT BROWSER FAILURE: "
+                safe_failure = next(
+                    (line[len(failure_marker):] for line in playback.stderr.splitlines() if line.startswith(failure_marker)),
+                    None,
+                )
+                detail = f" at {safe_failure}" if safe_failure else ""
+                raise RuntimeError(f"Normal-app playback after local import failed{detail}: {safe_tail or 'no safe stage output'}")
             print(playback.stdout.strip())
 
         if os.environ.get("STREAMSPACE_SEERR_QUOTA_FIXTURE_SMOKE") == "1":
