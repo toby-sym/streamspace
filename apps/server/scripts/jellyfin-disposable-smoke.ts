@@ -17,6 +17,7 @@ import { registerProgressRoutes } from "../src/route-modules/progress-routes.js"
 import { registerProgressSyncRoutes } from "../src/route-modules/progress-sync-routes.js"
 import { JellyfinLibraryAdapter } from "../src/jellyfin/library.js"
 import { registerJellyfinRoutes } from "../src/route-modules/jellyfin-routes.js"
+import { runPrivateRootAppSmoke } from "./jellyfin-private-root-app-smoke.js"
 
 const image = "docker.io/jellyfin/jellyfin:12.4@sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771"
 const minimumAvailableBytes = 8 * 1024 ** 3
@@ -443,6 +444,26 @@ try {
         STREAMSPACE_PLAYBACK_SMOKE_PROFILE_TWO_ID: profileTwoId,
       },
     )
+
+    // Exercise the ordinary production-built Streamspace root instead of only
+    // the focused fixture page. Profile B receives a distinct restricted
+    // Jellyfin account for the same authorized folder and title.
+    if (process.env.STREAMSPACE_PRIVATE_ROOT_APP_SMOKE === "1") {
+      const sharedLibraryProfile = await createRestrictedUser("streamspace-root-app-profile-two", folderA)
+      await runPrivateRootAppSmoke({
+        db: progressDatabase.db,
+        databaseUrl: postgresContainer.getConnectionUri(),
+        profileOneId,
+        profileTwoId,
+        ownerId,
+        email: "jellyfin-browser-smoke@example.test",
+        jellyfinOrigin: baseUrl,
+        jellyfinLibraryId: folderA,
+        profileOneGrant: { userId: profileA.id, accessToken: profileA.token },
+        profileTwoGrant: { userId: sharedLibraryProfile.id, accessToken: sharedLibraryProfile.token },
+        itemId: movieA.id.slice("jellyfin:".length),
+      })
+    }
 
     const savedProgress = await progressDatabase.db.select().from(watchProgress)
     const firstProfilePosition = savedProgress.find((row) => row.profileId === profileOneId && row.videoId === "local-playback-smoke-episode")?.positionMs

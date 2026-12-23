@@ -60,4 +60,5 @@ jobs:
       - name: Test the generated H.264/AAC browser playback and seek fixture
         env:
           STREAMSPACE_JELLYFIN_BROWSER_SMOKE: "1"
+          STREAMSPACE_PRIVATE_ROOT_APP_SMOKE: "1"
         run: pnpm --filter @conduit/server exec tsx scripts/jellyfin-disposable-smoke.ts
