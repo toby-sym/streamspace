@@ -33,6 +33,7 @@ export async function runPrivateRootAppSmoke(input: {
   profileTwoId: string
   ownerId: string
   email: string
+  onStage?: (stage: "building-root-app" | "root-app-listening" | "root-edge-ready" | "root-browser-smoke") => void
   /** Disposable Docker-service bridge; omitted by normal startup and other smoke modes. */
   seerrFetch?: typeof fetch
   jellyfin?: {
@@ -95,6 +96,7 @@ export async function runPrivateRootAppSmoke(input: {
     ...(input.seerr ? { seerr: { url: input.seerr.url, allowPrivateComposeHttp: false } } : {}),
   }
 
+  input.onStage?.("building-root-app")
   const app = await buildApp(config, input.db, { ...(input.seerrFetch ? { seerrFetch: input.seerrFetch } : {}) })
   let privateApp: Awaited<ReturnType<typeof buildPrivateJellyfinApp>> = null
   const seerrFixture = input.seerr ? undefined : createSeerrBrowserFixture(input.db, apiPort, input.profileOneId, input.profileTwoId)
@@ -105,6 +107,7 @@ export async function runPrivateRootAppSmoke(input: {
   const edges: ReturnType<typeof createHttpsServer>[] = []
   try {
     await app.listen({ host: "127.0.0.1", port: apiPort })
+    input.onStage?.("root-app-listening")
     if (input.jellyfin) {
       privateApp = await buildPrivateJellyfinApp(config, input.db, env)
       if (!privateApp) throw new Error("The explicitly enabled disposable private listener did not start")
@@ -134,6 +137,7 @@ export async function runPrivateRootAppSmoke(input: {
       listenLoopback(privateEdge, privateEdgePort),
       listenLoopback(publicEdge, publicEdgePort),
     ])
+    input.onStage?.("root-edge-ready")
 
     const publicOrigin = `https://127.0.0.1:${publicEdgePort}`
     const publicRoot = await requestLocalHttps(publicOrigin)
@@ -156,6 +160,7 @@ export async function runPrivateRootAppSmoke(input: {
       console.log("PASS: public HTTPS root served the built Streamspace app; its private media route returned 404 even with forged forwarding headers.")
     }
 
+    input.onStage?.("root-browser-smoke")
     await runBrowserSmoke(privateOrigin, {
       STREAMSPACE_AUTH_BROWSER_ORIGIN: privateOrigin,
       STREAMSPACE_AUTH_BROWSER_PUBLIC_ORIGIN: publicOrigin,
