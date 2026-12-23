@@ -57,7 +57,9 @@ start_postgres() {
 wait_for_postgres() {
   local container="$1"
   for attempt in $(seq 1 60); do
-    if docker exec "$container" pg_isready -U conduit -d conduit >/dev/null 2>&1; then
+    # pg_isready can report ready while the official image's temporary init
+    # server is accepting connections, before POSTGRES_DB has been created.
+    if docker exec "$container" psql -X -U conduit -d conduit -Atqc 'SELECT 1' 2>/dev/null | grep -qx '1'; then
       return 0
     fi
     sleep 1
