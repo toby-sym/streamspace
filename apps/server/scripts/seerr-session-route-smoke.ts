@@ -262,8 +262,13 @@ try {
         linkTrace.push(`unexpected-path:${response.status}`)
       }
       return response
-    } catch {
-      linkTrace.push(`${path}:transport-error`)
+    } catch (error) {
+      const name = error instanceof Error && ["TypeError", "Error"].includes(error.name) ? error.name : "unknown"
+      const cause = error instanceof Error && error.cause && typeof error.cause === "object"
+        ? (error.cause as { code?: unknown }).code
+        : undefined
+      const code = typeof cause === "string" && /^[A-Z0-9_]{2,32}$/.test(cause) ? cause : "none"
+      linkTrace.push(`${path}:transport-error:${name}:${code}`)
       throw new Error("Disposable Seerr link fetch failed")
     }
   }
