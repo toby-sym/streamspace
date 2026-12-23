@@ -561,7 +561,20 @@ try {
   stage = "verified route session call counts"
   const firstCookieUsed = routeFetches.filter((call) => call.cookie === firstActiveGrant.sessionCookie).map((call) => call.path)
   const secondCookieUsed = routeFetches.filter((call) => call.cookie === secondActiveGrant.sessionCookie).map((call) => call.path)
-  stage = `verified route session call counts first=${firstCookieUsed.length} second=${secondCookieUsed.length}`
+  const safeCallKinds = (cookie: string) => routeFetches
+    .filter((call) => call.cookie === cookie)
+    .map(({ path, method, status }) => {
+      const endpoint = path.endsWith("/auth/me")
+        ? "identity"
+        : path.endsWith("/request")
+          ? "requests"
+          : path.endsWith("/movie/731577")
+            ? "synthetic-movie"
+            : "other"
+      return `${method}:${endpoint}:${status ?? "offline"}`
+    })
+    .join(",")
+  stage = `verified route session call counts first=${firstCookieUsed.length} [${safeCallKinds(firstActiveGrant.sessionCookie)}] second=${secondCookieUsed.length} [${safeCallKinds(secondActiveGrant.sessionCookie)}]`
   if (
     firstCookieUsed.length !== (allowSyntheticRequest ? 13 : 3) ||
     secondCookieUsed.length !== (allowSyntheticRequest ? 9 : 7) ||
