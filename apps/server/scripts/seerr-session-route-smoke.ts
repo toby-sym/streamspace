@@ -526,9 +526,11 @@ try {
     throw new Error("Unlinking one Streamspace profile changed or exposed another mapping")
   }
 
+  stage = "browser request privacy audit"
   if (inboundRequests.some((request) => request.hasCookie || request.url.includes("userId="))) {
     throw new Error("A browser-side Streamspace API request contained a Seerr cookie or upstream user mapping")
   }
+  stage = "upstream request path privacy audit"
   if (routeFetches.some(({ path }) => /user\/\d+\/requests/.test(path))) {
     throw new Error("A profile route put the mapped Seerr identity in an upstream request path")
   }
@@ -551,6 +553,7 @@ try {
       seerrFetch: upstreamFetch,
     })
   }
+  stage = "verified route session call counts"
   const firstCookieUsed = routeFetches.filter((call) => call.cookie === input.grants[0]!.sessionCookie).map((call) => call.path)
   const secondCookieUsed = routeFetches.filter((call) => call.cookie === input.grants[1]!.sessionCookie).map((call) => call.path)
   if (
