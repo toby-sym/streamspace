@@ -9,7 +9,7 @@ const tempDir = mkdtempSync(join(tmpdir(), "streamspace-browser-playback-"))
 const tlsKey = join(tempDir, "local.key")
 const tlsCert = join(tempDir, "local.crt")
 const browserProfile = join(tempDir, "browser")
-const origin = "https://streamspace.test:3000"
+const origin = process.env.STREAMSPACE_AUTH_BROWSER_ORIGIN ?? "https://streamspace.test:3000"
 const children = []
 
 function run(command, args, options = {}) {
@@ -298,6 +298,134 @@ async function testJellyfinBackedSource(port) {
   } finally {
     await page.close()
   }
+}
+
+async function testPrivateRootApp(port) {
+  const page = new DevToolsPage(await openTarget(port, `${origin}/`))
+  try {
+    await page.waitFor("Boolean(document.querySelector('#auth-email') && document.querySelector('#auth-password') && !document.querySelector('#auth-email').disabled)", "the ready Streamspace sign-in form")
+    const email = process.env.STREAMSPACE_AUTH_BROWSER_EMAIL
+    const password = process.env.STREAMSPACE_AUTH_BROWSER_PASSWORD
+    if (!email || !password) throw new Error("Disposable root-app sign-in inputs were not provided.")
+    await page.evaluate(`(() => {
+      const set = (selector, value) => {
+        const input = document.querySelector(selector)
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+        setter.call(input, value)
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+        input.dispatchEvent(new Event('change', { bubbles: true }))
+      }
+      set('#auth-email', ${JSON.stringify(email)})
+      set('#auth-password', ${JSON.stringify(password)})
+      document.querySelector('form button[type="submit"], form button')?.click()
+    })()`)
+    await page.waitFor("Boolean(document.querySelector('[data-section=library]') && !document.querySelector('#auth-email'))", "the authenticated Streamspace root app", 20_000)
+
+    const initialProfile = await page.evaluate("document.querySelector('[aria-label^=\"Switch profile, current profile\"]')?.getAttribute('aria-label')")
+    const profileOneName = "Fixture Profile"
+    const profileTwoName = "Fixture Profile Two"
+    if (initialProfile !== `Switch profile, current profile ${profileOneName}`) {
+      const currentName = String(initialProfile ?? "").replace("Switch profile, current profile ", "")
+      if (!currentName) throw new Error("The authenticated app did not expose its active profile.")
+      await selectProfile(page, currentName, profileOneName)
+    }
+
+    await page.evaluate("document.querySelector('[data-section=discover]')?.click()")
+    await page.waitFor("document.querySelector('[data-section=discover]')?.getAttribute('aria-current') === 'page'", "the normal Streaming destination")
+    await page.evaluate("document.querySelector('[data-section=library]')?.click()")
+    await page.waitFor("document.querySelector('[data-section=library]')?.getAttribute('aria-current') === 'page' && document.querySelector('#jellyfin-library-heading')", "the real Library destination")
+    await page.waitFor("document.body.innerText.includes('Profile A Fixture')", "the mapped synthetic Jellyfin title in the real Library")
+
+    const play = await page.evaluate(`(() => {
+      const button = [...document.querySelectorAll('button')].find((candidate) => candidate.textContent?.includes('Play') && candidate.textContent?.includes('Profile A Fixture'))
+      if (!button) return false
+      button.click()
+      return true
+    })()`)
+    if (!play) throw new Error("The actual root-app Library did not expose its mapped title Play action.")
+    await page.waitFor("(() => { const video = document.querySelector('video'); return video && video.readyState >= 2 && !video.paused && video.videoWidth > 0 && video.currentTime > 0.5 })()", "decoded playback from the actual root-app Library", 30_000)
+    const mediaUrl = await page.evaluate("document.querySelector('video').currentSrc")
+    const parsedMediaUrl = new URL(mediaUrl)
+    if (parsedMediaUrl.origin !== origin || !/^\/private\/jellyfin\/[0-9a-f-]+\/[A-Za-z0-9-]+$/i.test(parsedMediaUrl.pathname) || parsedMediaUrl.search) {
+      throw new Error("Root-app playback did not use the fixed same-origin private item route.")
+    }
+    if (page.requestUrls.some((value) => /[?&](?:api_key|token|access_token)=/i.test(value))) {
+      throw new Error("The browser requested a media URL with credential-like query parameters.")
+    }
+
+    await page.evaluate("document.querySelector('video').currentTime = 10")
+    await page.waitFor("document.querySelector('video').currentTime >= 9.5", "Profile One seek")
+    await page.evaluate("document.querySelector('video').pause()")
+    const progressOnePath = `/private/jellyfin/${encodeURIComponent(process.env.STREAMSPACE_AUTH_BROWSER_PROFILE_ID)}/${encodeURIComponent(process.env.STREAMSPACE_AUTH_BROWSER_ITEM_ID)}/progress`
+    await page.waitFor(`(async () => { const response = await fetch(${JSON.stringify(progressOnePath)}, { credentials: 'include' }); const data = await response.json().catch(() => ({})); return response.ok && data.item && data.item.positionMs >= 9500 })()`, "Profile One's saved checkpoint")
+
+    await selectProfile(page, profileOneName, profileTwoName)
+    await page.waitFor("document.body.innerText.includes('Profile A Fixture')", "the same authorized title for Profile Two")
+    const playTwo = await page.evaluate(`(() => { const button = [...document.querySelectorAll('button')].find((candidate) => candidate.textContent?.includes('Play') && candidate.textContent?.includes('Profile A Fixture')); if (!button) return false; button.click(); return true })()`)
+    if (!playTwo) throw new Error("Profile Two did not receive the authorized Library title.")
+    await page.waitFor("(() => { const video = document.querySelector('video'); return video && video.readyState >= 2 && !video.paused && video.videoWidth > 0 && video.currentTime < 2 })()", "Profile Two's independent start position", 30_000)
+    await page.evaluate("document.querySelector('video').currentTime = 20")
+    await page.waitFor("document.querySelector('video').currentTime >= 19.5", "Profile Two seek")
+    await page.evaluate("document.querySelector('video').pause()")
+    const profileTwoId = process.env.STREAMSPACE_AUTH_BROWSER_SECOND_PROFILE_ID
+    const progressTwoPath = `/private/jellyfin/${encodeURIComponent(profileTwoId)}/${encodeURIComponent(process.env.STREAMSPACE_AUTH_BROWSER_ITEM_ID)}/progress`
+    await page.waitFor(`(async () => { const response = await fetch(${JSON.stringify(progressTwoPath)}, { credentials: 'include' }); const data = await response.json().catch(() => ({})); return response.ok && data.item && data.item.positionMs >= 19500 })()`, "Profile Two's saved checkpoint")
+
+    await page.evaluate("location.reload()")
+    await page.waitFor("Boolean(document.querySelector('[data-section=library]'))", "the root app after reload")
+    await page.waitFor(`document.querySelector('[aria-label^="Switch profile, current profile"]')?.getAttribute('aria-label') === ${JSON.stringify(`Switch profile, current profile ${profileTwoName}`)}`, "Profile Two restored after reload")
+    await page.evaluate("document.querySelector('[data-section=library]')?.click()")
+    await page.waitFor("document.body.innerText.includes('Profile A Fixture')", "Library after reload")
+    const playResumeB = await page.evaluate(`(() => { const button = [...document.querySelectorAll('button')].find((candidate) => candidate.textContent?.includes('Play') && candidate.textContent?.includes('Profile A Fixture')); if (!button) return false; button.click(); return true })()`)
+    if (!playResumeB) throw new Error("The reloaded root Library did not expose Profile Two playback.")
+    await page.waitFor("(() => { const video = document.querySelector('video'); return video && video.readyState >= 2 && video.currentTime >= 19.2 })()", "Profile Two resume after reload", 30_000)
+
+    await selectProfile(page, profileTwoName, profileOneName)
+    await page.evaluate("document.querySelector('[data-section=library]')?.click()")
+    await page.waitFor("document.body.innerText.includes('Profile A Fixture')", "Profile One Library after profile switch")
+    const playResumeA = await page.evaluate(`(() => { const button = [...document.querySelectorAll('button')].find((candidate) => candidate.textContent?.includes('Play') && candidate.textContent?.includes('Profile A Fixture')); if (!button) return false; button.click(); return true })()`)
+    if (!playResumeA) throw new Error("Profile One Library did not expose playback after switching back.")
+    await page.waitFor("(() => { const video = document.querySelector('video'); return video && video.readyState >= 2 && video.currentTime >= 9.2 && video.currentTime < 15 })()", "Profile One's separate resume after reload", 30_000)
+
+    const publicOrigin = process.env.STREAMSPACE_AUTH_BROWSER_PUBLIC_ORIGIN
+    if (!publicOrigin) throw new Error("The disposable public entry origin was not provided.")
+    await page.send("Page.navigate", { url: `${publicOrigin}/` })
+    await page.waitFor("Boolean(document.querySelector('[data-section=discover]') && !document.querySelector('#auth-email'))", "the same account on the ordinary public app entry", 20_000)
+    await page.evaluate("document.querySelector('[data-section=discover]')?.click()")
+    await page.waitFor("document.querySelector('[data-section=discover]')?.getAttribute('aria-current') === 'page' && document.querySelector('h1')?.textContent === 'Streaming'", "normal Streaming navigation on the public entry")
+    await page.send("Page.navigate", { url: `${origin}/` })
+    await page.waitFor("Boolean(document.querySelector('[data-section=library]') && !document.querySelector('#auth-email'))", "the authenticated private entry after public navigation", 20_000)
+
+    await page.evaluate(`(() => document.querySelector('[aria-label^="Switch profile, current profile"]')?.click())()`)
+    await page.waitFor("Boolean([...document.querySelectorAll('button')].find((button) => button.textContent?.trim() === 'Log out'))", "the profile menu sign-out action")
+    await page.evaluate("[...document.querySelectorAll('button')].find((button) => button.textContent?.trim() === 'Log out')?.click()")
+    await page.waitFor("Boolean(document.querySelector('#auth-email'))", "sign-out to the real sign-in screen")
+    await page.send("Page.navigate", { url: `${origin}/` })
+    await page.waitFor("Boolean(document.querySelector('#auth-email'))", "private entry after public sign-out")
+    const afterSignOut = await page.evaluate(`fetch(${JSON.stringify(`/private/jellyfin/${process.env.STREAMSPACE_AUTH_BROWSER_PROFILE_ID}/${process.env.STREAMSPACE_AUTH_BROWSER_ITEM_ID}`)}, { credentials: 'include', headers: { range: 'bytes=0-31' } }).then((response) => response.status)`)
+    if (afterSignOut !== 401) throw new Error("The private Range path remained available after signing out.")
+
+    console.log("PASS real Streamspace root app: signed-in navigation reached Streaming and Library; both mapped profiles played the same generated H.264/AAC Jellyfin title, sought to distinct positions and resumed after reload; sign-out denied a later private Range request. This is a disposable Chromium/loopback test, not a physical iPhone or production-network check.")
+  } finally {
+    await page.close()
+  }
+}
+
+async function openTarget(port, url) {
+  const response = await fetch(`http://127.0.0.1:${port}/json/new?${encodeURIComponent(url)}`, { method: "PUT" })
+  if (!response.ok) throw new Error("Chrome could not open the disposable Streamspace root app.")
+  const target = await response.json()
+  const socket = new WebSocket(target.webSocketDebuggerUrl)
+  await new Promise((resolve, reject) => {
+    socket.addEventListener("open", resolve, { once: true })
+    socket.addEventListener("error", () => reject(new Error("Chrome DevTools connection failed.")), { once: true })
+  })
+  const page = new DevToolsPage(socket)
+  await page.send("Page.enable")
+  await page.send("Network.enable")
+  await page.send("Runtime.enable")
+  await page.waitFor("document.readyState === 'complete'", "the built Streamspace root app")
+  return page
 }
 
 async function openJellyfinFixturePlayer(page) {
@@ -711,9 +839,20 @@ try {
     "STREAMSPACE_PLAYBACK_SMOKE_PROGRESS_API_TOKEN",
     "STREAMSPACE_PLAYBACK_SMOKE_PROFILE_ONE_ID",
     "STREAMSPACE_PLAYBACK_SMOKE_PROFILE_TWO_ID",
+    "STREAMSPACE_AUTH_BROWSER_PASSWORD",
   ]) {
     delete browserSafeEnv[key]
   }
+  if (env.STREAMSPACE_AUTH_BROWSER_USE_ROOT_APP === "1") {
+    chrome = run(browser, [
+      "--headless=new", "--no-sandbox", "--disable-dev-shm-usage", "--autoplay-policy=no-user-gesture-required",
+      "--ignore-certificate-errors", "--no-proxy-server", "--remote-allow-origins=*", "--remote-debugging-port=9222", `--user-data-dir=${browserProfile}`,
+      "about:blank",
+    ], { detached: process.platform !== "win32", env: browserSafeEnv })
+    children.push(chrome)
+    await waitForDevTools(9222, chrome)
+    await testPrivateRootApp(9222)
+  } else {
   const fixtures = run("node", ["scripts/playback-smoke-servers.mjs"], { cwd: appDir, env })
   children.push(fixtures)
   await Promise.all([
@@ -749,6 +888,7 @@ try {
     await testJellyfinProfileLibrary(9222)
     await testSeerrProfileRequests(9222)
     console.log("The unsupported-format message remains covered by playback-compatibility and player component tests; this smoke does not infer codec support from a URL.")
+  }
   }
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error))
