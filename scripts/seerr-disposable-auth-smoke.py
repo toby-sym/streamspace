@@ -707,6 +707,22 @@ def verify_arr_metadata_fixture(container: str) -> None:
         raise RuntimeError("Disposable Arr service could not reach the trusted local HTTPS metadata fixture")
 
 
+def trust_local_metadata_in_arr(container: str) -> None:
+    """Trust only this run's local CA inside its disposable Arr container."""
+    result = subprocess.run(
+        [
+            "docker", "exec", "--user", "0", container, "sh", "-lc",
+            "install -d /usr/local/share/ca-certificates && cp /run/metadata/server.pem /usr/local/share/ca-certificates/streamspace-smoke.crt && update-ca-certificates",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=15,
+        check=False,
+    )
+    if result.returncode != 0:
+        raise RuntimeError("Pinned disposable Arr image could not trust the local test CA")
+
+
 def verify_local_radarr_import(
     probe: str,
     service: dict[str, Any],
@@ -1055,6 +1071,7 @@ def main() -> None:
                 )
                 wait_for_arr(probe, arr_url, service["name"])
                 if local_metadata_write:
+                    trust_local_metadata_in_arr(container)
                     verify_arr_metadata_fixture(container)
                 docker("stop", container)
                 api_key = secure_arr_config(config_dir / "config.xml")
@@ -1099,6 +1116,17 @@ def main() -> None:
             radarr = next((entry for entry in arr_services if entry[0]["slug"] == "radarr"), None)
             if not radarr:
                 raise RuntimeError("Disposable Seerr import proof has no configured Radarr instance")
+            lookup = probe_json(
+                probe,
+                radarr[1],
+                "/api/v3/movie/lookup?term=tmdb%3A731578",
+                radarr[2],
+            )
+            if not isinstance(lookup, list) or not any(
+                isinstance(item, dict) and item.get("tmdbId") == 731578
+                for item in lookup
+            ):
+                raise RuntimeError("Radarr did not resolve the fixed movie through the local metadata fixture")
             initial_movies = probe_json(probe, radarr[1], "/api/v3/movie?tmdbId=731578", radarr[2])
             if not isinstance(initial_movies, list) or initial_movies:
                 raise RuntimeError("Disposable Radarr was not empty for the fixed local request before Streamspace submission")
