@@ -75,7 +75,7 @@ class DevToolsPage {
 
   constructor(socket) {
     this.socket = socket
-    socket.addEventListener("message", (event) => {
+    listenToWebSocket(socket, "message", (event) => {
       const message = JSON.parse(event.data)
       if (message.method === "Network.requestWillBeSent") {
         this.requestUrls.push(message.params.request.url)
@@ -141,8 +141,8 @@ async function openPage(devToolsPort) {
   const target = await response.json()
   const socket = new WebSocket(target.webSocketDebuggerUrl)
   await new Promise((resolve, reject) => {
-    socket.addEventListener("open", resolve, { once: true })
-    socket.addEventListener("error", () => reject(new Error("Chrome DevTools connection failed.")), { once: true })
+    socket.onopen = resolve
+    socket.onerror = () => reject(new Error("Chrome DevTools connection failed."))
   })
   const page = new DevToolsPage(socket)
   await page.send("Page.enable")
@@ -151,6 +151,14 @@ async function openPage(devToolsPort) {
   await page.waitFor("document.readyState === 'complete'", "the Streamspace smoke page")
   await page.waitFor("Boolean(document.querySelector('input[aria-label=\"Search or paste a link\"]'))", "the Streamspace search field")
   return page
+}
+
+function listenToWebSocket(socket, eventName, listener) {
+  if (typeof socket.addEventListener === "function") {
+    socket.addEventListener(eventName, listener)
+  } else {
+    socket[`on${eventName}`] = listener
+  }
 }
 
 async function searchForFixture(page) {
@@ -320,6 +328,7 @@ async function testPrivateRootApp(port) {
       document.querySelector('form button[type="submit"], form button')?.click()
     })()`)
     await page.waitFor("Boolean(document.querySelector('[data-section=library]') && !document.querySelector('#auth-email'))", "the authenticated Streamspace root app", 20_000)
+    console.log("PASS root app sign-in: real Streamspace entry accepted the disposable Better Auth account.")
 
     const initialProfile = await page.evaluate("document.querySelector('[aria-label^=\"Switch profile, current profile\"]')?.getAttribute('aria-label')")
     const profileOneName = "Fixture Profile"
@@ -891,7 +900,11 @@ try {
   }
   }
 } catch (error) {
-  console.error(error instanceof Error ? error.message : String(error))
+  console.error(
+    process.env.STREAMSPACE_AUTH_BROWSER_USE_ROOT_APP === "1" && error instanceof Error
+      ? error.stack ?? error.message
+      : error instanceof Error ? error.message : String(error),
+  )
   process.exitCode = 1
 } finally {
   for (const child of children.reverse()) {
