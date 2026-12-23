@@ -449,7 +449,11 @@ try {
   await waitForSeerr()
   stage = "completed"
 
-  console.log("PASS actual Streamspace HTTP route with persisted profile sessions: two synthetic profiles used distinct real disposable non-admin Seerr sessions across database/store recreation; encrypted database rows, mapped readiness and own-list reads passed; one-profile unlink preserved the other; unmapped, mismatched, expired, and non-owned profiles were denied; no content-request write endpoint was called.")
+  console.log(
+    allowSyntheticRequest
+      ? "PASS actual Streamspace HTTP routes with persisted profile sessions: mapped Seerr request/status plus read isolation, encrypted grants, unlink, and unmapped/mismatched/expired/non-owned denial checks passed."
+      : "PASS actual Streamspace HTTP route with persisted profile sessions: encrypted grants, mapped readiness and own-list reads, unlink isolation, and unmapped/mismatched/expired/non-owned denial checks passed; no request write endpoint was called.",
+  )
 } catch {
   console.error(`Disposable Seerr session-route smoke failed at stage: ${stage}`)
   throw new Error(`Disposable Seerr session-route smoke failed at stage: ${stage}`)
