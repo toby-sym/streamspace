@@ -533,6 +533,7 @@ try {
       profileTwoId: profileIds.browserSecond,
       ownerId,
       email: "seerr-route-owner@example.test",
+      onStage: (rootStage) => { stage = rootStage },
       seerr: {
         url: input.baseUrl,
         profileOne: input.browserCredentials[0]!,
