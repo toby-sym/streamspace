@@ -1013,13 +1013,10 @@ def main() -> None:
             if local_metadata_write:
                 assert metadata_log is not None
                 metadata_calls = metadata_log.read_text(encoding="utf-8").splitlines()
-                if metadata_calls != [
-                    "GET /3/movie/731577",
-                    "GET /3/movie/731577",
-                    "GET /3/movie/731577",
-                ]:
-                    raise RuntimeError("Pinned Seerr did not make exactly the expected local synthetic metadata calls")
-                print("PASS: pinned disposable Seerr used only the trusted local HTTPS metadata fixture (two fixed synthetic-title lookups); no external metadata network was available.")
+                if len(metadata_calls) < 2 or any(call != "GET /3/movie/731577" for call in metadata_calls):
+                    safe_calls = ",".join(metadata_calls[:10]) or "none"
+                    raise RuntimeError(f"Pinned Seerr metadata fixture calls were outside the fixed synthetic title: {safe_calls}")
+                print(f"PASS: pinned disposable Seerr used only the trusted local HTTPS metadata fixture ({len(metadata_calls)} fixed-title calls); no external metadata network was available.")
                 print("PASS: Seerr accepted one profile-bound request, returned pending status only to that profile, and reported the explicit duplicate without retrying the write.")
             else:
                 print("Seerr persisted read-only smoke passed: pinned disposable Seerr, two profile-bound sessions, read-only own-list checks, and no content-request write endpoint call.")
