@@ -118,11 +118,8 @@ def json_request(
     extra_headers: dict[str, str] | None = None,
     probe_container: str | None = None,
 ) -> tuple[int, Any, list[str]]:
-    if (
-        os.environ.get("STREAMSPACE_SEERR_PERSISTED_READ_ONLY") == "1"
-        and path.split("?", 1)[0] == "/api/v1/request"
-        and method.upper() != "GET"
-    ):
+    if os.environ.get("STREAMSPACE_SEERR_PERSISTED_READ_ONLY") == "1" and method.upper() != "GET":
+        normalized_path = path.split("?", 1)[0]
         quota_fixture_write = (
             os.environ.get("STREAMSPACE_SEERR_QUOTA_FIXTURE_SMOKE") == "1"
             and method.upper() == "POST"
@@ -131,7 +128,17 @@ def json_request(
             and body.get("mediaId") in (731579, 731580)
             and set(body).issubset({"mediaType", "mediaId"})
         )
-        if not quota_fixture_write:
+        import_fixture_setup_write = (
+            os.environ.get("STREAMSPACE_SEERR_ARR_IMPORT_SMOKE") == "1"
+            and method.upper() == "POST"
+            and normalized_path in ("/api/v1/settings/radarr", "/api/v1/settings/radarr/test", "/api/v1/settings/sonarr", "/api/v1/settings/sonarr/test")
+        )
+        guarded_request_write = normalized_path == "/api/v1/request" and not quota_fixture_write
+        guarded_settings_write = normalized_path in (
+            "/api/v1/settings/radarr", "/api/v1/settings/radarr/test",
+            "/api/v1/settings/sonarr", "/api/v1/settings/sonarr/test",
+        ) and not import_fixture_setup_write
+        if guarded_request_write or guarded_settings_write:
             raise RuntimeError("Read-only Seerr smoke refuses content-request writes")
     if probe_container:
         request = {
@@ -478,6 +485,7 @@ def run_session_route_smoke(
     browser_request_fixture_media_id: int | None = None,
     link_credentials: list[dict[str, str]] | None = None,
     browser_credentials: list[dict[str, str]] | None = None,
+    browser_profile_ids: list[str] | None = None,
 ) -> None:
     payload = json.dumps({
         "baseUrl": base_url,
@@ -488,6 +496,7 @@ def run_session_route_smoke(
         **({"browserRequestFixtureMediaId": browser_request_fixture_media_id} if browser_request_fixture_media_id is not None else {}),
         **({"linkCredentials": link_credentials} if link_credentials is not None else {}),
         **({"browserCredentials": browser_credentials} if browser_credentials is not None else {}),
+        **({"browserProfileIds": browser_profile_ids} if browser_profile_ids is not None else {}),
     })
     result = subprocess.run(
         [
@@ -666,13 +675,76 @@ def start_arr_service(
     return f"http://{service['alias']}:{service['port']}", config_dir, library_dir
 
 
+def verify_local_radarr_import(
+    probe: str,
+    service: dict[str, Any],
+    base_url: str,
+    api_key: str,
+    library_dir: Path,
+    output_path: Path,
+) -> str:
+    """Import one locally generated file for the real synthetic Seerr request."""
+    import hashlib
+    import urllib.parse
+
+    movies: Any = []
+    for _attempt in range(45):
+        movies = probe_json(probe, base_url, "/api/v3/movie?tmdbId=731578", api_key)
+        if isinstance(movies, list) and movies:
+            break
+        time.sleep(1)
+    if not isinstance(movies, list) or len(movies) != 1:
+        raise RuntimeError("The real Streamspace Seerr request did not create exactly one disposable Radarr movie")
+    movie = movies[0]
+    if not isinstance(movie, dict) or not isinstance(movie.get("id"), int) or not isinstance(movie.get("path"), str):
+        raise RuntimeError("Disposable Radarr returned an invalid requested movie")
+    expected_root = "/fixture/synthetic-empty-library/"
+    if not movie["path"].startswith(expected_root):
+        raise RuntimeError("Requested Radarr movie escaped the disposable synthetic library")
+    host_movie_dir = library_dir / movie["path"].removeprefix("/fixture/")
+    host_movie_dir.mkdir(parents=True, exist_ok=True)
+    fixture_dir = output_path.parent / "generated-media"
+    fixture_dir.mkdir(parents=True, exist_ok=True)
+    generated = fixture_dir / "Streamspace Browser Disposable Fixture (2026).mp4"
+    subprocess.run(
+        [
+            "ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
+            "color=c=black:s=320x240:r=24:d=30", "-f", "lavfi", "-i",
+            "sine=frequency=440:sample_rate=48000:duration=30", "-c:v", "libx264",
+            "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart",
+            "-shortest", str(generated),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    imported = host_movie_dir / generated.name
+    shutil.copyfile(generated, imported)
+    query = urllib.parse.urlencode({"folder": movie["path"], "movieId": str(movie["id"]), "filterExistingFiles": "false"})
+    candidates = probe_json(probe, base_url, f"/api/v3/manualimport?{query}", api_key)
+    if not isinstance(candidates, list):
+        raise RuntimeError("Radarr manual import did not return a candidate list")
+    candidate = next((value for value in candidates if isinstance(value, dict) and value.get("path") == movie["path"] + "/" + generated.name), None)
+    if candidate is None:
+        raise RuntimeError("Radarr did not identify the locally generated movie file for manual import")
+    candidate["movieId"] = movie["id"]
+    probe_json(probe, base_url, "/api/v3/manualimport", api_key, method="POST", body=[candidate], expected_status=200)
+    movie_files = probe_json(probe, base_url, f"/api/v3/moviefile?movieId={movie['id']}", api_key)
+    if not isinstance(movie_files, list) or not any(isinstance(value, dict) and value.get("path") == candidate["path"] for value in movie_files):
+        raise RuntimeError("Radarr did not record the file after its actual manual import")
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(imported, output_path)
+    digest = hashlib.sha256(output_path.read_bytes()).hexdigest()
+    print(f"PASS real Radarr manual import: requested synthetic title received the generated H.264/AAC file; SHA-256 {digest}.")
+    return digest
+
+
 def probe_json(
     probe: str,
     base_url: str,
     path: str,
     api_key: str | None = None,
     method: str = "GET",
-    body: dict[str, Any] | None = None,
+    body: Any = None,
     expected_status: int = 200,
 ) -> Any:
     extra_headers = {"X-Api-Key": api_key} if api_key else None
@@ -851,7 +923,7 @@ def main() -> None:
     metadata_log: Path | None = None
     containers: list[str] = []
     networks: list[str] = []
-    arr_services: list[tuple[dict[str, Any], str, str]] = []
+    arr_services: list[tuple[dict[str, Any], str, str, Path]] = []
     stage = "disposable service setup"
     try:
         docker("network", "create", bridge)
@@ -933,20 +1005,21 @@ def main() -> None:
 
         # Route-only mode keeps this narrow auth/route check to Seerr + Jellyfin.
         # The separate Arr smoke has already verified service wiring.
-        if not route_only:
+        arr_import_mode = os.environ.get("STREAMSPACE_SEERR_ARR_IMPORT_SMOKE") == "1"
+        if not route_only or arr_import_mode:
             # Start Arr services on the same internal-only network. Their only
             # configured data path is an empty synthetic directory; no indexers or
             # download clients are added, and Seerr search prevention is enabled.
             for service in ARR_SERVICES:
                 container = f"streamspace-seerr-{run_id}-{service['slug']}"
                 containers.append(container)
-                arr_url, config_dir, _ = start_arr_service(service, container, root, internal)
+                arr_url, config_dir, library_dir = start_arr_service(service, container, root, internal)
                 wait_for_arr(probe, arr_url, service["name"])
                 docker("stop", container)
                 api_key = secure_arr_config(config_dir / "config.xml")
                 docker("start", container)
                 wait_for_arr(probe, arr_url, service["name"])
-                arr_services.append((service, arr_url, api_key))
+                arr_services.append((service, arr_url, api_key, library_dir))
 
         # Use the supported Seerr/Jellyfin owner sign-in, not an API key.
         stage = "Seerr Jellyfin owner sign-in"
@@ -971,9 +1044,21 @@ def main() -> None:
         stage = "validating Seerr owner session"
         owner_cookie = session_cookie(set_cookies)
 
-        if not route_only:
-            for service, arr_url, api_key in arr_services:
+        if not route_only or arr_import_mode:
+            for service, arr_url, api_key, _library_dir in arr_services:
                 configure_seerr_arr(probe, owner_cookie, service, arr_url, api_key)
+        if arr_import_mode:
+            for configured_service, service_url, service_key, _library_dir in arr_services:
+                indexers = probe_json(probe, service_url, "/api/v3/indexer", service_key)
+                download_clients = probe_json(probe, service_url, "/api/v3/downloadclient", service_key)
+                if indexers != [] or download_clients != []:
+                    raise RuntimeError(f"Disposable {configured_service['name']} unexpectedly has indexers or download clients")
+            radarr = next((entry for entry in arr_services if entry[0]["slug"] == "radarr"), None)
+            if not radarr:
+                raise RuntimeError("Disposable Seerr import proof has no configured Radarr instance")
+            initial_movies = probe_json(probe, radarr[1], "/api/v3/movie?tmdbId=731578", radarr[2])
+            if not isinstance(initial_movies, list) or initial_movies:
+                raise RuntimeError("Disposable Radarr was not empty for the fixed local request before Streamspace submission")
 
         # The real Seerr container is isolated from the public network. A
         # successful write is only attempted in the opt-in fixed-title mode,
@@ -1015,7 +1100,7 @@ def main() -> None:
             owner_cookie,
             "browser-profile-request@example.test",
             "streamspace-browser-profile-request",
-            permissions=32,
+            permissions=416 if os.environ.get("STREAMSPACE_SEERR_ARR_IMPORT_SMOKE") == "1" else 32,
         )
         browser_second_id, browser_second_cookie, browser_second_password = create_local_user(
             SEERR_URL,
@@ -1056,7 +1141,67 @@ def main() -> None:
                 {"email": "browser-profile-request@example.test", "password": browser_request_password},
                 {"email": "browser-profile-second@example.test", "password": browser_second_password},
             ] if os.environ.get("STREAMSPACE_SEERR_BUILT_APP_BROWSER_SMOKE") == "1" else None),
+            browser_profile_ids=(
+                [os.environ.get("STREAMSPACE_SEERR_BROWSER_PROFILE_ONE_ID", ""), os.environ.get("STREAMSPACE_SEERR_BROWSER_PROFILE_TWO_ID", "")]
+                if os.environ.get("STREAMSPACE_SEERR_ARR_IMPORT_SMOKE") == "1" else None
+            ),
         )
+
+        if arr_import_mode:
+            radarr = next((entry for entry in arr_services if entry[0]["slug"] == "radarr"), None)
+            output = os.environ.get("STREAMSPACE_SEERR_IMPORTED_FIXTURE_OUTPUT")
+            if not radarr or not output:
+                raise RuntimeError("The disposable import proof requires its configured Radarr and runner-temporary output path")
+            verify_local_radarr_import(probe, radarr[0], radarr[1], radarr[2], radarr[3], Path(output))
+            available = False
+            for _attempt in range(60):
+                status, requests, _ = json_request(
+                    SEERR_URL,
+                    f"/api/v1/request?requestedBy={browser_request_id}&take=10&skip=0&filter=all",
+                    cookie=browser_request_cookie,
+                    probe_container=probe,
+                )
+                available = status == 200 and isinstance(requests, dict) and any(
+                    isinstance(item, dict)
+                    and item.get("media", {}).get("tmdbId") == 731578
+                    and item.get("media", {}).get("status") == 5
+                    for item in requests.get("results", [])
+                )
+                if available:
+                    break
+                time.sleep(1)
+            if not available:
+                raise RuntimeError("Seerr did not report the actual imported Radarr request as available")
+            print("PASS real Seerr status: the mapped non-admin profile's imported synthetic title is available.")
+            profile_one_id = os.environ.get("STREAMSPACE_SEERR_BROWSER_PROFILE_ONE_ID", "")
+            profile_two_id = os.environ.get("STREAMSPACE_SEERR_BROWSER_PROFILE_TWO_ID", "")
+            if not profile_one_id or not profile_two_id:
+                raise RuntimeError("The same-profile normal-app import verification requires its fixed disposable profile IDs")
+            playback_env = {
+                **os.environ,
+                "STREAMSPACE_PRIVATE_ROOT_APP_SMOKE": "1",
+                "JELLYFIN_SMOKE_IMPORTED_FIXTURE_PATH": output,
+                "JELLYFIN_SMOKE_IMPORTED_TITLE": "Streamspace Browser Disposable Fixture",
+                "JELLYFIN_SMOKE_PROFILE_ONE_ID": profile_one_id,
+                "JELLYFIN_SMOKE_PROFILE_TWO_ID": profile_two_id,
+                "JELLYFIN_SMOKE_SEERR_URL": seerr_host_url,
+                "JELLYFIN_SMOKE_SEERR_PROFILE_ONE_EMAIL": "browser-profile-request@example.test",
+                "JELLYFIN_SMOKE_SEERR_PROFILE_ONE_PASSWORD": browser_request_password,
+                "JELLYFIN_SMOKE_SEERR_PROFILE_TWO_EMAIL": "browser-profile-second@example.test",
+                "JELLYFIN_SMOKE_SEERR_PROFILE_TWO_PASSWORD": browser_second_password,
+            }
+            playback = subprocess.run(
+                ["pnpm", "--filter", "@conduit/server", "exec", "tsx", "scripts/jellyfin-disposable-smoke.ts"],
+                env=playback_env,
+                capture_output=True,
+                text=True,
+                timeout=300,
+                check=False,
+            )
+            if playback.returncode != 0:
+                safe_tail = " | ".join(playback.stdout.splitlines()[-8:])
+                raise RuntimeError(f"Normal-app playback after local import failed: {safe_tail or 'no safe stage output'}")
+            print(playback.stdout.strip())
 
         if os.environ.get("STREAMSPACE_SEERR_QUOTA_FIXTURE_SMOKE") == "1":
             if not (route_only and persisted_read_only and local_metadata_write):

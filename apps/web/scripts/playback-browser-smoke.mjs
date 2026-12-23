@@ -357,6 +357,7 @@ async function testJellyfinBackedSource(port) {
 
 async function testPrivateRootApp(port) {
   const seerrLive = process.env.STREAMSPACE_AUTH_BROWSER_SEERR_MODE === "live"
+  const libraryTitle = process.env.STREAMSPACE_AUTH_BROWSER_LIBRARY_TITLE ?? "Profile A Fixture"
   const seerrCheckpoint = (label) => {
     if (seerrLive) console.log(`SAFE SEERR BROWSER CHECKPOINT: ${label}`)
   }
@@ -430,10 +431,10 @@ async function testPrivateRootApp(port) {
     await page.waitFor("document.querySelector('[data-section=discover]')?.getAttribute('aria-current') === 'page'", "the normal Streaming destination")
     await page.evaluate("document.querySelector('[data-section=library]')?.click()")
     await page.waitFor("document.querySelector('[data-section=library]')?.getAttribute('aria-current') === 'page' && Boolean(document.querySelector('#jellyfin-library-heading'))", "the real Library destination")
-    await page.waitFor("document.body.innerText.includes('Profile A Fixture')", "the mapped synthetic Jellyfin title in the real Library")
+    await page.waitFor(`document.body.innerText.includes(${JSON.stringify(libraryTitle)})`, "the mapped synthetic Jellyfin title in the real Library")
 
     const play = await page.evaluate(`(() => {
-      const button = [...document.querySelectorAll('button')].find((candidate) => candidate.textContent?.includes('Play') && candidate.textContent?.includes('Profile A Fixture'))
+      const button = [...document.querySelectorAll('button')].find((candidate) => candidate.textContent?.includes('Play') && candidate.textContent?.includes(${JSON.stringify(process.env.STREAMSPACE_AUTH_BROWSER_LIBRARY_TITLE ?? "Profile A Fixture")}))
       if (!button) return false
       button.click()
       return true
@@ -457,8 +458,8 @@ async function testPrivateRootApp(port) {
     await page.waitFor(`(async () => { const response = await fetch(${JSON.stringify(progressOnePath)}, { credentials: 'include' }); const data = await response.json().catch(() => ({})); return response.ok && data.item && data.item.positionMs >= 9500 })()`, "Profile One's saved checkpoint")
 
     await selectProfile(page, profileOneName, profileTwoName)
-    await page.waitFor("document.body.innerText.includes('Profile A Fixture')", "the same authorized title for Profile Two")
-    const playTwo = await page.evaluate(`(() => { const button = [...document.querySelectorAll('button')].find((candidate) => candidate.textContent?.includes('Play') && candidate.textContent?.includes('Profile A Fixture')); if (!button) return false; button.click(); return true })()`)
+    await page.waitFor(`document.body.innerText.includes(${JSON.stringify(libraryTitle)})`, "the same authorized title for Profile Two")
+    const playTwo = await page.evaluate(`(() => { const button = [...document.querySelectorAll('button')].find((candidate) => candidate.textContent?.includes('Play') && candidate.textContent?.includes(${JSON.stringify(libraryTitle)})); if (!button) return false; button.click(); return true })()`)
     if (!playTwo) throw new Error("Profile Two did not receive the authorized Library title.")
     await page.waitFor("(() => { const video = document.querySelector('video'); return video && video.readyState >= 2 && !video.paused && video.videoWidth > 0 && video.currentTime < 2 })()", "Profile Two's independent start position", 30_000)
     await page.evaluate("document.querySelector('video').currentTime = 20")
@@ -472,15 +473,15 @@ async function testPrivateRootApp(port) {
     await page.waitFor("Boolean(document.querySelector('[data-section=library]'))", "the root app after reload")
     await page.waitFor(`document.querySelector('[aria-label^="Switch profile, current profile"]')?.getAttribute('aria-label') === ${JSON.stringify(`Switch profile, current profile ${profileTwoName}`)}`, "Profile Two restored after reload")
     await page.evaluate("document.querySelector('[data-section=library]')?.click()")
-    await page.waitFor("document.body.innerText.includes('Profile A Fixture')", "Library after reload")
-    const playResumeB = await page.evaluate(`(() => { const button = [...document.querySelectorAll('button')].find((candidate) => candidate.textContent?.includes('Play') && candidate.textContent?.includes('Profile A Fixture')); if (!button) return false; button.click(); return true })()`)
+    await page.waitFor(`document.body.innerText.includes(${JSON.stringify(libraryTitle)})`, "Library after reload")
+    const playResumeB = await page.evaluate(`(() => { const button = [...document.querySelectorAll('button')].find((candidate) => candidate.textContent?.includes('Play') && candidate.textContent?.includes(${JSON.stringify(libraryTitle)})); if (!button) return false; button.click(); return true })()`)
     if (!playResumeB) throw new Error("The reloaded root Library did not expose Profile Two playback.")
     await page.waitFor("(() => { const video = document.querySelector('video'); return video && video.readyState >= 2 && video.currentTime >= 19.2 })()", "Profile Two resume after reload", 30_000)
 
     await selectProfile(page, profileTwoName, profileOneName)
     await page.evaluate("document.querySelector('[data-section=library]')?.click()")
-    await page.waitFor("document.body.innerText.includes('Profile A Fixture')", "Profile One Library after profile switch")
-    const playResumeA = await page.evaluate(`(() => { const button = [...document.querySelectorAll('button')].find((candidate) => candidate.textContent?.includes('Play') && candidate.textContent?.includes('Profile A Fixture')); if (!button) return false; button.click(); return true })()`)
+    await page.waitFor(`document.body.innerText.includes(${JSON.stringify(libraryTitle)})`, "Profile One Library after profile switch")
+    const playResumeA = await page.evaluate(`(() => { const button = [...document.querySelectorAll('button')].find((candidate) => candidate.textContent?.includes('Play') && candidate.textContent?.includes(${JSON.stringify(libraryTitle)})); if (!button) return false; button.click(); return true })()`)
     if (!playResumeA) throw new Error("Profile One Library did not expose playback after switching back.")
     await page.waitFor("(() => { const video = document.querySelector('video'); return video && video.readyState >= 2 && video.currentTime >= 9.2 && video.currentTime < 15 })()", "Profile One's separate resume after reload", 30_000)
 
@@ -547,9 +548,6 @@ async function testSeerrInRootApp(page, profileOneName, profileTwoName) {
     if (![profileOneEmail, profileOnePassword, profileTwoEmail, profileTwoPassword].every(Boolean)) {
       throw new Error("Disposable Seerr browser-link inputs were not provided.")
     }
-    await linkProfile(profileOneEmail, profileOnePassword, profileOneName)
-    seerrCheckpoint("profile-one-link")
-    await page.waitFor("document.body.innerText.includes('This Seerr account has no requests yet.')", "Profile One's own empty request list")
     const submitSearch = async (query) => {
       await page.evaluate(`(() => {
         const input = document.querySelector('#seerr-title-search')
@@ -559,6 +557,26 @@ async function testSeerrInRootApp(page, profileOneName, profileTwoName) {
         input.closest('form').requestSubmit()
       })()`)
     }
+    await linkProfile(profileOneEmail, profileOnePassword, profileOneName)
+    seerrCheckpoint("profile-one-link")
+    if (process.env.STREAMSPACE_AUTH_BROWSER_SEERR_EXPECT_EXISTING === "1") {
+      await page.waitFor(`document.body.innerText.includes(${JSON.stringify(browserFixtureTitle)}) && document.body.innerText.includes('Available')`, "the previously requested title imported into the local Radarr fixture")
+      await submitSearch(browserFixtureTitle)
+      await page.waitFor(`document.body.innerText.includes(${JSON.stringify(browserFixtureTitle)}) && document.body.innerText.includes('Available')`, "the real available status from the imported Radarr file")
+      await selectProfile(page, profileOneName, profileTwoName)
+      await page.evaluate("document.querySelector('[data-section=requests]')?.click()")
+      await page.waitFor("document.querySelector('[data-section=requests]')?.getAttribute('aria-current') === 'page' && Boolean(document.querySelector('#seerr-title-search'))", "Add to Library after switching to the separate profile")
+      await linkProfile(profileTwoEmail, profileTwoPassword, profileTwoName)
+      await page.waitFor("document.body.innerText.includes('This Seerr account has no requests yet.')", "Profile Two's independent empty request list")
+      await submitSearch(browserFixtureTitle)
+      await page.waitFor(`document.body.innerText.includes(${JSON.stringify(browserFixtureTitle)}) && document.body.innerText.includes('Not Requested')`, "Profile Two's independent status after Profile One's import")
+      const existingModePosts = page.requestEvents.filter((event) => event.method === 'POST' && /\/seerr\/requests(?:\?|$)/.test(new URL(event.url).pathname))
+      if (existingModePosts.length !== 0) throw new Error("Reading the imported request status unexpectedly submitted another Seerr request.")
+      await selectProfile(page, profileTwoName, profileOneName)
+      seerrCheckpoint("imported-available-status-and-profile-isolation")
+      return
+    }
+    await page.waitFor("document.body.innerText.includes('This Seerr account has no requests yet.')", "Profile One's own empty request list")
     const beforeSearchPosts = page.requestEvents.filter((event) => event.method === 'POST' && /\/seerr\/requests(?:\?|$)/.test(new URL(event.url).pathname)).length
     await submitSearch(browserFixtureTitle)
     await page.waitFor(`document.body.innerText.includes(${JSON.stringify(browserFixtureTitle)}) && document.body.innerText.includes('Not Requested')`, "Profile One's separate browser-flow Seerr search result from local metadata")
@@ -597,7 +615,7 @@ async function testSeerrInRootApp(page, profileOneName, profileTwoName) {
     seerrCheckpoint("profile-one-request-accepted")
     seerrCheckpoint("profile-one-explicit-request")
     await page.evaluate(`(() => [...document.querySelectorAll('button')].find((candidate) => candidate.textContent?.includes('Refresh requests'))?.click())()`)
-    await page.waitFor(`document.body.innerText.includes(${JSON.stringify(browserFixtureTitle)}) && document.body.innerText.includes('Pending Approval')`, "Profile One's real pending request status")
+    await page.waitFor(`document.body.innerText.includes(${JSON.stringify(browserFixtureTitle)}) && /Pending Approval|Processing|Available/.test(document.body.innerText)`, "Profile One's real Seerr request status")
     seerrCheckpoint("profile-one-pending-status")
 
     await selectProfile(page, profileOneName, profileTwoName)

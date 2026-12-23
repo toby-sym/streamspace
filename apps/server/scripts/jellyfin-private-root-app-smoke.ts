@@ -48,6 +48,8 @@ export async function runPrivateRootAppSmoke(input: {
     profileOne: { email: string; password: string }
     profileTwo: { email: string; password: string }
     browserFixtureMediaId?: number
+    /** The request was submitted in the first disposable phase and imported before this UI pass. */
+    expectExisting?: boolean
   }
 }): Promise<void> {
   const repositoryRoot = fileURLToPath(new URL("../../..", import.meta.url))
@@ -171,6 +173,7 @@ export async function runPrivateRootAppSmoke(input: {
       STREAMSPACE_AUTH_BROWSER_SECOND_PROFILE_ID: input.profileTwoId,
       ...(input.jellyfin ? { STREAMSPACE_AUTH_BROWSER_ITEM_ID: input.jellyfin.itemId } : {}),
       STREAMSPACE_AUTH_BROWSER_USE_ROOT_APP: "1",
+      ...(process.env.JELLYFIN_SMOKE_IMPORTED_TITLE ? { STREAMSPACE_AUTH_BROWSER_LIBRARY_TITLE: process.env.JELLYFIN_SMOKE_IMPORTED_TITLE } : {}),
       ...(input.seerr ? {
         STREAMSPACE_AUTH_BROWSER_SEERR_MODE: "live",
         STREAMSPACE_AUTH_BROWSER_SEERR_PROFILE_ONE_EMAIL: input.seerr.profileOne.email,
@@ -180,6 +183,7 @@ export async function runPrivateRootAppSmoke(input: {
         ...(input.seerr.browserFixtureMediaId ? {
           STREAMSPACE_AUTH_BROWSER_SEERR_MEDIA_ID: String(input.seerr.browserFixtureMediaId),
         } : {}),
+        ...(input.seerr.expectExisting ? { STREAMSPACE_AUTH_BROWSER_SEERR_EXPECT_EXISTING: "1" } : {}),
         STREAMSPACE_AUTH_BROWSER_SEERR_ONLY: input.jellyfin ? "0" : "1",
       } : { STREAMSPACE_AUTH_BROWSER_SEERR_FIXTURE: "1" }),
     })
