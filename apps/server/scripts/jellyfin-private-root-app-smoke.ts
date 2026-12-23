@@ -176,6 +176,18 @@ function createSeerrBrowserFixture(db: Database, apiPort: number, profileOneId: 
       sendJson(response, { message: "Forbidden" }, 403)
       return true
     }
+    if (profileId !== profileOneId && profileId !== profileTwoId) {
+      if (request.method === "GET" && match[2] === "connection") {
+        sendJson(response, { state: "profile-unlinked", canUnlink: false })
+      } else if (request.method === "GET" && (match[2] === "requests" || match[2] === "search")) {
+        sendJson(response, match[2] === "search"
+          ? { state: "profile-unlinked" }
+          : { state: "profile-unlinked", requests: [] })
+      } else {
+        sendJson(response, { message: "Profile is not linked in this synthetic fixture" }, 403)
+      }
+      return true
+    }
 
     const key = `${profileId}:movie:81001`
     if (match[2] === "connection" && request.method === "GET") {
