@@ -47,7 +47,7 @@ NODE_PROBE_REQUEST = r"""
         ...(request.extraHeaders || {}),
       },
       ...(request.body ? { body: JSON.stringify(request.body) } : {}),
-      signal: AbortSignal.timeout(1800),
+      signal: AbortSignal.timeout(request.timeoutMs || 1800),
     });
     const bytes = Buffer.from(await response.arrayBuffer());
     if (bytes.length > 1048576) throw new Error("response too large");
@@ -118,6 +118,7 @@ def json_request(
     cookie: str | None = None,
     extra_headers: dict[str, str] | None = None,
     probe_container: str | None = None,
+    timeout: float = 8,
 ) -> tuple[int, Any, list[str]]:
     if os.environ.get("STREAMSPACE_SEERR_PERSISTED_READ_ONLY") == "1" and method.upper() != "GET":
         normalized_path = path.split("?", 1)[0]
@@ -149,6 +150,7 @@ def json_request(
             "body": body,
             "cookie": cookie,
             "extraHeaders": extra_headers or {},
+            "timeoutMs": max(1000, int(timeout * 1000) - 1000),
         }
         try:
             result = subprocess.run(
@@ -156,7 +158,7 @@ def json_request(
                 input=json.dumps(request),
                 capture_output=True,
                 text=True,
-                timeout=8,
+                timeout=timeout + 2,
                 check=False,
             )
         except (OSError, subprocess.TimeoutExpired):
@@ -799,6 +801,7 @@ def probe_json(
     method: str = "GET",
     body: Any = None,
     expected_status: int = 200,
+    timeout: float = 8,
 ) -> Any:
     extra_headers = {"X-Api-Key": api_key} if api_key else None
     try:
@@ -809,6 +812,7 @@ def probe_json(
             body=body,
             extra_headers=extra_headers,
             probe_container=probe,
+            timeout=timeout,
         )
     except ConnectionError:
         service = urllib.parse.urlsplit(base_url).hostname or "disposable service"
@@ -1138,6 +1142,7 @@ def main() -> None:
                 radarr[1],
                 "/api/v3/movie/lookup?term=tmdb%3A731578",
                 radarr[2],
+                timeout=30,
             )
             if not isinstance(lookup, list) or not any(
                 isinstance(item, dict) and item.get("tmdbId") == 731578
