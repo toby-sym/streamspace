@@ -335,7 +335,7 @@ async function testPrivateRootApp(port) {
       }
       set('#auth-email', ${JSON.stringify(email)})
       set('#auth-password', ${JSON.stringify(password)})
-      document.querySelector('form button[type="submit"], form button')?.click()
+      document.querySelector('form')?.requestSubmit()
     })()`)
     await page.waitFor("Boolean(document.querySelector('[data-section=library]') && !document.querySelector('#auth-email'))", "the authenticated Streamspace root app", 20_000)
     console.log("PASS root app sign-in: real Streamspace entry accepted the disposable Better Auth account.")
