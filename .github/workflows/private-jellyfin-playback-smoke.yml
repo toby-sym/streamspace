@@ -2,7 +2,7 @@ name: Jellyfin playback regression smoke
 
 on:
   push:
-    branches: [main, feature/jellyfin-private-ingress]
+    branches: [main, feature/jellyfin-private-ingress, feature/integrated-trial-title-smoke]
 
 permissions:
   contents: read
@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   regression-smoke:
-    if: github.repository == 'toby-sym/streamspace' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/jellyfin-private-ingress')
+    if: github.repository == 'toby-sym/streamspace' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/jellyfin-private-ingress' || github.ref == 'refs/heads/feature/integrated-trial-title-smoke')
     runs-on: ubuntu-22.04
     timeout-minutes: 35
     steps:
