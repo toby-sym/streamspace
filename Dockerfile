@@ -89,7 +89,7 @@ LABEL org.opencontainers.image.version=$RELEASE_VERSION \
       org.opencontainers.image.revision=$RELEASE_REVISION
 ENV NODE_ENV=production CONDUIT_RELEASE_VERSION=$RELEASE_VERSION CONDUIT_RELEASE_REVISION=$RELEASE_REVISION
 WORKDIR /app
-COPY --from=server-build /prod/server ./
+COPY --chown=node:node --from=server-build /prod/server ./
 USER node
 EXPOSE 3000
 CMD ["sh", "-c", "node dist/migrate.js && exec node dist/index.js"]
