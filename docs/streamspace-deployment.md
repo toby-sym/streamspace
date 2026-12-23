@@ -688,17 +688,48 @@ catalogue metadata through TMDB, so a real request may contact that provider;
 the disposable smoke replaces only the fixed metadata host with its local TLS
 fixture and cannot prove live-provider behavior.
 
-Disposable CI has exercised actual Jellyfin and Seerr service APIs and
-Sonarr/Radarr readiness with generated test identities. One normal-built app
-browser run also tested a synthetic Add to Library queue-to-available state,
-then played the generated Jellyfin title. The queue was handled by a local
-fixture; the Jellyfin media came from the disposable Jellyfin service. This is
-not a real-provider request-to-import flow. Seerr resolves a requested title
-through its fixed external TMDB client before accepting a real request, and
-the current trial has no indexer/download client and mounts media read-only.
-No external metadata lookup or provider write was made. A real request → queue
-→ import → Library journey remains unverified and is not enabled. Do not call a
-local fixture a Seerr request or media import.
+The branch-only Seerr import smoke uses the pinned disposable Seerr, Radarr,
+Sonarr, and Jellyfin services on an internal-only Docker network. It signs in
+with two disposable non-admin Seerr users linked to separate Streamspace
+profiles. Its metadata hostnames resolve only to a local TLS fixture serving
+fixed synthetic title IDs; no external metadata lookup or media acquisition
+is made. The built Streamspace app submits one explicit Seerr request, checks
+profile isolation and duplicate handling, and verifies Seerr created exactly
+one matching Radarr movie. The smoke then generates a short H.264/AAC MP4,
+places it in the disposable Radarr library, and asks Radarr to run its real
+`ManualImport` command. It verifies the imported file hash, triggers Seerr's
+Radarr scan, and checks that the same profile sees the title as available.
+This proves a real disposable Seerr request and Radarr manual import with
+local test data; it does not prove indexer/download-client acquisition or an
+automatic Radarr search/import workflow.
+
+The final browser stage uses the normal production-built Streamspace UI with
+the exact Radarr-imported bytes in disposable Jellyfin. It checks mapped
+profile Library browse, browser decode and seek, profile-scoped resume after
+reload, and sign-out denial on a separate loopback-only private test entry.
+Public entry remains unable to serve the private media route. This is local
+CI evidence, not a Coolify deployment, a public/private DNS test, or physical
+iPhone playback. The normal Coolify trial file remains safe by default:
+Seerr request routes and private playback are off, and `/media` is read-only
+with no indexers or download clients. Do not use that stack to claim an
+import-capable setup.
+
+For an owner-operated import trial, first keep `STREAMSPACE_SEERR_REQUESTS_ENABLED=false`
+and confirm the current resource and data path. Seerr, Radarr, Sonarr, and
+Jellyfin must resolve each other by their private Compose service names
+(`seerr:5055`, `radarr:7878`, `sonarr:8989`, and `jellyfin:8096`). Connect
+Seerr to the intended Arr service using its private URL and API key in Seerr's
+private configuration; confirm the selected root folder and quality profile
+are the intended ones. The current media trial mounts the host path read-only,
+so a later locally generated/rights-cleared import requires a separately
+approved temporary writable staging path for Radarr and a matching read-only
+library path for Jellyfin. Do not change the live mount or add indexers or
+download clients for this check. Only after a deliberate private service and
+metadata-egress decision should the owner enable requests; users then link
+their own non-admin Seerr session to each Streamspace profile in the app.
+Keep the Streamspace login/profile as the only browser account and leave
+Jellyfin playback disabled until the separate private HTTPS ingress and
+profile grants are configured and verified.
 
 For a later rights-cleared browser trial, sign in once to Streamspace, select a
 mapped profile, open Library, play and seek the authorized item over the
