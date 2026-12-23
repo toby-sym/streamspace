@@ -132,9 +132,14 @@ class DevToolsPage {
   }
 }
 
-async function openPage(devToolsPort) {
+async function openPage(
+  devToolsPort,
+  pageUrl = `${origin}/playback-smoke.html?tls=1`,
+  expectedReadyExpression = `Boolean(document.querySelector('input[aria-label="Search or paste a link"]'))`,
+  expectedReadyLabel = "the Streamspace smoke page",
+) {
   const response = await fetch(
-    `http://127.0.0.1:${devToolsPort}/json/new?${encodeURIComponent(`${origin}/playback-smoke.html?tls=1`)}`,
+    `http://127.0.0.1:${devToolsPort}/json/new?${encodeURIComponent(pageUrl)}`,
     { method: "PUT" },
   )
   if (!response.ok) throw new Error("Chrome could not create a playback smoke tab.")
@@ -148,8 +153,8 @@ async function openPage(devToolsPort) {
   await page.send("Page.enable")
   await page.send("Network.enable")
   await page.send("Runtime.enable")
-  await page.waitFor("document.readyState === 'complete'", "the Streamspace smoke page")
-  await page.waitFor("Boolean(document.querySelector('input[aria-label=\"Search or paste a link\"]'))", "the Streamspace search field")
+  await page.waitFor("document.readyState === 'complete'", expectedReadyLabel)
+  if (expectedReadyExpression) await page.waitFor(expectedReadyExpression, expectedReadyLabel)
   return page
 }
 
@@ -309,7 +314,12 @@ async function testJellyfinBackedSource(port) {
 }
 
 async function testPrivateRootApp(port) {
-  const page = new DevToolsPage(await openTarget(port, `${origin}/`))
+  const page = await openPage(
+    port,
+    `${origin}/`,
+    "Boolean(document.querySelector('#auth-email') && document.querySelector('#auth-password'))",
+    "the built Streamspace root app",
+  )
   try {
     await page.waitFor("Boolean(document.querySelector('#auth-email') && document.querySelector('#auth-password') && !document.querySelector('#auth-email').disabled)", "the ready Streamspace sign-in form")
     const email = process.env.STREAMSPACE_AUTH_BROWSER_EMAIL
@@ -418,23 +428,6 @@ async function testPrivateRootApp(port) {
   } finally {
     await page.close()
   }
-}
-
-async function openTarget(port, url) {
-  const response = await fetch(`http://127.0.0.1:${port}/json/new?${encodeURIComponent(url)}`, { method: "PUT" })
-  if (!response.ok) throw new Error("Chrome could not open the disposable Streamspace root app.")
-  const target = await response.json()
-  const socket = new WebSocket(target.webSocketDebuggerUrl)
-  await new Promise((resolve, reject) => {
-    socket.addEventListener("open", resolve, { once: true })
-    socket.addEventListener("error", () => reject(new Error("Chrome DevTools connection failed.")), { once: true })
-  })
-  const page = new DevToolsPage(socket)
-  await page.send("Page.enable")
-  await page.send("Network.enable")
-  await page.send("Runtime.enable")
-  await page.waitFor("document.readyState === 'complete'", "the built Streamspace root app")
-  return page
 }
 
 async function openJellyfinFixturePlayer(page) {
