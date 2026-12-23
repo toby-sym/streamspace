@@ -1,0 +1,95 @@
+name: Release runtime boot smoke
+
+on:
+  push:
+    branches: [defect/release-runtime-copyfix]
+
+permissions:
+  contents: read
+
+jobs:
+  server-boot:
+    if: github.repository == 'toby-sym/streamspace' && github.ref == 'refs/heads/defect/release-runtime-copyfix'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out the exact release-based candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build and boot the server against disposable PostgreSQL 17
+        env:
+          EXPECTED_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          suffix="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT:-1}"
+          network="streamspace-runtime-smoke-${suffix}"
+          postgres="streamspace-runtime-postgres-${suffix}"
+          app="streamspace-runtime-app-${suffix}"
+          image="streamspace-runtime-smoke:${suffix}"
+          cleanup() {
+            docker rm -fv "$app" "$postgres" >/dev/null 2>&1 || true
+            docker network rm "$network" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+
+          docker build --target server --tag "$image" .
+          docker network create --internal "$network" >/dev/null
+          database_password="$(python3 -c 'import secrets; print(secrets.token_hex(24))')"
+          docker run --detach \
+            --name "$postgres" \
+            --network "$network" \
+            --network-alias postgres \
+            --env POSTGRES_USER=conduit \
+            --env POSTGRES_DB=conduit \
+            --env "POSTGRES_PASSWORD=$database_password" \
+            --health-cmd 'pg_isready -U conduit -d conduit' \
+            --health-interval 2s --health-timeout 2s --health-retries 45 \
+            postgres:17-alpine >/dev/null
+
+          ready=false
+          for _ in $(seq 1 90); do
+            state="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$postgres" 2>/dev/null || true)"
+            if [[ "$state" == healthy ]]; then ready=true; break; fi
+            sleep 2
+          done
+          test "$ready" = true || { echo 'Disposable PostgreSQL did not become healthy.' >&2; exit 1; }
+
+          docker run --detach \
+            --name "$app" \
+            --network "$network" \
+            --env "DATABASE_URL=postgresql://conduit:${database_password}@postgres:5432/conduit" \
+            --env BETTER_AUTH_SECRET=synthetic-runtime-smoke-secret-0123456789abcdef \
+            --env ADDON_ENCRYPTION_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef \
+            --env BETTER_AUTH_URL=https://runtime-smoke.invalid \
+            --env WEB_ORIGIN=https://runtime-smoke.invalid \
+            --env CONDUIT_BOOTSTRAP_MODE=manual \
+            --env CONDUIT_BOOTSTRAP_TOKEN= \
+            --env CONDUIT_UPDATE_TRACK=stable \
+            --env CONDUIT_UPDATE_CHECKS=false \
+            --env TRUST_PROXY=true \
+            --env PORT=3000 \
+            "$image" >/dev/null
+
+          for _ in $(seq 1 90); do
+            if docker exec "$app" node --input-type=module -e \
+              'const response = await fetch("http://127.0.0.1:3000/health"); if (!response.ok) process.exit(1)' \
+              >/dev/null 2>&1; then
+              echo 'Release-based server completed migrations and passed its local health check.'
+              exit 0
+            fi
+            running="$(docker inspect --format '{{.State.Running}}' "$app" 2>/dev/null || true)"
+            [[ "$running" == true ]] || break
+            sleep 2
+          done
+
+          echo 'Disposable server failed its local health check.' >&2
+          docker inspect --format 'Disposable server state: {{.State.Status}} (exit {{.State.ExitCode}})' "$app" >&2 || true
+          docker logs --tail 40 "$app" 2>&1 \
+            | sed -E \
+                -e 's#(postgres(ql)?://[^:/@]+:)[^@]+@#\1[redacted]@#g' \
+                -e 's#(BETTER_AUTH_SECRET|ADDON_ENCRYPTION_KEY|CONDUIT_BOOTSTRAP_TOKEN|POSTGRES_PASSWORD)[=:][^[:space:]]+#\1=[redacted]#g' \
+            | tail -n 40 >&2
+          exit 1
