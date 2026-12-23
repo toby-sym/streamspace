@@ -102,6 +102,7 @@ def open_local(
         headers.update(extra_headers)
     request = urllib.request.Request(url, data=data, headers=headers, method=method)
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    stage = "disposable service setup"
     try:
         with opener.open(request, timeout=timeout) as response:
             return response.status, response.read(1_048_577), response.headers.get_all("Set-Cookie") or []
@@ -874,6 +875,7 @@ def main() -> None:
             start_local_metadata_fixture(probe)
             assert metadata_log is not None
             metadata_log.write_text("", encoding="utf-8")
+        stage = "waiting for Seerr readiness"
         wait_for_seerr(probe)
 
         # Route-only mode keeps this narrow auth/route check to Seerr + Jellyfin.
@@ -894,6 +896,7 @@ def main() -> None:
                 arr_services.append((service, arr_url, api_key))
 
         # Use the supported Seerr/Jellyfin owner sign-in, not an API key.
+        stage = "Seerr Jellyfin owner sign-in"
         status, owner, set_cookies = json_request(
             SEERR_URL,
             "/api/v1/auth/jellyfin",
@@ -912,6 +915,7 @@ def main() -> None:
         )
         if status != 200 or not isinstance(owner, dict) or owner.get("permissions") != 2:
             raise RuntimeError("Seerr did not create the disposable Jellyfin owner")
+        stage = "validating Seerr owner session"
         owner_cookie = session_cookie(set_cookies)
 
         if not route_only:
@@ -927,6 +931,7 @@ def main() -> None:
         if unauthed not in (401, 403):
             raise RuntimeError("Seerr did not deny an unauthenticated user-list request")
 
+        stage = "creating disposable non-admin Seerr accounts"
         denied_id, denied_cookie, denied_password = create_local_user(
             SEERR_URL,
             probe,
@@ -976,6 +981,7 @@ def main() -> None:
         route_profile_mismatch = str(uuid.uuid4())
         route_profile_expired = str(uuid.uuid4())
         route_profile_no_permission = str(uuid.uuid4())
+        stage = "Streamspace session route smoke"
         run_session_route_smoke(
             seerr_host_url,
             seerr,
@@ -1109,6 +1115,8 @@ def main() -> None:
             print(
                 "Seerr smoke passed: supported Jellyfin owner setup, two profile-bound local sessions reading their own lists, unmapped/mismatched/stale sessions rejected, cross-user list denial, request-permission denial before metadata lookup, Sonarr/Radarr root and quality profiles visible through Seerr, no accepted content request, and private unavailable behavior."
             )
+    except Exception:
+        print(f"Sanitized Seerr smoke stopped at stage: {stage}")
     except Exception:
         for container in (seerr, probe):
             if container in containers:
