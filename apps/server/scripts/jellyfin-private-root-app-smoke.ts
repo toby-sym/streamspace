@@ -45,6 +45,7 @@ export async function runPrivateRootAppSmoke(input: {
   }
   seerr?: {
     url: string
+    allowPrivateComposeHttp?: boolean
     profileOne: { email: string; password: string }
     profileTwo: { email: string; password: string }
     browserFixtureMediaId?: number
@@ -96,7 +97,7 @@ export async function runPrivateRootAppSmoke(input: {
       },
       allowPrivateComposeHttp: false,
     } } : {}),
-    ...(input.seerr ? { seerr: { url: input.seerr.url, allowPrivateComposeHttp: false } } : {}),
+    ...(input.seerr ? { seerr: { url: input.seerr.url, allowPrivateComposeHttp: input.seerr.allowPrivateComposeHttp ?? false } } : {}),
   }
 
   input.onStage?.("building-root-app")

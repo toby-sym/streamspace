@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, rm, copyFile, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { spawn } from "node:child_process"
+import { execFileSync, spawn } from "node:child_process"
 import { setTimeout as delay } from "node:timers/promises"
 import Fastify, { type FastifyInstance } from "fastify"
 import sensible from "@fastify/sensible"
@@ -59,6 +59,42 @@ function runWithInheritedOutput(command: string, args: string[], env: NodeJS.Pro
       else reject(new Error("The isolated Streamspace browser playback smoke failed"))
     })
   })
+}
+
+function createDisposableSeerrFetch(probeContainer: string): typeof fetch {
+  return async (request, init) => {
+    const requestUrl = request instanceof Request ? request.url : String(request)
+    const url = new URL(requestUrl)
+    const method = init?.method ?? (request instanceof Request ? request.method : "GET")
+    const allowed = url.origin === "http://seerr:5055" && (
+      (method === "POST" && url.pathname === "/api/v1/auth/local") ||
+      (method === "GET" && url.pathname === "/api/v1/auth/me") ||
+      (method === "GET" && url.pathname === "/api/v1/request") ||
+      (method === "GET" && url.pathname === "/api/v1/movie/731578")
+    )
+    if (!allowed) throw new Error("Disposable Seerr browser adapter rejected an unapproved endpoint")
+
+    const headers = Object.fromEntries(new Headers(init?.headers).entries())
+    const body = typeof init?.body === "string" ? init.body : undefined
+    const input = JSON.stringify({ path: `${url.pathname}${url.search}`, method, headers, body })
+    const script = `let text='';for await(const part of process.stdin)text+=part;const input=JSON.parse(text);const url=new URL(input.path,'http://seerr:5055');if(url.origin!=='http://seerr:5055')throw new Error('origin rejected');const response=await fetch(url,{method:input.method,headers:input.headers,body:input.body,redirect:'error',signal:AbortSignal.timeout(8000)});const bytes=Buffer.from(await response.arrayBuffer());if(bytes.length>1048576)throw new Error('response too large');const cookies=typeof response.headers.getSetCookie==='function'?response.headers.getSetCookie():[response.headers.get('set-cookie')||''];process.stdout.write(JSON.stringify({status:response.status,body:bytes.toString('utf8'),cookies}))`
+    let result: { status: number; body: string; cookies: string[] }
+    try {
+      const raw = execFileSync("docker", ["exec", "-i", probeContainer, "node", "-e", script], {
+        input,
+        encoding: "utf8",
+        timeout: 12_000,
+        maxBuffer: 1_100_000,
+        stdio: ["pipe", "pipe", "ignore"],
+      })
+      result = JSON.parse(raw) as typeof result
+    } catch {
+      throw new TypeError("Disposable private Seerr probe request failed")
+    }
+    const responseHeaders = new Headers({ "content-type": "application/json" })
+    for (const cookie of result.cookies) responseHeaders.append("set-cookie", cookie)
+    return new Response(result.body, { status: result.status, headers: responseHeaders })
+  }
 }
 
 async function request(path: string, init: RequestInit = {}, token?: string): Promise<Response> {
@@ -490,6 +526,7 @@ try {
           process.env.JELLYFIN_SMOKE_SEERR_PROFILE_TWO_PASSWORD ? {
             seerr: {
               url: process.env.JELLYFIN_SMOKE_SEERR_URL,
+              allowPrivateComposeHttp: true,
               profileOne: {
                 email: process.env.JELLYFIN_SMOKE_SEERR_PROFILE_ONE_EMAIL,
                 password: process.env.JELLYFIN_SMOKE_SEERR_PROFILE_ONE_PASSWORD,
@@ -501,24 +538,7 @@ try {
               browserFixtureMediaId: 731578,
               expectExisting: true,
             },
-            seerrFetch: async (request, init) => {
-              const requestUrl = request instanceof Request ? request.url : String(request)
-              const path = new URL(requestUrl).pathname
-              if (path === "/api/v1/auth/local" || path === "/api/v1/auth/me") {
-                const operation = path.endsWith("/local") ? "login" : "identity"
-                try {
-                  const response = await fetch(request, init)
-                  const cookieIssued = response.headers.has("set-cookie")
-                  console.log(`SAFE SEERR LINK HTTP: ${operation} status=${response.status} session-cookie-issued=${cookieIssued}`)
-                  return response
-                } catch (error) {
-                  const errorName = error instanceof Error ? error.name : "UnknownError"
-                  console.log(`SAFE SEERR LINK HTTP: ${operation} transport-error=${errorName}`)
-                  throw error
-                }
-              }
-              return fetch(request, init)
-            },
+            seerrFetch: createDisposableSeerrFetch(process.env.JELLYFIN_SMOKE_SEERR_PROBE_CONTAINER ?? ""),
           } : {}),
       })
     }
