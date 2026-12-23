@@ -1348,6 +1348,13 @@ def main() -> None:
                     None,
                 )
                 detail = f" at {safe_failure}" if safe_failure else ""
+                safe_link_responses = [
+                    line for line in playback.stdout.splitlines()
+                    if line.startswith("SAFE SEERR LINK HTTP: ")
+                ]
+                link_summary = "; ".join(safe_link_responses)
+                if link_summary:
+                    detail += f"; {link_summary}"
                 raise RuntimeError(f"Normal-app playback after local import failed{detail}: {safe_tail or 'no safe stage output'}")
             print(playback.stdout.strip())
 
