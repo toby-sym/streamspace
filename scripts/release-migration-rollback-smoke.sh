@@ -114,8 +114,11 @@ INSERT INTO profile (id, household_id, name) VALUES
    '10000000-0000-4000-8000-000000000001', 'Migration Smoke Profile');
 INSERT INTO library_item (profile_id, media_type, media_id, name) VALUES
   ('10000000-0000-4000-8000-000000000002', 'movie', 'synthetic:migration-title', 'Migration Smoke Title');
-INSERT INTO watch_progress (profile_id, video_id, media_type, position_ms, duration_ms) VALUES
-  ('10000000-0000-4000-8000-000000000002', 'synthetic:migration-title', 'movie', 12000, 60000);
+INSERT INTO watch_progress
+  (profile_id, video_id, media_type, media_id, name, position_ms, duration_ms, continue_watching)
+VALUES
+  ('10000000-0000-4000-8000-000000000002', 'synthetic:migration-title', 'movie',
+   'synthetic:migration-title', 'Migration Smoke Title', 12000, 60000, true);
 SQL
 
 docker rm -f "$prior" >/dev/null
