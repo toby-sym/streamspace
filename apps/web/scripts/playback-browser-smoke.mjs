@@ -355,6 +355,10 @@ async function testPrivateRootApp(port) {
       await selectProfile(page, currentName, profileOneName)
     }
 
+    if (process.env.STREAMSPACE_AUTH_BROWSER_SEERR_FIXTURE === "1") {
+      await testSeerrInRootApp(page, profileOneName, profileTwoName)
+    }
+
     await page.evaluate("document.querySelector('[data-section=discover]')?.click()")
     await page.waitFor("document.querySelector('[data-section=discover]')?.getAttribute('aria-current') === 'page'", "the normal Streaming destination")
     await page.evaluate("document.querySelector('[data-section=library]')?.click()")
@@ -436,6 +440,70 @@ async function testPrivateRootApp(port) {
   } finally {
     await page.close()
   }
+}
+
+async function testSeerrInRootApp(page, profileOneName, profileTwoName) {
+  const profileOneId = process.env.STREAMSPACE_AUTH_BROWSER_PROFILE_ID
+  const profileTwoId = process.env.STREAMSPACE_AUTH_BROWSER_SECOND_PROFILE_ID
+  await page.evaluate("document.querySelector('[data-section=requests]')?.click()")
+  await page.waitFor("document.querySelector('[data-section=requests]')?.getAttribute('aria-current') === 'page' && Boolean(document.querySelector('#seerr-title-search'))", "the real Add to Library destination")
+  await page.waitFor("document.body.innerText.includes('Ready to read this profile’s request status')", "the mapped synthetic Seerr profile connection")
+  await page.waitFor("document.body.innerText.includes('This Seerr account has no requests yet.')", "the initial empty request list")
+
+  const submitSearch = async (query) => {
+    await page.evaluate(`(() => {
+      const input = document.querySelector('#seerr-title-search')
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+      setter.call(input, ${JSON.stringify(query)})
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      input.closest('form').requestSubmit()
+    })()`)
+  }
+  await submitSearch("synthetic fixture")
+  await page.waitFor("document.body.innerText.includes('Profile One Synthetic Request') && document.body.innerText.includes('Not Requested')", "Profile One's synthetic title and initial status")
+  if (page.requestEvents.some((event) => event.method === "POST" && /\/seerr\/requests(?:\?|$)/.test(new URL(event.url).pathname))) {
+    throw new Error("Searching the real Add to Library screen submitted a request without an explicit action.")
+  }
+  const foreignProfileStatus = await page.evaluate(`fetch('/v1/profiles/7f9f1140-8092-42b8-bbb8-65f65e50f790/seerr/connection', { credentials: 'include' }).then((response) => response.status)`)
+  if (foreignProfileStatus !== 403) throw new Error("The synthetic Seerr fixture did not reject a profile outside the authenticated household.")
+
+  const submitted = await page.evaluate(`(() => {
+    const button = [...document.querySelectorAll('button')].find((candidate) => candidate.textContent?.includes('Simulate request'))
+    if (!button) return false
+    button.click()
+    return true
+  })()`)
+  if (!submitted) throw new Error("The explicitly labelled synthetic request action was missing.")
+  await page.waitFor("document.body.innerText.includes('Queued in the local mock') && document.body.innerText.includes('Pending Approval')", "the explicit synthetic queue state")
+  const refresh = await page.evaluate(`(() => {
+    const button = [...document.querySelectorAll('button')].find((candidate) => candidate.textContent?.includes('Refresh status'))
+    if (!button) return false
+    button.click()
+    return true
+  })()`)
+  if (!refresh) throw new Error("The synthetic request did not expose a status refresh control.")
+  await page.waitFor("document.body.innerText.includes('Available') && document.body.innerText.includes('Approved')", "the synthetic queued-to-ready status transition")
+  await page.evaluate(`(() => [...document.querySelectorAll('button')].find((candidate) => candidate.textContent?.includes('Refresh requests'))?.click())()`)
+  await page.waitFor("document.body.innerText.includes('Synthetic test fixture — not a real Seerr request.') && document.body.innerText.includes('Synthetic Library Queue Fixture')", "the profile's synthetic request list")
+
+  await selectProfile(page, profileOneName, profileTwoName)
+  await page.evaluate("document.querySelector('[data-section=requests]')?.click()")
+  await page.waitFor("document.querySelector('[data-section=requests]')?.getAttribute('aria-current') === 'page' && Boolean(document.querySelector('#seerr-title-search'))", "Add to Library after switching profile")
+  if (await page.evaluate("document.body.innerText.includes('Synthetic Library Queue Fixture') || document.body.innerText.includes('Profile One Synthetic Request')")) {
+    throw new Error("Profile One's synthetic Seerr state remained visible after switching to Profile Two.")
+  }
+  await submitSearch("synthetic fixture")
+  await page.waitFor("document.body.innerText.includes('Profile Two Synthetic Request') && document.body.innerText.includes('Not Requested')", "Profile Two's independent request state")
+  await selectProfile(page, profileTwoName, profileOneName)
+
+  const requestPosts = page.requestEvents.filter((event) => event.method === "POST" && /\/seerr\/requests(?:\?|$)/.test(new URL(event.url).pathname))
+  if (requestPosts.length !== 1 || !new URL(requestPosts[0].url).pathname.includes(`/profiles/${profileOneId}/seerr/requests`)) {
+    throw new Error(`Expected exactly one explicit Profile One synthetic request, observed ${requestPosts.length}.`)
+  }
+  if (page.requestUrls.some((value) => /[?&](?:api_key|token|access_token|session)=/i.test(value))) {
+    throw new Error("The browser requested a Seerr endpoint containing credential-like query parameters.")
+  }
+  console.log(`PASS real Better Auth Add to Library: profile authorization, no write on search, one explicit synthetic queue→available transition, and profile-isolated status. The edge fixture made no Seerr call or media acquisition; request was tied to ${profileTwoId === profileOneId ? 'the authorized profile' : 'Profile One'} only.`)
 }
 
 async function openJellyfinFixturePlayer(page) {

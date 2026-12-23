@@ -13,6 +13,7 @@ import { accounts } from "../src/db/schema.js"
 import type { Config } from "../src/config.js"
 import { buildApp } from "../src/app.js"
 import { buildPrivateJellyfinApp } from "../src/private-jellyfin-app.js"
+import { canAccessProfile } from "../src/route-modules/helpers.js"
 import { hashPassword } from "better-auth/crypto"
 
 interface Grant {
@@ -87,6 +88,7 @@ export async function runPrivateRootAppSmoke(input: {
 
   const app = await buildApp(config, input.db)
   let privateApp: Awaited<ReturnType<typeof buildPrivateJellyfinApp>> = null
+  const seerrFixture = createSeerrBrowserFixture(input.db, apiPort, input.profileOneId, input.profileTwoId)
   const env = {
     STREAMSPACE_PRIVATE_INGRESS_HOST: "127.0.0.1",
     STREAMSPACE_PRIVATE_INGRESS_PORT: String(privateIngressPort),
@@ -102,7 +104,7 @@ export async function runPrivateRootAppSmoke(input: {
         proxy(request, response, privateIngressPort)
         return
       }
-      handleBuiltApp(request, response, apiPort, webDirectory)
+      handleBuiltApp(request, response, apiPort, webDirectory, seerrFixture)
     })
     const publicEdge = createHttpsServer({ key, cert }, (request, response) => {
       if (request.url?.startsWith("/private/jellyfin/")) {
@@ -146,6 +148,7 @@ export async function runPrivateRootAppSmoke(input: {
       STREAMSPACE_AUTH_BROWSER_SECOND_PROFILE_ID: input.profileTwoId,
       STREAMSPACE_AUTH_BROWSER_ITEM_ID: input.itemId,
       STREAMSPACE_AUTH_BROWSER_USE_ROOT_APP: "1",
+      STREAMSPACE_AUTH_BROWSER_SEERR_FIXTURE: "1",
     })
   } finally {
     for (const edge of edges) await closeServer(edge)
@@ -153,6 +156,150 @@ export async function runPrivateRootAppSmoke(input: {
     await app.close().catch(() => undefined)
     await rm(directory, { recursive: true, force: true })
   }
+}
+
+/**
+ * A deterministic Seerr-shaped API attached only to the disposable loopback
+ * HTTPS edge. It validates the real Better Auth cookie and uses the same
+ * profile ownership guard as production routes. No Seerr service or external
+ * request is involved.
+ */
+function createSeerrBrowserFixture(db: Database, apiPort: number, profileOneId: string, profileTwoId: string) {
+  const requests = new Map<string, { status: "pending-approval" | "approved"; refreshes: number }>()
+  return async (request: import("node:http").IncomingMessage, response: import("node:http").ServerResponse): Promise<boolean> => {
+    const url = new URL(request.url ?? "/", "https://127.0.0.1")
+    const match = url.pathname.match(/^\/v1\/profiles\/([^/]+)\/seerr\/(connection|requests|search)$/)
+    if (!match) return false
+    const profileId = decodeURIComponent(match[1] ?? "")
+    const session = await readBetterAuthSession(request.headers.cookie, apiPort)
+    if (!session || !(await canAccessProfile(db, session.userId, profileId))) {
+      sendJson(response, { message: "Forbidden" }, 403)
+      return true
+    }
+
+    const key = `${profileId}:movie:81001`
+    if (match[2] === "connection" && request.method === "GET") {
+      sendJson(response, { state: "ready-for-read", canUnlink: false })
+      return true
+    }
+    if (match[2] === "requests" && request.method === "GET") {
+      const saved = requests.get(key)
+      sendJson(response, {
+        state: "ready-for-read",
+        requests: saved ? [{
+          type: "movie",
+          title: "Synthetic Library Queue Fixture",
+          availability: saved.status === "approved" ? "available" : "pending",
+          requestStatus: saved.status,
+        }] : [],
+        hasMore: false,
+        syntheticFixture: true,
+      })
+      return true
+    }
+    if (match[2] === "search" && request.method === "GET") {
+      const query = url.searchParams.get("q")?.trim().toLowerCase()
+      if (!query || query.length > 100) {
+        sendJson(response, { message: "Invalid fixture search" }, 400)
+        return true
+      }
+      const saved = requests.get(key)
+      if (saved) {
+        saved.refreshes += 1
+        if (saved.refreshes >= 1) saved.status = "approved"
+      }
+      sendJson(response, {
+        state: "ready",
+        items: [{
+          id: 81001,
+          type: "movie",
+          title: profileId === profileOneId ? "Profile One Synthetic Request" : "Profile Two Synthetic Request",
+          availability: saved?.status === "approved" ? "available" : saved ? "pending" : "unknown",
+          requestStatus: saved?.status ?? "not-requested",
+        }],
+        hasMore: false,
+        submissionMode: "mock",
+      })
+      return true
+    }
+    if (match[2] === "requests" && request.method === "POST") {
+      const body = await readJsonBody(request)
+      if (
+        !body || body.mediaId !== 81001 || body.mediaType !== "movie" ||
+        Object.keys(body).some((field) => field !== "mediaId" && field !== "mediaType")
+      ) {
+        sendJson(response, { message: "Invalid synthetic request" }, 400)
+        return true
+      }
+      if (requests.has(key)) {
+        sendJson(response, { message: "Duplicate synthetic request" }, 409)
+        return true
+      }
+      requests.set(key, { status: "pending-approval", refreshes: 0 })
+      sendJson(response, {
+        state: "queued",
+        mediaId: 81001,
+        mediaType: "movie",
+        availability: "pending",
+        requestStatus: "pending-approval",
+      }, 201)
+      return true
+    }
+    sendJson(response, { message: "Method not allowed" }, 405)
+    return true
+  }
+}
+
+async function readBetterAuthSession(cookieHeader: string | undefined, apiPort: number): Promise<{ userId: string } | undefined> {
+  if (!cookieHeader || cookieHeader.length > 16_384) return undefined
+  return new Promise((resolvePromise) => {
+    const upstream = httpRequest({
+      hostname: "127.0.0.1",
+      port: apiPort,
+      method: "GET",
+      path: "/api/auth/get-session",
+      headers: { cookie: cookieHeader },
+    }, (result) => {
+      const chunks: Buffer[] = []
+      result.on("data", (chunk: Buffer) => chunks.push(chunk))
+      result.on("end", () => {
+        if (result.statusCode !== 200) return resolvePromise(undefined)
+        try {
+          const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { user?: { id?: unknown } }
+          resolvePromise(typeof body.user?.id === "string" ? { userId: body.user.id } : undefined)
+        } catch {
+          resolvePromise(undefined)
+        }
+      })
+    })
+    upstream.setTimeout(5_000, () => upstream.destroy())
+    upstream.on("error", () => resolvePromise(undefined))
+    upstream.end()
+  })
+}
+
+async function readJsonBody(request: import("node:http").IncomingMessage): Promise<Record<string, unknown> | undefined> {
+  const chunks: Buffer[] = []
+  let size = 0
+  try {
+    for await (const chunk of request) {
+      const value = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+      size += value.length
+      if (size > 8_192) return undefined
+      chunks.push(value)
+    }
+    const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown
+    return typeof body === "object" && body !== null && !Array.isArray(body)
+      ? body as Record<string, unknown>
+      : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function sendJson(response: import("node:http").ServerResponse, body: unknown, status = 200) {
+  response.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "private, no-store" })
+  response.end(JSON.stringify(body))
 }
 
 function proxy(request: import("node:http").IncomingMessage, response: import("node:http").ServerResponse, port: number) {
@@ -178,8 +325,15 @@ function handleBuiltApp(
   response: import("node:http").ServerResponse,
   apiPort: number,
   webDirectory: string,
+  seerrFixture?: (request: import("node:http").IncomingMessage, response: import("node:http").ServerResponse) => Promise<boolean>,
 ) {
   const pathname = new URL(request.url ?? "/", "https://127.0.0.1").pathname
+  if (pathname.includes("/seerr/") && seerrFixture) {
+    void seerrFixture(request, response).then((handled) => {
+      if (!handled) proxy(request, response, apiPort)
+    }).catch(() => sendJson(response, { message: "Synthetic request service unavailable" }, 502))
+    return
+  }
   if (pathname.startsWith("/api/") || pathname.startsWith("/v1/") || pathname === "/health") {
     proxy(request, response, apiPort)
     return
