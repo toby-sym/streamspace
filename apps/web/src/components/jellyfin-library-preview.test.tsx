@@ -175,9 +175,10 @@ describe("Jellyfin library preview", () => {
 
     Object.defineProperty(video, "currentTime", { configurable: true, writable: true, value: 60 })
     await act(async () => {
-      video.dispatchEvent(new Event("ended"))
-      await new Promise((resolve) => setTimeout(resolve, 0))
+      video.dispatchEvent(new Event("ended", { bubbles: true }))
+      await new Promise((resolve) => setTimeout(resolve, 20))
     })
+    expect(saved).toMatchObject({ watched: true, positionMs: 60_000 })
     expect(host.textContent).not.toContain("Continue Watching")
     expect(host.textContent).toContain("Completed")
   })

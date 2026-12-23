@@ -117,7 +117,7 @@ describe("LibraryView", () => {
     )
     const play = [...host.querySelectorAll("button")].find((button) => button.textContent?.includes("Play"))
     expect(play).toBeTruthy()
-    expect(host.textContent).toContain("Private direct MP4 playback trial")
+    expect(host.textContent).toContain("Private direct MP4 trial")
     const video = host.querySelector<HTMLVideoElement>("video")!
     vi.spyOn(video, "load").mockImplementation(() => {})
     const playSpy = vi.spyOn(video, "play").mockResolvedValue()
