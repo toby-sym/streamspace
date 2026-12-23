@@ -1,0 +1,34 @@
+name: Release migration and rollback smoke
+
+on:
+  push:
+    branches: [feature/mega-main-release-integration]
+
+permissions:
+  contents: read
+
+jobs:
+  migration-rollback:
+    if: github.repository == 'toby-sym/streamspace' && github.ref == 'refs/heads/feature/mega-main-release-integration'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out the exact integration candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch the exact current release baseline
+        run: git fetch --no-tags --depth=1 origin refs/heads/release:refs/remotes/origin/release
+      - name: Confirm Docker storage before building the two private server images
+        run: |
+          set -euo pipefail
+          root="$(docker info --format '{{.DockerRootDir}}')"
+          available_kib="$(df -Pk "$root" | awk 'END { print $4 }')"
+          required_kib=$((12 * 1024 * 1024))
+          printf 'Docker storage available: %s GiB; required: 12 GiB\n' "$(awk -v k="$available_kib" 'BEGIN { printf "%.1f", k / 1024 / 1024 }')"
+          test "$available_kib" -ge "$required_kib" || { echo 'Insufficient storage; migration rehearsal not started.'; exit 1; }
+      - name: Rehearse the additive migration and prior-app rollback on isolated PostgreSQL 17
+        env:
+          EXPECTED_RELEASE_SHA: 2df41300663c35fafef9b7f247cb75a98c0b76cf
+        run: bash scripts/release-migration-rollback-smoke.sh
