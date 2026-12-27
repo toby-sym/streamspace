@@ -1,5 +1,5 @@
-# Opt-in local/private media-stack trial. The normal Coolify Compose file is unchanged.
-# This file intentionally exposes no host ports and configures no requests/downloads.
+# Seven-service Coolify media stack. Jellyfin, Seerr, and private playback stay off by default.
+# No host ports, acquisition clients, or enabled request/playback flags are configured.
 services:
   postgres:
     image: postgres:17-alpine

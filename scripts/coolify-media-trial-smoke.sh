@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 umask 077
 
-compose_file="${COMPOSE_FILE:-compose.coolify.media-trial.yaml}"
+compose_file="${COMPOSE_FILE:-compose.yaml}"
 : "${STREAMSPACE_SMOKE_ID:?set a unique disposable smoke ID}"
 [[ "$STREAMSPACE_SMOKE_ID" =~ ^[A-Za-z0-9_.-]+$ ]]
 project="streamspace-media-trial-${STREAMSPACE_SMOKE_ID}"
