@@ -1,10 +1,11 @@
 # Jellyfin and Seerr integration notes
 
-## Private Coolify trial definition
+## Private Coolify Compose definition
 
 The opt-in stack candidate is described in
-[`streamspace-deployment.md`](streamspace-deployment.md#optional-private-media-stack-trial)
-and defined by `compose.coolify.media-trial.yaml`. Its pinned Jellyfin, Seerr,
+[`streamspace-deployment.md`](streamspace-deployment.md#integrated-media-stack-configuration-default-off-features)
+and defined by root `compose.yaml` (with `compose.coolify.media-trial.yaml` as
+the identical test reference). Its pinned Jellyfin, Seerr,
 Sonarr, and Radarr services start on the private Compose network only when that
 separate file is intentionally selected. They have no public port mappings or indexers/download clients. Jellyfin
 integration is disabled by default and enabled only through server-side,

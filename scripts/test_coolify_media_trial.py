@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate the opt-in media Compose file without pulling or starting images."""
+"""Validate the default Coolify media-stack Compose without starting images."""
 
 from __future__ import annotations
 
@@ -11,7 +11,9 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-TRIAL = ROOT / "compose.coolify.media-trial.yaml"
+ROOT_COMPOSE = ROOT / "compose.yaml"
+MEDIA_STACK = ROOT / "compose.coolify.media-trial.yaml"
+BASELINE = ROOT / "compose.coolify.yaml"
 EXPECTED_MEDIA = {
     "jellyfin": "docker.io/jellyfin/jellyfin:12.4@sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771",
     "seerr": "ghcr.io/seerr-team/seerr:v3.5.2@sha256:aadee014b40e28cf9aa4928bc9d1183a6eb08f8c44d543cddc9efdcb16549be2",
@@ -82,8 +84,9 @@ class CoolifyMediaTrialComposeTests(unittest.TestCase):
         cls.temp = tempfile.TemporaryDirectory(prefix="streamspace-compose-test-")
         cls.media_root = Path(cls.temp.name) / "media"
         cls.media_root.mkdir()
-        cls.trial = compose_config(TRIAL)
-        cls.default = compose_config(ROOT / "compose.coolify.yaml")
+        cls.trial = compose_config(ROOT_COMPOSE)
+        cls.media_stack = compose_config(MEDIA_STACK)
+        cls.default = compose_config(BASELINE)
 
         # Compare the application/database services with the exact release file
         # without modifying or checking out any repository refs.
@@ -115,7 +118,7 @@ class CoolifyMediaTrialComposeTests(unittest.TestCase):
             service["expose"] = [port for port in service.get("expose", []) if port != "3101"]
         return service
 
-    def test_core_app_database_services_match_release_compose(self):
+    def test_core_app_database_services_preserve_release_compose(self):
         for service in CORE_SERVICES:
             with self.subTest(service=service):
                 self.assertEqual(
@@ -123,6 +126,10 @@ class CoolifyMediaTrialComposeTests(unittest.TestCase):
                     self.app_service_without_jellyfin_passthrough(self.release["services"], service),
                 )
         self.assertEqual(self.trial["volumes"]["streamspace-postgres"], self.release["volumes"]["streamspace-postgres"])
+
+    def test_root_compose_matches_the_reviewed_media_stack_definition(self):
+        self.assertEqual(ROOT_COMPOSE.read_bytes(), MEDIA_STACK.read_bytes())
+        self.assertEqual(self.trial, self.media_stack)
 
     def test_default_development_compose_does_not_start_media_services(self):
         self.assertEqual(set(self.default["services"]), CORE_SERVICES)
@@ -152,7 +159,7 @@ class CoolifyMediaTrialComposeTests(unittest.TestCase):
             "STREAMSPACE_SEERR_REQUESTS_ENABLED": "true",
             "STREAMSPACE_SEERR_ALLOW_PRIVATE_COMPOSE_HTTP": "true",
         }
-        rendered = compose_config(TRIAL, placeholders)
+        rendered = compose_config(ROOT_COMPOSE, placeholders)
         server_environment = rendered["services"]["server"]["environment"]
         for key, value in placeholders.items():
             self.assertEqual(server_environment[key], value)
@@ -183,7 +190,7 @@ class CoolifyMediaTrialComposeTests(unittest.TestCase):
             "STREAMSPACE_PRIVATE_INGRESS_PORT": "3101",
             "STREAMSPACE_PRIVATE_JELLYFIN_PLAYBACK": "true",
         }
-        rendered = compose_config(TRIAL, overrides)
+        rendered = compose_config(ROOT_COMPOSE, overrides)
         server_environment = rendered["services"]["server"]["environment"]
         self.assertEqual(server_environment["STREAMSPACE_PRIVATE_INGRESS_HOST"], "0.0.0.0")
         self.assertEqual(server_environment["STREAMSPACE_PRIVATE_INGRESS_PORT"], "3101")
@@ -208,7 +215,7 @@ class CoolifyMediaTrialComposeTests(unittest.TestCase):
             ),
             "STREAMSPACE_JELLYFIN_ALLOW_PRIVATE_COMPOSE_HTTP": "true",
         }
-        rendered = compose_config(TRIAL, placeholders)
+        rendered = compose_config(ROOT_COMPOSE, placeholders)
         server_environment = rendered["services"]["server"]["environment"]
         for key, value in placeholders.items():
             with self.subTest(setting=key):
@@ -257,7 +264,7 @@ class CoolifyMediaTrialComposeTests(unittest.TestCase):
             # Compose normalizes the explicit false to its zero value in JSON.
             # Keep the source declaration checked so a missing mount cannot be
             # silently converted back to Compose's default create-host-path.
-            self.assertEqual(TRIAL.read_text().count("        create_host_path: false"), 3)
+            self.assertEqual(ROOT_COMPOSE.read_text().count("        create_host_path: false"), 3)
         self.assertNotIn("streamspace-postgres", expected_volumes)
 
 

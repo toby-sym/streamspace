@@ -6,13 +6,14 @@ on:
       - feature/coolify-media-stack-trial
       - feature/authenticated-compose-service-recovery
       - feature/mega-main-release-integration
+      - feature/root-media-stack-compose
 
 permissions:
   contents: read
 
 jobs:
   compose-smoke:
-    if: github.repository == 'toby-sym/streamspace' && (github.ref == 'refs/heads/feature/coolify-media-stack-trial' || github.ref == 'refs/heads/feature/authenticated-compose-service-recovery' || github.ref == 'refs/heads/feature/mega-main-release-integration')
+    if: github.repository == 'toby-sym/streamspace' && (github.ref == 'refs/heads/feature/coolify-media-stack-trial' || github.ref == 'refs/heads/feature/authenticated-compose-service-recovery' || github.ref == 'refs/heads/feature/mega-main-release-integration' || github.ref == 'refs/heads/feature/root-media-stack-compose')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -24,7 +25,7 @@ jobs:
       - name: Fetch the release Compose reference for comparison
         run: git fetch --no-tags --depth=1 origin refs/heads/release:refs/remotes/origin/release
 
-      - name: Verify Compose and topology without pulling images
+      - name: Verify root Compose and topology without pulling images
         run: |
           set -euo pipefail
           docker compose version
