@@ -4,13 +4,14 @@ on:
   push:
     branches:
       - feature/coolify-volume-preflight
+      - feature/root-media-stack-compose
 
 permissions:
   contents: read
 
 jobs:
   postgres-volume-handoff:
-    if: github.repository == 'toby-sym/streamspace' && github.ref == 'refs/heads/feature/coolify-volume-preflight'
+    if: github.repository == 'toby-sym/streamspace' && (github.ref == 'refs/heads/feature/coolify-volume-preflight' || github.ref == 'refs/heads/feature/root-media-stack-compose')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -70,7 +71,7 @@ jobs:
           }
 
           baseline="compose.coolify.yaml"
-          media="compose.coolify.media-trial.yaml"
+          media="compose.yaml"
           marker="synthetic-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
 
           compose "$baseline" up -d --wait --wait-timeout 60 postgres
