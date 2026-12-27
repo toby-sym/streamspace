@@ -3,7 +3,7 @@
 ## Private Coolify Compose definition
 
 The opt-in stack candidate is described in
-[`streamspace-deployment.md`](streamspace-deployment.md#optional-private-media-stack-trial)
+[`streamspace-deployment.md`](streamspace-deployment.md#integrated-media-stack-configuration-default-off-features)
 and defined by root `compose.yaml` (with `compose.coolify.media-trial.yaml` as
 the identical test reference). Its pinned Jellyfin, Seerr,
 Sonarr, and Radarr services start on the private Compose network only when that
