@@ -85,7 +85,9 @@ class CoolifyMediaTrialComposeTests(unittest.TestCase):
         cls.media_root = Path(cls.temp.name) / "media"
         cls.media_root.mkdir()
         cls.trial = compose_config(ROOT_COMPOSE)
-        cls.media_stack = compose_config(MEDIA_STACK)
+        # The alternate file keeps a configurable source for disposable use;
+        # normalize it to the Coolify host's literal path for comparison.
+        cls.media_stack = compose_config(MEDIA_STACK, {"STREAMSPACE_MEDIA_ROOT": "/srv/streamspace-media"})
         cls.default = compose_config(BASELINE)
 
         # Compare the application/database services with the exact release file
@@ -127,9 +129,22 @@ class CoolifyMediaTrialComposeTests(unittest.TestCase):
                 )
         self.assertEqual(self.trial["volumes"]["streamspace-postgres"], self.release["volumes"]["streamspace-postgres"])
 
-    def test_root_compose_matches_the_reviewed_media_stack_definition(self):
-        self.assertEqual(ROOT_COMPOSE.read_bytes(), MEDIA_STACK.read_bytes())
+    def test_root_compose_matches_reviewed_stack_with_safe_literal_bind_source(self):
         self.assertEqual(self.trial, self.media_stack)
+        root_source_lines = [
+            line.strip()
+            for line in ROOT_COMPOSE.read_text().splitlines()
+            if line.strip().startswith("source:")
+        ]
+        self.assertEqual(root_source_lines, ["source: /srv/streamspace-media"] * 3)
+        self.assertNotIn("${", "\n".join(root_source_lines))
+        portable_source_lines = [
+            line.strip()
+            for line in MEDIA_STACK.read_text().splitlines()
+            if line.strip().startswith("source:")
+        ]
+        self.assertEqual(len(portable_source_lines), 3)
+        self.assertTrue(all("${STREAMSPACE_MEDIA_ROOT:" in line for line in portable_source_lines))
 
     def test_default_development_compose_does_not_start_media_services(self):
         self.assertEqual(set(self.default["services"]), CORE_SERVICES)
@@ -260,6 +275,7 @@ class CoolifyMediaTrialComposeTests(unittest.TestCase):
         for name in ("jellyfin", "sonarr", "radarr"):
             media_mount = next(m for m in self.trial["services"][name]["volumes"] if m["target"] == "/media")
             self.assertEqual(media_mount["type"], "bind")
+            self.assertEqual(media_mount["source"], "/srv/streamspace-media")
             self.assertTrue(media_mount["read_only"])
             # Compose normalizes the explicit false to its zero value in JSON.
             # Keep the source declaration checked so a missing mount cannot be

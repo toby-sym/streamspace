@@ -4,8 +4,9 @@ This runbook covers the fork-owned root `compose.yaml` used by the existing
 Coolify Git Compose resource. The root file defines the core app and four
 private media services. Their integrations remain disabled by default; this
 Compose change does not enable Seerr requests or private playback. The
-`compose.coolify.media-trial.yaml` file is retained as a byte-for-byte review
-copy, not as the Coolify location.
+`compose.coolify.media-trial.yaml` remains a portable reference for disposable
+tests. The root file uses a literal host media path because Coolify rejects
+variable interpolation in bind-volume sources during its safety check.
 
 The configuration keeps the upstream PostgreSQL, server, and browser client
 layout. It preserves Conduit's Stremio-compatible add-on install and source
@@ -36,11 +37,11 @@ When configured, Coolify should route the verified hostname to service `web`
 on container port `8080`. The web container proxies app API routes to
 `server:3000` over the Compose network. PostgreSQL uses the
 `streamspace-postgres` volume and has no public domain or host port. Jellyfin,
-Seerr, Sonarr, and Radarr have internal Compose `expose` ports only. Verify the
-configured `STREAMSPACE_MEDIA_ROOT`, `STREAMSPACE_MEDIA_UID`, and
-`STREAMSPACE_MEDIA_GID` persisted in Coolify before deployment; the bind mount
-intentionally fails if the configured media directory is missing. This does
-not verify live service state or private ingress.
+Seerr, Sonarr, and Radarr have internal Compose `expose` ports only. The three
+read-only media binds use the literal host path `/srv/streamspace-media`; verify
+that directory exists on the Coolify host. Verify `STREAMSPACE_MEDIA_UID` and
+`STREAMSPACE_MEDIA_GID` persisted in Coolify before deployment. This does not
+verify live service state or private ingress.
 
 The release Nginx config forwards the original HTTPS scheme to the API. Keep
 the public Coolify proxy responsible for replacing client-supplied forwarded
@@ -290,9 +291,10 @@ claim that Coolify has completed or that the media services are healthy without
 checking the actual deployment and public route.
 
 1. Confirm the existing Coolify Compose resource still uses the fork, `release`
-   branch, base directory `/`, and root `compose.yaml`. Confirm the configured
-   media-root path and UID/GID persisted in its private environment. Do not
-   print or paste environment values.
+   branch, base directory `/`, and root `compose.yaml`. Confirm
+   `/srv/streamspace-media` exists on the host and the configured
+   `STREAMSPACE_MEDIA_UID` and `STREAMSPACE_MEDIA_GID` persisted in its private
+   environment. Do not print or paste environment values.
 2. Enter the required variables in Coolify and choose the public hostname. Set
    the Coolify domain to `https://<chosen-hostname>` and route it to `web:8080`.
 3. Before deployment, verify the exact release commit and validate the root
@@ -576,10 +578,12 @@ import coverage; it is not an end-to-end UI export/import test.
 ## Integrated media-stack configuration (default-off features)
 
 The root `compose.yaml` defines the seven-service stack. The separate
-`compose.coolify.media-trial.yaml` is retained as a byte-for-byte copy for
-topology tests; Coolify should continue using `/compose.yaml`. The four media
-services have no host port mappings or public domains. Their presence does not
-by itself activate Jellyfin integration, Seerr requests, or private playback.
+`compose.coolify.media-trial.yaml` keeps a variable bind source for portable
+disposable use; the root file instead uses `/srv/streamspace-media` literally
+because Coolify rejects `${...}` in volume sources. Coolify should continue
+using `/compose.yaml`. The four media services have no host port mappings or
+public domains. Their presence does not by itself activate Jellyfin
+integration, Seerr requests, or private playback.
 
 The owner verified the existing PostgreSQL container/project/volume identity,
 passed the volume handoff preflight, and restored a fresh custom-format dump to
@@ -594,9 +598,10 @@ backup owner-controlled.
    restored in an isolated PostgreSQL 17 instance and that the volume handoff
    preflight passed. Keep the existing named volume and expose only
    `web:8080`; the four media services remain private.
-2. Verify the spare-drive mount on the Coolify host before setting
-   `STREAMSPACE_MEDIA_ROOT`. The path must already exist because Compose sets
-   `create_host_path: false`. Set `STREAMSPACE_MEDIA_UID` and
+2. Verify the spare-drive mount on the Coolify host at the literal path
+   `/srv/streamspace-media`. The path must already exist because Compose sets
+   `create_host_path: false`; `STREAMSPACE_MEDIA_ROOT` is not used by the root
+   Coolify file. Set `STREAMSPACE_MEDIA_UID` and
    `STREAMSPACE_MEDIA_GID` to the verified owner (both default to `1000`),
    then confirm the path is readable by those IDs. The root Compose mounts
    `/media` read-only in Jellyfin, Sonarr, and Radarr. There are no indexers or
@@ -755,15 +760,17 @@ ingress or media-delivery route is enabled or verified on Coolify. This is not
 evidence of physical iPhone Safari playback.
 
 The root Compose file has no conditional profiles or includes: Coolify starts
-all seven containers when it deploys `/compose.yaml`. The owner reports
-setting `STREAMSPACE_MEDIA_ROOT=/srv/streamspace-media` and UID/GID `1000:1000`;
-verify those values persisted in Coolify before deployment. The bind uses
-`create_host_path: false`, so a missing or incorrect path fails closed.
+all seven containers when it deploys `/compose.yaml`. The root file binds the
+literal host path `/srv/streamspace-media`; changing this path requires a code
+change because Coolify rejects interpolation in volume sources. The owner
+reports setting UID/GID `1000:1000`; verify those values persisted in Coolify.
+The bind uses `create_host_path: false`, so a missing path fails closed.
 
 The topology test compares the root core services with the preserved
 `compose.coolify.yaml` baseline after removing only optional integration
-settings, verifies root matches the checked-in media-stack reference, checks
-the `streamspace-postgres` key against the prior release, and confirms
+settings, compares root against the checked-in media-stack reference rendered
+with `/srv/streamspace-media`, checks the `streamspace-postgres` key against
+the prior release, and confirms
 placeholder grants render only in the server environment. The owner has
 separately verified the current Coolify volume identity and restored a fresh
 dump on isolated PostgreSQL 17. After deployment, still inspect the live mount
@@ -780,11 +787,11 @@ All four media services have only Compose `expose` ports (8096, 5055, 8989,
 7878) and no host `ports` or Coolify domains. They share the private Compose
 network, but the Streamspace server/web services do not depend on them. Their
 configuration volumes are separate. Jellyfin, Sonarr, and Radarr receive the
-required `STREAMSPACE_MEDIA_ROOT` host path mounted read-only at `/media`; the
+literal `/srv/streamspace-media` host path mounted read-only at `/media`; the
 Compose bind uses `create_host_path: false`. Verify the spare-drive mount and
 its ownership on the host before any trial, then set `STREAMSPACE_MEDIA_UID`
-and `STREAMSPACE_MEDIA_GID` to the actual values. No spare-drive path is
-assumed or recorded here. The config volumes are separate from the media
+and `STREAMSPACE_MEDIA_GID` to the actual values. The config volumes are
+separate from the media
 mount. The stack has no indexers or download clients configured. Jellyfin remains
 disabled unless its profile-scoped server settings are supplied; the optional
 services still have no public host ports. Read-only media access is
@@ -829,8 +836,9 @@ Before and after deployment:
    cannot establish identity, use a separate staging resource with a distinct
    project and volume instead.
 3. Verify the spare drive is mounted at the intended host path and is readable
-   by the pinned media containers. Set `STREAMSPACE_MEDIA_ROOT`, UID, and GID
-   only in the resource's private environment. With the intended path held
+   by the pinned media containers. The root source path is literal
+   `/srv/streamspace-media`; set only UID and GID in the resource's private
+   environment. With the intended path held
    locally in `MEDIA_ROOT`, these checks reveal its mount and ownership without
    dumping Docker environment:
    ```sh

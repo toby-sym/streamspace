@@ -8,20 +8,19 @@ compose_file="${COMPOSE_FILE:-compose.yaml}"
 project="streamspace-media-trial-${STREAMSPACE_SMOKE_ID}"
 runtime_dir="${RUNNER_TEMP:-/tmp}/streamspace-media-trial-${STREAMSPACE_SMOKE_ID}"
 env_file="$runtime_dir/compose.env"
-media_dir="$runtime_dir/media"
 
-mkdir -p "$runtime_dir" "$media_dir"
+mkdir -p "$runtime_dir"
 cleanup() {
   docker compose --project-name "$project" --env-file "$env_file" -f "$compose_file" down --volumes --remove-orphans >/dev/null 2>&1 || true
   rm -rf "$runtime_dir"
 }
 trap cleanup EXIT
 
-python3 - "$env_file" "$media_dir" <<'PY'
+python3 - "$env_file" <<'PY'
 import secrets
 import sys
 
-env_file, media_dir = sys.argv[1:]
+env_file = sys.argv[1]
 values = {
     "POSTGRES_PASSWORD": secrets.token_hex(24),
     "BETTER_AUTH_SECRET": secrets.token_hex(32),
@@ -32,7 +31,6 @@ values = {
     "STREAMSPACE_SMOKE_EMAIL": "smoke-" + secrets.token_hex(8) + "@example.test",
     "STREAMSPACE_SMOKE_PASSWORD": secrets.token_urlsafe(24),
     "CONDUIT_UPDATE_TRACK": "stable",
-    "STREAMSPACE_MEDIA_ROOT": media_dir,
     "STREAMSPACE_MEDIA_UID": "1000",
     "STREAMSPACE_MEDIA_GID": "1000",
     "TZ": "Etc/UTC",
