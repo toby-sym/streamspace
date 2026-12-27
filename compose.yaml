@@ -87,7 +87,7 @@ services:
       - streamspace-jellyfin-config:/config
       - streamspace-jellyfin-cache:/cache
       - type: bind
-        source: ${STREAMSPACE_MEDIA_ROOT:?set STREAMSPACE_MEDIA_ROOT to the verified spare-drive mount}
+        source: /srv/streamspace-media
         target: /media
         read_only: true
         bind:
@@ -117,7 +117,7 @@ services:
     volumes:
       - streamspace-sonarr-config:/config
       - type: bind
-        source: ${STREAMSPACE_MEDIA_ROOT:?set STREAMSPACE_MEDIA_ROOT to the verified spare-drive mount}
+        source: /srv/streamspace-media
         target: /media
         read_only: true
         bind:
@@ -135,7 +135,7 @@ services:
     volumes:
       - streamspace-radarr-config:/config
       - type: bind
-        source: ${STREAMSPACE_MEDIA_ROOT:?set STREAMSPACE_MEDIA_ROOT to the verified spare-drive mount}
+        source: /srv/streamspace-media
         target: /media
         read_only: true
         bind:

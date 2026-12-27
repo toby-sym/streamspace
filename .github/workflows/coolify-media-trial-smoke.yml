@@ -39,6 +39,9 @@ jobs:
           printf 'Docker storage available: %s GiB; required: 12 GiB\n' "$(awk -v k="$available_kib" 'BEGIN { printf "%.1f", k / 1024 / 1024 }')"
           test "$available_kib" -ge "$required_kib" || { echo 'Insufficient headroom; no image pull or build attempted.'; exit 1; }
 
+      - name: Create the fixed media bind path for the disposable runner
+        run: sudo install -d -o 1000 -g 1000 /srv/streamspace-media
+
       - name: Start and isolate the optional media services
         env:
           STREAMSPACE_SMOKE_ID: ${{ github.run_id }}-${{ github.run_attempt }}
